@@ -46,22 +46,17 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import html
 import json
 import logging
-import os
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, tzinfo
 from typing import Any, Awaitable, Callable, Final, Iterable
 
 from aiogram import Bot
-from aiogram.types import BufferedInputFile
 
 from awgbot.agent.notify.eventq import api as eventq_api
 from awgbot.agent.notify.eventq.model import Batch, Digest, Event, Signal
-from awgbot.bot import live
+from awgbot.bot import copies, live
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.bot.events import compose, rcpt, reads, snaps
 from awgbot.bot.place import Place
@@ -74,7 +69,6 @@ from awgbot.common import backoff, timeouts
 from awgbot.common.clock import show_zone
 from awgbot.proto import events as ev
 from awgbot.proto.errors import RemoteError
-from awgbot.render import backup as backup_words
 from awgbot.render import events as templates
 
 log = logging.getLogger("awgbot.bot.events")
@@ -89,7 +83,6 @@ _PAUSING: Final = frozenset({"network", "later"})
 # программы хоста, пересланный модулем агента: прежде он попадал сюда вместе с видом и остаётся временным
 _TEMPORARY: Final = frozenset({"unavailable", "timeout", "busy"})
 _TEMPORARY_WHY: Final = frozenset({"closing", "timeout"})
-_TAGS: Final = re.compile(r"<[^>]*>")
 SETTLE_S: Final = 2.5                # с — столько остановка ждёт начатую отправку и её запись в журнал
 
 Forget = Callable[[str | None], None]
@@ -148,27 +141,6 @@ def _marked(event: Event, fields: dict[str, Any] | None, tz: tzinfo) -> str:
         return found.marked(fields, tz)
     except Exception:                                    # noqa: BLE001 — запасная строка у `compose.note`
         return ""
-
-
-def _caption(event: Event, text: str) -> str:
-    """Подпись файлов копии; видимый текст длиннее предела Telegram — запасная строка: резать разметку нельзя."""
-    if len(html.unescape(_TAGS.sub("", text))) <= backup_words.CAPTION_MAX:
-        return text
-    log.warning("events: подпись %s длиннее предела — запасная строка", _name(event))
-    return templates.fallback(_name(event))
-
-
-def _load(fd: int) -> bytes:
-    with os.fdopen(os.dup(fd), "rb") as f:
-        with contextlib.suppress(OSError):
-            f.seek(0)
-        return f.read()
-
-
-def _close(fds: Iterable[int]) -> None:
-    for fd in fds:
-        with contextlib.suppress(OSError):
-            os.close(fd)
 
 
 def _sig_actor(s: Signal) -> str | None:
@@ -463,7 +435,9 @@ class Loop:
                 shown = await live.deliver(self._link, self._bot, self._db, place, event, note, pace=self._pace)
                 return ("other", None) if isinstance(shown, reads.Denied) else self._cls(shown)
             if note.kind == "documents":
-                return self._cls(await self._documents(place, event, note, fields or {}))
+                files = list(zip(note.files, reads.documents(event, fields or {})))
+                return self._cls(await copies.send(self._bot, place, files, note.text, compose.fallback(event).text,
+                                                   name=_name(event), silent=note.silent, pace=self._pace))
             sent = await tg.send(self._bot, place, note.text, note.markup, silent=note.silent, pace=self._pace)
             if sent.outcome == "markup":
                 log.warning("events: %s — Telegram не разобрал разметку, запасная строка", _name(event))
@@ -471,19 +445,7 @@ class Loop:
                 sent = await tg.send(self._bot, place, spare.text, spare.markup, silent=spare.silent, pace=self._pace)
             return self._cls(sent)
         finally:
-            _close(got.files)
-
-    async def _documents(self, place: Place, event: Event, note: compose.Note, fields: dict[str, Any]) -> Sent:
-        names = reads.documents(event, fields)
-        files = [BufferedInputFile(await asyncio.to_thread(_load, fd), filename=name)
-                 for fd, name in zip(note.files, names)]
-        sent = await tg.documents(self._bot, place, files, _caption(event, note.text), silent=note.silent,
-                                  pace=self._pace)
-        if sent.outcome == "markup":
-            log.warning("events: %s — Telegram не разобрал разметку подписи, запасная строка", _name(event))
-            sent = await tg.documents(self._bot, place, files, compose.fallback(event).text, silent=note.silent,
-                                      pace=self._pace)
-        return sent
+            copies.close(got.files)
 
     @staticmethod
     def _cls(sent: Sent) -> tuple[str, Sent]:

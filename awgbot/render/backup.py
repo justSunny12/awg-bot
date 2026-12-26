@@ -116,27 +116,32 @@ def _offline_more(n: int) -> str:
     return f"🟡 И ещё {n} {plural_ru(n, 'шлюз', 'шлюза', 'шлюзов')} не на связи — их настройки в резервной копии на дату последней связи"
 
 
-def _caption(s: Shown, partial: bool) -> str:
-    """Подпись из полей: шлюзы с подписями, кто из них не на связи (когда был и на
-    какую дату его настройки), причины копии по событию со шлюзом каждой."""
-    labels = items(s, "labels")
+def copy_caption(at: str, gateways: Sequence[tuple[int, str, str]], offline: Sequence[tuple[int, str, str, str]],
+                 why: Sequence[tuple[Any, int, str, str]], *, tz: tzinfo, partial: bool) -> str:
+    """Подпись копии по её описи — у события копии и у копии по кнопке: `at` — момент снятия; шлюзы — (слот, имя,
+    подпись); кто из них не на связи — (слот, имя, когда был на связи, на какую дату его настройки); события копии —
+    (вид, слот, имя, подпись), без шлюза имя пусто."""
     refs, by_id = [], {}
-    for i, g in enumerate(items(s, "gateways")):
-        slot, name = entity(g)
-        by_id[slot] = gw_ref(name, str(nth(labels, i)), slot=slot)
+    for slot, name, label in gateways:
+        by_id[slot] = gw_ref(name, label, slot=slot)
         refs.append(by_id[slot])
+    off = [(by_id.get(slot) or gw_ref(name, slot=slot), seen, keep) for slot, name, seen, keep in offline]
+    tail = event_tail([{"kind": kind, "ref": gw_ref(name, label, slot=slot) if name else ""}
+                       for kind, slot, name, label in why])
+    created = fmt_dt_ui(_moment.parse_iso(at, tz), tz, None, year=True)
+    return caption(created, refs, off, tail, tz=tz, partial=partial)
+
+
+def _caption(s: Shown, partial: bool) -> str:
+    """Подпись из полей события: перечни шлюзов, не на связи и событий — параллельными полями. Слоты и подписи
+    событий идут по номеру события, как их называли поля прежде."""
+    labels = items(s, "labels")
+    gateways = [(*entity(g), str(nth(labels, i))) for i, g in enumerate(items(s, "gateways"))]
     seen, keep = items(s, "offline_seen"), items(s, "offline_keep")
-    offline = []
-    for i, g in enumerate(items(s, "offline")):
-        slot, name = entity(g)
-        offline.append((by_id.get(slot) or gw_ref(name, slot=slot), str(nth(seen, i)), str(nth(keep, i))))
+    offline = [(*entity(g), str(nth(seen, i)), str(nth(keep, i))) for i, g in enumerate(items(s, "offline"))]
     why_slots, why_labels = items(s, "why_slots"), items(s, "why_labels")
-    why = []
-    for i, kind in enumerate(items(s, "why")):
-        slot, name = entity(nth(why_slots, i, None))
-        why.append({"kind": kind, "ref": gw_ref(name, str(nth(why_labels, i)), slot=slot) if name else ""})
-    created = fmt_dt_ui(_moment.parse_iso(text(s, "at"), s.tz), s.tz, None, year=True)
-    return caption(created, refs, offline, event_tail(why), tz=s.tz, partial=partial)
+    why = [(kind, *entity(nth(why_slots, i, None)), str(nth(why_labels, i))) for i, kind in enumerate(items(s, "why"))]
+    return copy_caption(text(s, "at"), gateways, offline, why, tz=s.tz, partial=partial)
 
 
 # ── после восстановления: шлюзы выходят на связь ─────────────────────────────

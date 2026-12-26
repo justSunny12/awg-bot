@@ -15,6 +15,7 @@ from awgbot.bot.filters import RoleFilter
 # разделы без своих нажатий: объявляют себя импортом
 from awgbot.bot.handlers.admin.settings import backup, events, monitor, notify, root, server, subs  # noqa: F401
 from awgbot.bot.handlers.admin.settings import (
+    backup_now,
     backup_phrase,
     fw,
     mail,
@@ -42,6 +43,7 @@ def make_router() -> Router:
             service,
             fw,
             restore,
+            backup_now,
     ):
         router.include_router(part.make_router())
     return router

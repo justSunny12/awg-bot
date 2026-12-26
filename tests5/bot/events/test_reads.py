@@ -15,6 +15,7 @@ from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Person
+from awgbot.bot import copies
 from awgbot.bot.agent import Link
 from awgbot.bot.api import UiPort
 from awgbot.bot.store import open_store
@@ -155,12 +156,12 @@ async def test_a_silent_agent_raises(rig):
 @pytest.fixture
 def closed(monkeypatch):
     seen: list[int] = []
-    real = reads._close
+    real = copies.close
 
     def spy(fds):
         seen.extend(fds)
         real(fds)
-    monkeypatch.setattr(reads, "_close", spy)
+    monkeypatch.setattr(copies, "close", spy)
     return seen
 
 

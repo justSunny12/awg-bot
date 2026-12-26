@@ -9,7 +9,6 @@
 == admin.devices — устройства администратора
 
 == admin.settings — «⚙️ Настройки»
-admin set:backup
 admin set:email
 admin set:mig
 admin set:upd

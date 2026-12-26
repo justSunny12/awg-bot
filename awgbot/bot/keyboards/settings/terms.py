@@ -38,6 +38,8 @@ GATEWAYS: Final = "rt"
 
 ON: Final = "on"
 OFF: Final = "off"
+# «💾 Сделать сейчас» раздела «Бэкапы» (`backups.make`): кнопку рисует раздел, нажатие разбирает свой модуль
+BACKUP_NOW: Final = "now"
 NONE: Final = "none"                     # выбор «без своего значения»: пустое слово кнопка не несёт — без слова она открывает слой
 
 
@@ -81,6 +83,6 @@ def path(*above: tuple[str, str]) -> tuple[Step, ...]:
     return *steps(ADMIN, "settings"), *(Step(words.step(label), SetCB(sec=sec).pack()) for sec, label in above)
 
 
-__all__ = ["BACKUPS", "EVENTS", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF", "ON", "ORPHANS",
-           "PENDING", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UPDATES", "choice", "door", "kind",
-           "mig", "path", "picks", "switch", "value"]
+__all__ = ["BACKUPS", "BACKUP_NOW", "EVENTS", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF",
+           "ON", "ORPHANS", "PENDING", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UPDATES", "choice",
+           "door", "kind", "mig", "path", "picks", "switch", "value"]
