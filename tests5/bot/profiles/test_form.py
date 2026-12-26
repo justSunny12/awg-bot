@@ -267,6 +267,6 @@ async def test_the_card_line_of_a_migration_is_the_progress_of_its_profile(monke
     link = _Link(_answers(stage, progress, None))
     s = await card.seen(link, 3)  # type: ignore[arg-type]
     assert s is not None
-    card.parts(None, s)  # type: ignore[arg-type]
+    card.parts(None, s, arrows=False)  # type: ignore[arg-type]
     assert [c.args for c in words.migration_value.call_args_list] == ([line] if line else []), "строка не своего хода"
     assert (words.terms.call_args.kwargs["migration"] == "") is (line is None)

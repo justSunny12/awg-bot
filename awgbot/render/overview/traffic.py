@@ -14,7 +14,7 @@ from awgbot.render.overview import month, terms
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.fit import Step
-from awgbot.render.units import volume
+from awgbot.render.units import Split, volume
 
 OUTSIDE_MIN: Final = 10737418                   # 0,01 ГБ в байтах
 OUTSIDE: Final = f"🧐 {RF_NAME} вне профилей"
@@ -32,10 +32,11 @@ def outside(used: int) -> str:
 
 
 def page(steps: Sequence[Step], clock: Clock, rows: Sequence[month.Row], turns: str, *, used: int, rf: int, beyond: int,
-         at: tuple[int, int]) -> str:
-    """Экран; `used`, `rf`, `beyond` — итог сервера, через шлюзы и из них вне профилей."""
+         at: tuple[int, int], split: Split | None = None, rf_split: Split | None = None) -> str:
+    """Экран; `used`, `rf`, `beyond` — итог сервера, через шлюзы и из них вне профилей; `split`, `rf_split` — разбивка
+    первых двух."""
     return "".join([rich.path(*steps, Step(terms.TRAFFIC), tail=month.label(clock), page=page_label(*at)),
-                    rich.facts(month.facts(used, rf)), outside(beyond), month.table(rows), turns,
+                    rich.facts(month.facts(used, rf, split, rf_split)), outside(beyond), month.table(rows), turns,
                     "" if used else rich.para(month.EMPTY)])
 
 

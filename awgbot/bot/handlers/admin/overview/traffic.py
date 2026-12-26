@@ -25,7 +25,7 @@ from awgbot.bot.handlers.admin.overview import common
 from awgbot.bot.handlers.admin.overview.common import flow
 from awgbot.bot.keyboards.bar import steps
 from awgbot.bot.keyboards.overview import traffic as kb
-from awgbot.bot.middleware import ADMIN
+from awgbot.bot.middleware import ADMIN, arrows_of
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.render.clock import Clock
@@ -33,8 +33,8 @@ from awgbot.render.overview import month
 from awgbot.render.overview import traffic as words
 
 
-async def parts(link: Link, clock: Clock, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, панель) экрана на запомненной странице чата."""
+async def parts(link: Link, clock: Clock, place: Place | None, *, arrows: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) экрана на запомненной странице чата; `arrows` — трафик частями ↑ и ↓."""
     traffic = link.of(traffic_api.Api, "traffic")
     got = reads.batch_ok(await link.batch(
         traffic.month_total.call(), traffic.months.call(), link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE),
@@ -43,24 +43,26 @@ async def parts(link: Link, clock: Clock, place: Place | None) -> tuple[str, Inl
     used: list[ProfileMonth] = [m for m in got[1] if flow(m.month) > 0]
     people = await reads.profiles(link, {int(m.profile) for m in used}, got[2])
     chunk, cur, pages = paging.cut([m for m in used if int(m.profile) in people], paging.page_of(place, kb.SCREEN))
-    rows = [month.row(kb.door(int(m.profile), words.entry(common.name(people[int(m.profile)]))), flow(m.month), flow(m.rf_month))
-            for m in chunk]
+    rows = [month.row(kb.door(int(m.profile), words.entry(common.name(people[int(m.profile)]))), flow(m.month),
+                      flow(m.rf_month), reads.updown(m.month, arrows)) for m in chunk]
     text = words.page(steps(ADMIN), clock, rows, kb.turns(cur, pages), used=flow(total.month), rf=flow(total.rf_server),
-                      beyond=int(total.rf_outside), at=(cur, pages))
+                      beyond=int(total.rf_outside), at=(cur, pages), split=reads.updown(total.month, arrows),
+                      rf_split=reads.updown(total.rf_server, arrows))
     return text, common.under(got[3])
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `traffic`: дверь главной — с той страницы, на которой человек был."""
-    return await parts(ctx["link"], ctx["clock"], ctx.get("place"))
+    return await parts(ctx["link"], ctx["clock"], ctx.get("place"), arrows=arrows_of(ctx))
 
 
 screens.register(kb.SCREEN, _screen, role=ADMIN)
 
 
-async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, **_: Any) -> None:
+async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, arrows: bool = False,
+                  **_: Any) -> None:
     """Листание, шаг пути и кнопки прежней версии: диалог сброшен, экран на месте сообщения."""
-    shown = await parts(link, clock, show.origin(cb)[1])
+    shown = await parts(link, clock, show.origin(cb)[1], arrows=arrows)
     await state.clear()                 # после чтений: отказ не закрывает открытый ввод, экран же не открылся
     await show.edit_nav(cb, db, *shown)
     await cb.answer()

@@ -1,5 +1,5 @@
 """units.py — числа в словах, общие у агента и бота: склонение по числу и
-объём с единицей («548 МБ», «8,99 ГБ», «1,5 ТБ», «(↑ … | ↓ …)»).
+объём с единицей («548 МБ», «8,99 ГБ», «1,5 ТБ») и его разбивка «(↑1,2 ↓7,7)».
 
 Одна логика на весь проект: форматтеры экранов (`render/textfmt`, `render/timeutil`)
 отдают эти же объекты или зовут их.
@@ -15,6 +15,8 @@ _MIB_TOP = 1025 * _MIB          # меньше — в мегабайтах: «1 
 # Разряды — узким неразрывным пробелом (как `textfmt.base.num`): `textfmt` сам берёт объёмы отсюда, импорт
 # обратно замкнул бы круг
 _THIN = "\u202f"
+
+Split = tuple[int, int]         # объём частями, байт: ↑ — от устройств, ↓ — к ним
 
 
 def plural_ru(n: int, one: str, few: str, many: str) -> str:
@@ -70,6 +72,20 @@ def volume(num_bytes: int) -> str:
     """Объём с единицей: «0 ГБ», «548 МБ», «8,99 ГБ», «1,5 ТБ»."""
     unit, ub = unit_for(num_bytes)
     return f"{amount(num_bytes, ub)} {unit}"
+
+
+def updown(split: Split | None, unit_bytes: int) -> str:
+    """« (↑1,2 ↓7,7)» — разбивка вслед за объёмом, в его единице: своей подписи у неё нет, иначе числа в скобках читались
+    бы в другой. Разбивки нет или объём нулевой — пусто: «0 ГБ (↑0 ↓0)» ничего не говорит."""
+    if split is None or not any(split):
+        return ""
+    up, down = split
+    return f" (↑{amount(up, unit_bytes)} ↓{amount(down, unit_bytes)})"
+
+
+def volume_split(num_bytes: int, split: Split | None) -> str:
+    """Объём с единицей и его разбивка: «8,99 ГБ (↑1,2 ↓7,79)»."""
+    return volume(num_bytes) + updown(split, unit_for(num_bytes)[1])
 
 
 def traffic_month(limit: int) -> str:

@@ -25,6 +25,7 @@ from awgbot.bot import dialog, errors, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.keyboards.settings import terms as kb
+from awgbot.bot.middleware import arrows_of
 from awgbot.bot.settings import section
 from awgbot.bot.settings import values as stored
 from awgbot.bot.states import SettingsInput
@@ -42,7 +43,7 @@ WANTED: Final = {kb.ON: True, kb.OFF: False}
 async def on_open(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, gateways: bool = False,
                   **data: Any) -> None:
     s = section.of(callback_data.sec)
-    shown = section.draw(s, await s.seen(link), gateways, data.get("clock"), show.origin(cb)[1])
+    shown = section.draw(s, await s.seen(link), gateways, data.get("clock"), show.origin(cb)[1], arrows_of(data))
     await state.clear()                 # после чтений: отказ не закрывает открытый ввод, экран же не открылся
     await show.edit_nav(cb, db, *shown)
     await cb.answer()
@@ -95,7 +96,7 @@ async def on_pick(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
         assert p.layer is not None
         seen = await s.seen(link)
         await state.clear()
-        host = section.draw(s, seen, gateways, data.get("clock"), show.origin(cb)[1])
+        host = section.draw(s, seen, gateways, data.get("clock"), show.origin(cb)[1], arrows_of(data))
         await show.over(cb, db, s.kind, 0, section.layer(s, p, seen, data.get("clock")), data, host, link=link, state=state)
         await cb.answer()
         return
@@ -125,8 +126,8 @@ async def on_edit(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
     await state.clear()
     await state.set_state(SettingsInput.value)
     await dialog.opened(state, VALUE)
-    await show.ask_over(cb, db, state, prompt, s.kind, 0, data, section.draw(s, seen, gateways, data.get("clock"), show.origin(cb)[1]),
-                        **{FIELD: (s.sec, f.setting.key), ASK: prompt})
+    host = section.draw(s, seen, gateways, data.get("clock"), show.origin(cb)[1], arrows_of(data))
+    await show.ask_over(cb, db, state, prompt, s.kind, 0, data, host, **{FIELD: (s.sec, f.setting.key), ASK: prompt})
     await cb.answer()
 
 

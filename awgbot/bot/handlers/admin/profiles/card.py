@@ -16,7 +16,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers import home
 from awgbot.bot.keyboards.profiles.terms import CARD
-from awgbot.bot.middleware import ADMIN
+from awgbot.bot.middleware import ADMIN, arrows_of
 from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -35,7 +35,7 @@ async def _screen(ref: int, **ctx: Any) -> screens.Parts | None:
         if errors.why(e) != NO_PROFILE:
             raise
         s = None
-    return await home.render_main(**ctx) if s is None else card.parts(ctx["clock"], s)
+    return await home.render_main(**ctx) if s is None else card.parts(ctx["clock"], s, arrows=arrows_of(ctx))
 
 
 screens.register(CARD, _screen, role=ADMIN)
@@ -48,7 +48,7 @@ async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
     if s is None:
         return
     await state.clear()
-    await show.edit_nav(cb, db, *card.parts(clock, s))
+    await show.edit_nav(cb, db, *card.parts(clock, s, arrows=arrows_of(data)))
     await cb.answer()
 
 

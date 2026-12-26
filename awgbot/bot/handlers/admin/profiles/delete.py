@@ -25,6 +25,7 @@ from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, listing
 from awgbot.bot.keyboards.profiles import delete as kb
 from awgbot.bot.keyboards.profiles.terms import CARD
+from awgbot.bot.middleware import arrows_of
 from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -45,7 +46,7 @@ async def on_delete(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await state.update_data({common.NAME: s.p.name})
     await dialog.opened(state, DELETE, s.id)
     question = words.ask(s.p.name, len(s.devices), [(reads.person(x.holder), x.device.name) for x in s.lent])
-    await show.over(cb, db, CARD, s.id, (question, kb.answers(s.id)), data, card.parts(clock, s))
+    await show.over(cb, db, CARD, s.id, (question, kb.answers(s.id)), data, card.parts(clock, s, arrows=arrows_of(data)))
     await cb.answer()
 
 

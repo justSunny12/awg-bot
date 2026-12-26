@@ -26,6 +26,7 @@ from awgbot.bot.devices import card, read
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards import blocks as blocks_kb
 from awgbot.bot.keyboards.devices.terms import cancel
+from awgbot.bot.middleware import arrows_of
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
@@ -52,7 +53,7 @@ async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMCon
     await state.clear()
     await dialog.opened(state, BLOCK, s.id)
     await show.over(cb, db, common.CARD, s.id, (words.admin_ask(s.name), blocks_kb.block_rows(
-        common.DEVICE, s.id, cancel(s.id), pause=None, notify=notify)), data, card.parts(clock, s))
+        common.DEVICE, s.id, cancel(s.id), pause=None, notify=notify)), data, card.parts(clock, s, arrows=arrows_of(data)))
     await cb.answer()
 
 
@@ -84,7 +85,7 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMC
                 await dialog.opened(state, UNBLOCK, s.id)
                 await state.update_data({STANDS: len(stands)})
                 await show.over(cb, db, common.CARD, s.id, (words.UNBLOCK_ASK, blocks_kb.unblock_rows(
-                    common.DEVICE, s.id, stands, cancel(s.id))), data, card.parts(clock, s))
+                    common.DEVICE, s.id, stands, cancel(s.id))), data, card.parts(clock, s, arrows=arrows_of(data)))
                 await cb.answer()
                 return
             if stands:

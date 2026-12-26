@@ -26,9 +26,9 @@ MAIN = Menu(action="main")
 
 
 async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, db: Db, link: Link, who: Who,
-                    clock: Clock, **_: Any) -> None:
+                    clock: Clock, arrows: bool = False, **_: Any) -> None:
     async def keyless(d: Device) -> screens.Parts:
-        return card.parts(clock, await card.seen(link, who, int(d.id)))
+        return card.parts(clock, await card.seen(link, who, int(d.id)), arrows=arrows)
     await issue.one(cb, db, state, link, callback_data.device_id, callback_data.action,
                     issue.Way(menu=MAIN, keyless=keyless, finisher=issue_kb.finisher(MAIN, guide=False)))
 

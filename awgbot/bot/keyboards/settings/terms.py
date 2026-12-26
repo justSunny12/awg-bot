@@ -52,10 +52,18 @@ def door(sec: str, label: str) -> str:
     return ui.word(label, SetCB(sec=sec))
 
 
+def _lever(on: bool, data: SetCB) -> str:
+    return toggle.state(on, ui.word(toggle.TURN_OFF if on else toggle.TURN_ON, data))
+
+
 def switch(sec: str, s: Setting[bool], on: bool) -> str:
     """Значение строки тумблера: положение и глагол, который его меняет."""
-    return toggle.state(on, ui.word(toggle.TURN_OFF if on else toggle.TURN_ON,
-                                    SetCB(sec=sec, act="toggle", key=s.key, val=OFF if on else ON)))
+    return _lever(on, SetCB(sec=sec, act="toggle", key=s.key, val=OFF if on else ON))
+
+
+def lever(sec: str, key: str, on: bool) -> str:
+    """Тумблер того же вида, который пишет не ключ агента, а своё действие раздела (`act="do"`)."""
+    return _lever(on, SetCB(sec=sec, act="do", key=key, val=OFF if on else ON))
 
 
 def value(sec: str, s: Setting[Any], shown: str) -> str:
@@ -85,4 +93,4 @@ def path(*above: tuple[str, str]) -> tuple[Step, ...]:
 
 __all__ = ["BACKUPS", "BACKUP_NOW", "EVENTS", "GATEWAYS", "MAIL", "MIG", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF",
            "ON", "ORPHANS", "PENDING", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UPDATES", "choice",
-           "door", "kind", "mig", "path", "picks", "switch", "value"]
+           "door", "kind", "lever", "mig", "path", "picks", "switch", "value"]

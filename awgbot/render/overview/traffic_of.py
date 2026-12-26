@@ -9,6 +9,7 @@ from awgbot.render.lists import page_label
 from awgbot.render.overview import month, terms
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.fit import Step
+from awgbot.render.units import Split
 
 
 def entry(icon: str, name: str) -> str:
@@ -17,10 +18,10 @@ def entry(icon: str, name: str) -> str:
 
 
 def page(steps: Sequence[Step], clock: Clock, who: str, rows: Sequence[month.Row], turns: str, *, used: int, rf: int,
-         at: tuple[int, int]) -> str:
-    """Экран; `who` — дверь в карточку профиля."""
+         at: tuple[int, int], split: Split | None = None, rf_split: Split | None = None) -> str:
+    """Экран; `who` — дверь в карточку профиля; `split`, `rf_split` — разбивка итога и его части через шлюзы."""
     return "".join([rich.path(*steps, tail=month.label(clock), page=page_label(*at)),
-                    rich.facts([(terms.PROFILE, who), *month.facts(used, rf)]), month.table(rows), turns,
+                    rich.facts([(terms.PROFILE, who), *month.facts(used, rf, split, rf_split)]), month.table(rows), turns,
                     "" if used else rich.para(month.EMPTY)])
 
 

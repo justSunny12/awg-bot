@@ -77,7 +77,7 @@ class Cards:
             return None
         return replace(self.seen, p=replace(self.seen.p, id=int(n)), more=list(more))
 
-    def fake_parts(self, clock: Any, s: card.Seen) -> tuple[str, Any]:
+    def fake_parts(self, clock: Any, s: card.Seen, *, arrows: bool) -> tuple[str, Any]:
         self.shown.append(s.id)
         return self.screen
 

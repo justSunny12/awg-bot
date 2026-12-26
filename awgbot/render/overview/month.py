@@ -9,7 +9,7 @@ from awgbot.render.clock import Clock
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import month_name
-from awgbot.render.units import volume
+from awgbot.render.units import Split, volume, volume_split
 
 TOTAL: Final = "📊 Всего"
 RF: Final = f"└ 🇷🇺 {RF_NAME}"
@@ -23,13 +23,14 @@ def label(clock: Clock) -> str:
     return month_name(clock.now.astimezone(clock.tz))
 
 
-def facts(used: int, rf: int) -> list[tuple[str, str]]:
-    """Итог месяца; через шлюзы — когда он был."""
-    return [(TOTAL, volume(used)), *([(RF, volume(rf))] if rf else [])]
+def facts(used: int, rf: int, split: Split | None = None, rf_split: Split | None = None) -> list[tuple[str, str]]:
+    """Итог месяца; через шлюзы — когда он был; `split`, `rf_split` — их разбивка ↑ и ↓."""
+    return [(TOTAL, volume_split(used, split)), *([(RF, volume_split(rf, rf_split))] if rf else [])]
 
 
-def row(door: str, used: int, rf: int) -> Row:
-    return door, volume(used), f"🇷🇺 {volume(rf)}" if rf else ""
+def row(door: str, used: int, rf: int, split: Split | None = None) -> Row:
+    """Строка таблицы; разбивка ↑ и ↓ — только у объёма: часть через шлюзы в колонке короче без неё."""
+    return door, volume_split(used, split), f"🇷🇺 {volume(rf)}" if rf else ""
 
 
 def table(rows: Sequence[Row]) -> str:

@@ -26,6 +26,7 @@ from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
 from awgbot.bot.keyboards.profiles import period as kb
 from awgbot.bot.keyboards.profiles.terms import CARD
+from awgbot.bot.middleware import arrows_of
 from awgbot.bot.profiles import card
 from awgbot.bot.states import EditPeriod
 from awgbot.bot.store import Db
@@ -83,7 +84,7 @@ async def on_period(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await notify.reset_notify(state)
     await _to(state, kb.START, s.id)
     await show.ask_over(cb, db, state, _layer(clock, s.id, s.sub, kb.START, on=True), CARD, s.id, data,
-                        card.parts(clock, s))
+                        card.parts(clock, s, arrows=arrows_of(data)))
     await cb.answer()
 
 
@@ -95,7 +96,8 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     if s is None:
         return
     on = await notify.flipped(state, _kind(step), n)
-    await show.ask_over(cb, db, state, _layer(clock, n, s.sub, step, on=on), CARD, n, data, card.parts(clock, s))
+    await show.ask_over(cb, db, state, _layer(clock, n, s.sub, step, on=on), CARD, n, data,
+                        card.parts(clock, s, arrows=arrows_of(data)))
     await cb.answer()
 
 
@@ -120,7 +122,7 @@ async def on_button(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await state.update_data({NEW_START: s.sub.start})
     await _to(state, kb.END, n)
     await show.ask_over(cb, db, state, _layer(clock, n, s.sub, kb.END, on=notify.of(memo)), CARD, n, data,
-                        card.parts(clock, s))
+                        card.parts(clock, s, arrows=arrows_of(data)))
     await cb.answer()
 
 

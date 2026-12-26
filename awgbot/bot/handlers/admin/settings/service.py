@@ -12,6 +12,9 @@
 исполняет его возврат агента (`bot/restart.py`). Обрыв соединения вместо ответа — обычная удача; отказ снимает обещание
 и возвращает раздел с причиной.
 
+«↑ и ↓ у трафика» — настройка показа бота, не ключ агента: бот пишет её в своё хранилище, сбрасывает память входа, и раздел
+рисуется уже с новым положением; трафик частями видят только экраны администратора.
+
 Кнопки переезда и «🔑 Ключи линка» здесь только рисуются: их разбирают свои разделы.
 """
 from __future__ import annotations
@@ -39,14 +42,17 @@ from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers.admin.settings import common
 from awgbot.bot.keyboards.settings import service as kb
 from awgbot.bot.keyboards.settings import terms as sections
+from awgbot.bot.middleware import ARROWS
 from awgbot.bot.reads import batch_ok
 from awgbot.bot.settings import section, values
-from awgbot.bot.store import Db
+from awgbot.bot.store import Db, meta
 from awgbot.proto.errors import RemoteError
+from awgbot.render import toggle
 from awgbot.render.clock import Clock
 from awgbot.render.settings import service as words
 from awgbot.render.settings import terms
 from awgbot.render.textfmt import rich
+from awgbot.render.textfmt.atoms import Toast
 
 SEC: Final = kb.SEC
 HOME: Final = (sections.kind(SEC), 0)                         # экран раздела: хозяин слоёв и цель исходов
@@ -85,12 +91,13 @@ def _awg(s: Seen, clock: Clock) -> str:
     return words.alive(clock.tg_r(a.at)) if a.ok and a.at is not None else words.DOWN
 
 
-def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
+def _parts(s: Seen, gateways: bool, clock: Clock, *, arrows: bool) -> screens.Parts:
     z, stage = s.zone, s.moving.stage
     other = z.source == "conf" and z.name != z.host
     rows = [(words.AWG, _awg(s, clock)),
             (words.ZONE, f"{words.zone(clock.label(), words.offset(z.host, clock) if other else '')} · "
-                         f"{sections.picks(SEC, TIMEZONE, terms.EDIT)}")]
+                         f"{sections.picks(SEC, TIMEZONE, terms.EDIT)}"),
+            (words.ARROWS, sections.lever(SEC, kb.ARROWS, arrows))]
     if stage == "running":
         p = s.progress
         done = (words.progress((p.profiles_done, p.profiles_total), (p.devices_done, p.devices_total))
@@ -98,11 +105,11 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         rows.append((words.MOVE, f"{done} · {ui.word(words.PENDING, sections.mig(sections.PENDING))}"))
     if stage == "prepared" and s.orphans:
         rows.append((words.ORPHANS, ui.word(str(len(s.orphans)), sections.mig(sections.ORPHANS))))
-    tail = (rich.para(words.SAME_CLOCK) + (rich.para(words.MOVING) if stage == "running" else "") + kb.restarts()
+    tail = ((rich.para(words.MOVING) if stage == "running" else "") + kb.restarts()
             + (kb.start() if stage == "prepared" else kb.running() if stage == "running" else "")
             + kb.link_keys(bool(s.rekey)))
     whose = words.SET_HERE if z.source == "conf" else words.AS_SERVER
-    note = f"{words.NOTE}\n{words.zone_note(z.name, whose, z.host if other else '')}"
+    note = "\n".join([words.NOTE, words.zone_note(z.name, whose, z.host if other else ""), words.ARROWS_NOTE])
     lead = words.bad_zone(z.bad) if z.source == "conf_bad" else ""
     return terms.page(sections.path(), terms.SERVICE, rows, note, lead=lead, tail=tail), common.under(gateways)
 
@@ -131,7 +138,7 @@ def _said(was: str, now: str) -> str:
 
 
 section.declare(section.Section(
-    SEC, HOME[0], _seen, _parts, dated=True,
+    SEC, HOME[0], _seen, _parts, dated=True, arrows=True,
     fields=(section.Field(TIMEZONE, words.ZONE,
                           lambda _s, clock: terms.ask(words.ZONE_TITLE, clock.label(), words.ZONE_HINT), _zone_word,
                           _put_zone, {FORMAT: words.NO_SUCH_ZONE}, after=zone.after),),
@@ -207,12 +214,31 @@ async def on_bot(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db:
     await cb.answer()
 
 
+# ── ↑ и ↓ у трафика ──────────────────────────────────────────────────────────
+async def on_arrows(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
+    """Кнопка несёт положение, которого хотят: второе касание того же слова пишет то же. Без положения — устаревшая."""
+    word = callback_data.val
+    if word not in (sections.ON, sections.OFF):
+        await errors.tell(cb, Toast.stale)
+        return
+    on = word == sections.ON
+    await db.run(meta.set_arrows, on)
+    gate = data.get("gate")
+    if gate is not None:
+        gate.forget(None)                                   # следующее обновление возьмёт положение из хранилища
+    await state.clear()
+    toast = toggle.said(words.ARROWS_SAID, on)
+    await outcome.done_here(cb, db, HOME, {**data, ARROWS: on}, toast=toast, mark=words.ARROWS, trace=toast, state=state,
+                            link=link)
+
+
 def make_router() -> Router:
     router = Router(name="admin.settings.service")
     mine = (F.sec == SEC) & (F.act == "do")
     router.callback_query(SetCB.filter(mine & F.key.in_(frozenset(ASKED))))(on_ask)
     router.callback_query(SetCB.filter(mine & (F.key == kb.AWG + kb.YES)))(on_awg)
     router.callback_query(SetCB.filter(mine & (F.key == kb.BOT + kb.YES)))(on_bot)
+    router.callback_query(SetCB.filter(mine & (F.key == kb.ARROWS)))(on_arrows)
     return router
 
 

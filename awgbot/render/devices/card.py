@@ -24,7 +24,7 @@ from awgbot.render.textfmt.fit import Step
 from awgbot.render.clock import Clock
 from awgbot.render.issue import UNMANAGED_LINE
 from awgbot.render.person import Person
-from awgbot.render.units import amount, unit_for, volume
+from awgbot.render.units import Split, amount, unit_for, updown, volume
 
 NAME: Final = "✏️ Имя"
 
@@ -156,6 +156,7 @@ class AdminFacts:
     holder: Person | None           # держатель переданного
     handover: bool
     keyed: bool
+    split: Split | None = None      # расход частями ↑ и ↓; `None` — без разбивки
 
 
 def _icon(f: AdminFacts) -> str:
@@ -173,11 +174,12 @@ def _only_paused(f: AdminFacts) -> bool:
 
 
 def _usage(f: AdminFacts) -> str:
-    if f.limit:
-        return _of(f.used, f.limit)
-    if f.profile_limit:
-        return f"{_of(f.used, f.profile_limit)}, лимит профиля"
-    return volume(f.used)
+    """Расход из предела; разбивка — в единице этой пары, до пометки «лимит профиля»."""
+    of = f.limit or f.profile_limit
+    if not of:
+        return volume(f.used) + updown(f.split, unit_for(f.used)[1])
+    shown = _of(f.used, of) + updown(f.split, unit_for(f.used, of)[1])
+    return shown if f.limit else f"{shown}, лимит профиля"
 
 
 def admin(steps: Sequence[Step], clock: Clock, f: AdminFacts, actions: str, *, tune: str) -> str:

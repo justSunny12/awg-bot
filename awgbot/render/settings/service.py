@@ -1,7 +1,7 @@
 """service.py — слова «🔧 Сервис»: живость AWG, часовой пояс показа, ход переезда и перезапуски AWG и бота.
 
 Пояс называется так же, как в подвалах экранов: «UTC+5», а имя базы поясов — в пояснении. Чей пояс — сервера или
-заданный здесь; нераспознанный ключ — строкой сверху: действует пояс сервера.
+заданный здесь; нераспознанный ключ — строкой сверху: действует пояс сервера. Что значат ↑ и ↓ — тоже в пояснении.
 """
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from awgbot.render.units import plural_ru
 
 AWG: Final = "🖥 AWG"
 ZONE: Final = "🕒 Часовой пояс"
+ARROWS_SAID: Final = "↑ и ↓ у трафика"
+ARROWS: Final = f"📊 {ARROWS_SAID}"
 MOVE: Final = "🚚 Переезд"
 ORPHANS: Final = "⚠️ Переехали до отмены"
 PENDING: Final = "кто не переехал"
@@ -25,7 +27,6 @@ DOWN: Final = "🔴 не отвечает"
 UNMEASURED: Final = "ещё не мерили"
 MOVING_EMPTY: Final = "идёт"
 
-SAME_CLOCK: Final = "Все даты и время в боте — по этому часовому поясу; расписания — тоже, с момента смены"
 MOVING: Final = "🚚 Пока идёт переезд, выдаются только новые конфигурации"
 RESTART_AWG: Final = "🔁 Перезапуск AWG"
 RESTART_BOT: Final = "🔁 Перезапуск бота"
@@ -36,6 +37,7 @@ KEYS: Final = "🔑 Ключи линка"
 NOTE: Final = "Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей."
 AS_SERVER: Final = "как у сервера"
 SET_HERE: Final = "задан здесь"
+ARROWS_NOTE: Final = "↑ — отправлено с устройств, ↓ — получено; выключено — у трафика только общий объём"
 
 # ── перезапуски ──────────────────────────────────────────────────────────────
 AWG_ASK: Final = "🔁 <b>Перезапустить AWG?</b>"
@@ -76,8 +78,10 @@ def offset(name: str, clock: Clock) -> str:
 
 
 def zone_note(name: str, whose: str, host: str = "") -> str:
-    """Строка пояснения: имя действующего пояса и чей он; `host` — имя пояса сервера, когда задан другой."""
-    return f"Часовой пояс — {_e(name)}, {whose}" + (f"; у сервера — {_e(host)}" if host else "")
+    """Строка пояснения: имя действующего пояса, чей он и что по нему идёт; `host` — имя пояса сервера, когда задан
+    другой."""
+    return (f"Часовой пояс — {_e(name)}, {whose}" + (f"; у сервера — {_e(host)}" if host else "")
+            + ". По нему — все даты в боте, а с момента смены и расписания")
 
 
 def progress(profiles: tuple[int, int], devices: tuple[int, int]) -> str:
@@ -104,9 +108,9 @@ def bot_failed(why: str) -> str:
     return f"Бот не перезапущен: {why}"
 
 
-__all__ = ["AS_SERVER", "AWG", "AWG_ASK", "AWG_COST", "AWG_DONE", "BOT_ASK", "BOT_COST", "BOT_GOING", "CANCEL",
-           "DOWN", "FINISH", "KEYS", "LIKE_SERVER", "MOVE", "MOVING", "MOVING_EMPTY", "NOTE",
-           "NO_SUCH_ZONE", "ORPHANS", "OTHER", "PENDING", "RESTART", "RESTART_AWG", "RESTART_BOT", "SAME_CLOCK",
-           "SET_HERE", "START", "UNMEASURED", "ZONE", "ZONE_HINT", "ZONE_TITLE", "ZONE_TO_SERVER", "alive",
-           "awg_failed", "bad_zone", "bot_failed", "offset", "progress", "zone", "zone_layer", "zone_note",
+__all__ = ["ARROWS", "ARROWS_NOTE", "ARROWS_SAID", "AS_SERVER", "AWG", "AWG_ASK", "AWG_COST", "AWG_DONE", "BOT_ASK",
+           "BOT_COST", "BOT_GOING", "CANCEL", "DOWN", "FINISH", "KEYS", "LIKE_SERVER", "MOVE", "MOVING",
+           "MOVING_EMPTY", "NOTE", "NO_SUCH_ZONE", "ORPHANS", "OTHER", "PENDING", "RESTART", "RESTART_AWG",
+           "RESTART_BOT", "SET_HERE", "START", "UNMEASURED", "ZONE", "ZONE_HINT", "ZONE_TITLE", "ZONE_TO_SERVER",
+           "alive", "awg_failed", "bad_zone", "bot_failed", "offset", "progress", "zone", "zone_layer", "zone_note",
            "zone_said"]

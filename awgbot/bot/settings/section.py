@@ -96,7 +96,8 @@ class Section:
     прочитанному и признаку «шлюзы есть», а у раздела с давностью (`dated`) — ещё и по часам показа события: «сколько
     назад» считается от момента нажатия, а не от часов процесса. Слой выбора и приглашение такого раздела часы получают
     тоже: метка пояса в них — та же, что на экране. Раздел со списком (`page` — имя списка у `paging`) получает
-    номер запомненной страницы именем `page`."""
+    номер запомненной страницы именем `page`; раздел с настройкой показа бота (`arrows`) — её положение из данных
+    обновления именем `arrows`: она не ключ агента, и прочитанного раздела в ней нет."""
     sec: str
     kind: str
     seen: Callable[[Link], Awaitable[Any]]
@@ -106,6 +107,7 @@ class Section:
     picks: tuple[Pick, ...] = ()
     dated: bool = False
     page: str = ""
+    arrows: bool = False
 
 
 def _dated(s: Section, fn: Callable[..., T], clock: Clock | None, *args: Any) -> T:
@@ -115,10 +117,13 @@ def _dated(s: Section, fn: Callable[..., T], clock: Clock | None, *args: Any) ->
     return fn(*args, clock)
 
 
-def draw(s: Section, seen: Any, gateways: bool, clock: Clock | None, place: Place | None) -> screens.Parts:
-    """Экран раздела по прочитанному; часы — из данных обновления (их кладёт вход), список — с той страницы, что
-    запомнена для места показа."""
+def draw(s: Section, seen: Any, gateways: bool, clock: Clock | None, place: Place | None,
+         arrows: bool = False) -> screens.Parts:
+    """Экран раздела по прочитанному; часы и `arrows` — из данных обновления (их кладёт вход), список — с той страницы,
+    что запомнена для места показа."""
     parts = s.parts if not s.page else partial(s.parts, page=paging.page_of(place, s.page))
+    if s.arrows:
+        parts = partial(parts, arrows=arrows)
     return _dated(s, parts, clock, seen, gateways)
 
 
@@ -142,8 +147,8 @@ def declare(s: Section) -> Section:
         raise ValueError(s.sec)
 
     async def screen(_ref: int, *, link: Link, gateways: bool = False, clock: Clock | None = None,
-                     place: Place | None = None, **_: Any) -> screens.Parts:
-        return draw(s, await s.seen(link), gateways, clock, place)
+                     place: Place | None = None, arrows: bool = False, **_: Any) -> screens.Parts:
+        return draw(s, await s.seen(link), gateways, clock, place, arrows)
 
     screens.register(s.kind, screen, role=ADMIN)
     _SECTIONS[s.sec] = s

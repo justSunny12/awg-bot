@@ -20,7 +20,8 @@
   невозможна; прочее — молча, без ответа даже нажатию: бот незнакомцу себя не выдаёт;
 - в данные обновления: `actor`, `who`, `role`, `clock` (пояс — последний известный из хранилища: читается
   раз и держится в памяти до `forget(None)`; кому даты рисует Telegram — по роли, `clock_for`), `gateways`
-  (признак «шлюзы есть» для панели — оттуда же и так же: агент ради него на показ не читается);
+  (признак «шлюзы есть» для панели — оттуда же и так же: агент ради него на показ не читается), `arrows`
+  (показывать ли администратору ↑ и ↓ у трафика — тоже из хранилища и так же; пишет её бот сам и сбрасывает память);
 - нажатие без доступного сообщения до обработчика не идёт — экраны разбирают сообщение под кнопкой, а его нет.
   Под недоступным (Bot API не достал его ни из кэша, ни из Telegram) — сообщение уже удалено, новое меню, если
   нужно, уже есть: только снять спиннер. Вовсе без сообщения — как устаревшей кнопке (`stale.answer_stale`).
@@ -41,7 +42,7 @@ import dataclasses
 import logging
 import time
 from datetime import datetime, timedelta, timezone, tzinfo
-from typing import Any, Awaitable, Callable, Final
+from typing import Any, Awaitable, Callable, Final, Mapping
 
 from aiogram import BaseMiddleware, Bot
 from aiogram.dispatcher.event.bases import CancelHandler, SkipHandler
@@ -69,6 +70,7 @@ ACTIVATION: Final = "activation"          # незнакомец с команд
 OPEN: Final = frozenset({"/start", "/code"})   # что незнакомцу отвечают
 QUIET_S: Final = 60.0                     # «агент не отвечает» строкой — не чаще раза на чат
 ANSWER_S: Final = 7.0                     # сторож ответа: Telegram принимает 10 с — запас на сеть и сам ответ
+ARROWS: Final = "arrows"                  # имя признака «↑ и ↓ у трафика» в данных обновления
 CACHE_CAP: Final = 4096                   # записей кэша `whoami`; поток незнакомцев не растит память без края
 # запасной пояс показа — своим объектом: «UTC+0» и «UTC-00:00» дают `timezone.utc` (в CPython нулевое
 # смещение без имени — тот же объект), и по нему одному не отличить «не найден» от найденного нуля
@@ -108,8 +110,13 @@ def clock_for(role: str, tz: tzinfo, now: datetime) -> Clock:
     return Clock(tz, now, viewer=role != ADMIN)
 
 
-def _stored(db: Db) -> tuple[str | None, bool]:
-    return meta.zone(db), meta.gateways(db)
+def arrows_of(data: Mapping[str, Any]) -> bool:
+    """Признак «↑ и ↓ у трафика» данных обновления; показ без данных входа — выключен."""
+    return bool(data.get(ARROWS))
+
+
+def _stored(db: Db) -> tuple[str | None, bool, bool]:
+    return meta.zone(db), meta.gateways(db), meta.arrows(db)
 
 
 class Gate(BaseMiddleware):
@@ -135,16 +142,17 @@ class Gate(BaseMiddleware):
         self._gen = 0                                          # сбросы кэша: ответ старого поколения не кладётся
         self._tz: tzinfo | None = None                         # пояс показа; None — перечитать из хранилища
         self._gw: bool | None = None                           # шлюзы есть; None — перечитать вместе с поясом
+        self._arrows: bool | None = None                       # ↑ и ↓ у трафика; None — перечитать вместе с поясом
         self._zones: dict[str, tzinfo] = {}                    # имя пояса → пояс (не найден — UTC), раз на имя
         self._told: dict[int, float] = {}                      # чат → когда сказали «агент не отвечает»
         link.on_connect(lambda: self.forget(None))
 
     def forget(self, actor: str | None = None) -> None:
-        """Сбросить кэш `whoami`: актора или всех (`None`, вместе с поясом показа и признаком шлюзов)."""
+        """Сбросить кэш `whoami`: актора или всех (`None`, вместе с поясом показа, признаком шлюзов и ↑ и ↓)."""
         self._gen += 1
         if actor is None:
             self._who.clear()
-            self._tz = self._gw = None
+            self._tz = self._gw = self._arrows = None
         else:
             self._who.pop(actor, None)
 
@@ -252,15 +260,15 @@ class Gate(BaseMiddleware):
             self.forget(actor)
 
     async def _marks(self, role: str) -> dict[str, Any]:
-        """`clock` и `gateways` обновления: из памяти, после сброса — из хранилища одним заходом."""
-        tz, gw = self._tz, self._gw
-        if tz is None or gw is None:
+        """`clock`, `gateways` и `arrows` обновления: из памяти, после сброса — из хранилища одним заходом."""
+        tz, gw, up = self._tz, self._gw, self._arrows
+        if tz is None or gw is None or up is None:
             gen = self._gen
-            name, gw = await self._db.run(_stored)
+            name, gw, up = await self._db.run(_stored)
             tz = self._zone(name)
             if gen == self._gen:                               # сброс посреди чтения — этот ответ не держать
-                self._tz, self._gw = tz, gw
-        return {"clock": clock_for(role, tz, self._now()), "gateways": gw}
+                self._tz, self._gw, self._arrows = tz, gw, up
+        return {"clock": clock_for(role, tz, self._now()), "gateways": gw, ARROWS: up}
 
     def _zone(self, name: str | None) -> tzinfo:
         if not name:
@@ -322,4 +330,5 @@ class Gate(BaseMiddleware):
         return True
 
 
-__all__ = ["ACTIVATION", "ADMIN", "ANSWER_S", "CLIENT", "Gate", "INVITED", "OPEN", "QUIET_S", "clock_for", "opening", "route"]
+__all__ = ["ACTIVATION", "ADMIN", "ANSWER_S", "ARROWS", "CLIENT", "Gate", "INVITED", "OPEN", "QUIET_S", "arrows_of",
+           "clock_for", "opening", "route"]

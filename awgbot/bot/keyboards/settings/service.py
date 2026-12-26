@@ -18,6 +18,7 @@ SEC: Final = terms.SERVICE
 LINK_KEYS: Final = "lk"
 AWG: Final = "awg"
 BOT: Final = "bot"
+ARROWS: Final = "arrows"                                          # тумблер «↑ и ↓ у трафика»: настройка показа бота
 YES: Final = "!"
 START, FINISH, CANCEL = "start", "finish", "cancel"
 OFFSETS: Final = tuple(f"UTC+{h}" for h in range(2, 8))           # пояса, которые выбирают одним касанием
@@ -62,5 +63,5 @@ def zones() -> str:
             + ui.row(_cancel()))
 
 
-__all__ = ["AWG", "BOT", "CANCEL", "FINISH", "LINK_KEYS", "OFFSETS", "SEC", "START", "YES",
+__all__ = ["ARROWS", "AWG", "BOT", "CANCEL", "FINISH", "LINK_KEYS", "OFFSETS", "SEC", "START", "YES",
            "ask", "do", "link_keys", "restarts", "running", "start", "zones"]

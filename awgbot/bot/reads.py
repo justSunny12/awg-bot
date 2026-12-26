@@ -1,5 +1,5 @@
 """reads.py — чтения агента, общие для разделов бота: обход страниц списка курсором, ответы пачки чтений, все
-устройства профиля, привязка Telegram участника и сам он — человеком на экране.
+устройства профиля, привязка Telegram участника и сам он — человеком на экране, трафик частями ↑ и ↓.
 
 Общие по природе, а не по первому разделу: страница списка — тип провода (`proto.types.Page`), привязка — поле
 договора участника; их берут и главная пользователя, и разделы администратора.
@@ -16,6 +16,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Final, Sequence, Typ
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Party
+from awgbot.agent.traffic.model import Flow
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot.agent import Link
@@ -25,6 +26,7 @@ from awgbot.proto.errors import RemoteError
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.proto.types import Page
 from awgbot.render.person import Person
+from awgbot.render.units import Split
 
 TELEGRAM: Final = "telegram"          # поставщик привязки Telegram в договоре участника
 PAGE: Final = 200                     # страница списков агента (`users.list`, `devices.list`): наибольшая по договору
@@ -106,4 +108,10 @@ def person(party: Party) -> Person:
     return Person(chat.label or party.name, chat.subject, chat.handle)
 
 
-__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "person", "profiles", "telegram_of", "tried"]
+def updown(f: Flow, arrows: bool) -> Split | None:
+    """Трафик частями для показа, если смотрящий их просил (`arrows` данных обновления): ↑ — от устройства, ↓ — к нему."""
+    return (int(f.rx), int(f.tx)) if arrows else None
+
+
+__all__ = ["PAGE", "TELEGRAM", "batch_ok", "batched", "devices_all", "pages", "person", "profiles", "telegram_of", "tried",
+           "updown"]

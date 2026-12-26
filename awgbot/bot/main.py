@@ -169,11 +169,11 @@ async def _pull(link: Link, db: Db, own: int | None) -> None:
 
 def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
     """Главная роли новым сообщением в чат вне обновления — для обещания перезапуска и ночной уборки выданного: роль и данные —
-    как у входа (`whoami` от имени человека чата, пояс показа из хранилища). Незнакомцу главной нет."""
+    как у входа (`whoami` от имени человека чата, пояс показа и отметки показа из хранилища). Незнакомцу главной нет."""
     from awgbot.agent.access import api as access_api
     from awgbot.bot.handlers import home
     from awgbot.bot.lists import msgs
-    from awgbot.bot.middleware import clock_for, route
+    from awgbot.bot.middleware import ARROWS, clock_for, route
     from awgbot.bot.place import Place
     main = show_main if show_main is not None else home.show_main
 
@@ -187,7 +187,8 @@ def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
         clock = clock_for(role, await msgs.zone(db), msgs.utc_now())
         await main(bot, place, silent=silent, **{**dp.workflow_data, "actor": f"telegram:{place.chat}", "who": who,
                                                  "role": role, "clock": clock,
-                                                 "gateways": await db.run(meta.gateways)})
+                                                 "gateways": await db.run(meta.gateways),
+                                                 ARROWS: await db.run(meta.arrows)})
     return panel
 
 

@@ -24,10 +24,11 @@ from awgbot.render.clock import Clock
 OPEN = ("open", "connect_menu")     # нажатие в списке и «Данные для подключения» прежнего образца
 
 
-async def _screen(ref: int, *, who: Who, link: Link, clock: Clock, **_: Any) -> screens.Parts | None:
+async def _screen(ref: int, *, who: Who, link: Link, clock: Clock, arrows: bool = False,
+                  **_: Any) -> screens.Parts | None:
     """Вид `dev`: устройства нет — экрана нет (вызывающий покажет главную)."""
     try:
-        return card.parts(clock, await card.seen(link, who, ref))
+        return card.parts(clock, await card.seen(link, who, ref), arrows=arrows)
     except RemoteError as e:
         if read.gone(e):
             return None
@@ -38,13 +39,13 @@ screens.register(common.CARD, _screen, role=ADMIN)
 
 
 async def on_open(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
-                  clock: Clock, **_: Any) -> None:
+                  clock: Clock, arrows: bool = False, **_: Any) -> None:
     """Карточка на месте сообщения, прежний диалог закрыт; устройства нет — всплывашка, сообщение на месте."""
     s = await card.pressed(cb, link, who, callback_data.device_id)
     if s is None:
         return
     await state.clear()
-    await show.edit(cb, db, *card.parts(clock, s))
+    await show.edit(cb, db, *card.parts(clock, s, arrows=arrows))
     await cb.answer()
 
 

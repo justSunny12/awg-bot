@@ -30,7 +30,7 @@ from awgbot.bot.keyboards.bar import steps
 from awgbot.bot.keyboards.devices import listing as device_kb
 from awgbot.bot.keyboards.overview import terms as kb_terms
 from awgbot.bot.keyboards.overview import traffic_of as kb
-from awgbot.bot.middleware import ADMIN
+from awgbot.bot.middleware import ADMIN, arrows_of
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -41,8 +41,9 @@ from awgbot.render.overview import traffic_of as words
 from awgbot.render.textfmt.fit import Step
 
 
-async def parts(link: Link, clock: Clock, place: Place | None, n: int) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, панель) трафика профиля `n` на запомненной странице чата; профиля нет — отказ наружу."""
+async def parts(link: Link, clock: Clock, place: Place | None, n: int, *, arrows: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) трафика профиля `n` на запомненной странице чата; профиля нет — отказ наружу; `arrows` — трафик
+    частями ↑ и ↓."""
     traffic = link.of(traffic_api.Api, "traffic")
     got = reads.batch_ok(await link.batch(
         link.of(users_api.Api, "users").get.call(n), traffic.month.call(n), traffic.of_devices.call(n),
@@ -62,17 +63,19 @@ async def parts(link: Link, clock: Clock, place: Place | None, n: int) -> tuple[
         icon = device_label.icon(gateway=d.gateway, reasons=reasons.get(int(d.id), frozenset()), handover=d.handover,
                                  online=u.online)
         label = words.entry(icon, device_label.title(d.name, keyed=d.keyed, address=str(d.address)))
-        rows.append(month.row(device_kb.door(label, int(d.id), guest=False), flow(u.month), flow(u.rf_month)))
+        rows.append(month.row(device_kb.door(label, int(d.id), guest=False), flow(u.month), flow(u.rf_month),
+                              reads.updown(u.month, arrows)))
     path = (*steps(ADMIN), Step(terms.TRAFFIC, Menu(action=kb_terms.TRAFFIC).pack()), Step(common.name(p), subject=True))
     text = words.page(path, clock, common.card(p), rows, kb.turns(n, cur, pages), used=flow(usage.month),
-                      rf=flow(usage.rf_month), at=(cur, pages))
+                      rf=flow(usage.rf_month), at=(cur, pages), split=reads.updown(usage.month, arrows),
+                      rf_split=reads.updown(usage.rf_month, arrows))
     return text, common.under(got[5])
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `traffic_dev`: профиля нет — экрана нет (вызывающий покажет главную)."""
     try:
-        return await parts(ctx["link"], ctx["clock"], ctx.get("place"), ref)
+        return await parts(ctx["link"], ctx["clock"], ctx.get("place"), ref, arrows=arrows_of(ctx))
     except RemoteError as e:
         if errors.why(e) == NO_PROFILE:
             return None
@@ -83,10 +86,10 @@ screens.register(kb.SCREEN, _screen, role=ADMIN)
 
 
 async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
-                  **_: Any) -> None:
+                  arrows: bool = False, **_: Any) -> None:
     """Строка «Трафика» и листание: экран на месте сообщения; профиля нет — всплывашка."""
     try:
-        shown = await parts(link, clock, show.origin(cb)[1], callback_data.client_id)
+        shown = await parts(link, clock, show.origin(cb)[1], callback_data.client_id, arrows=arrows)
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return

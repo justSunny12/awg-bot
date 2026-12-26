@@ -96,15 +96,16 @@ def under(s: Seen) -> Any:
     return got
 
 
-def parts(clock: Clock, s: Seen) -> screens.Parts:
-    """(текст, панель) карточки."""
+def parts(clock: Clock, s: Seen, *, arrows: bool) -> screens.Parts:
+    """(текст, панель) карточки; `arrows` — трафик частями ↑ и ↓ (данные обновления)."""
     d, u, reasons = s.device, s.usage, frozenset(s.closure.reasons)
     rf = int(u.rf_month.rx) + int(u.rf_month.tx)
     f = words.AdminFacts(
         name=s.name, address=str(d.address), owned=s.whose != "nobody", online=bool(u.online), seen=u.last_handshake,
         used=int(u.month.rx) + int(u.month.tx), limit=int(u.limit), profile_limit=int(u.profile_limit),
         rf=rf if rf or (s.rf_state.enabled and s.switch.allowed) else None, reasons=reasons,
-        holder=None if s.parties.holder is None else reads.person(s.parties.holder), handover=bool(d.handover), keyed=bool(d.keyed))
+        holder=None if s.parties.holder is None else reads.person(s.parties.holder), handover=bool(d.handover),
+        keyed=bool(d.keyed), split=reads.updown(u.month, arrows))
     return words.admin(above(s), clock, f, kb.admin(s.id, gen=bool(d.keyed), unblock=bool(manual(reasons))), tune=kb.tune(s.id)), under(s)
 
 

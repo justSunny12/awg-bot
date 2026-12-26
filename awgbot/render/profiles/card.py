@@ -24,7 +24,7 @@ from awgbot.render.profiles.terms import PERIOD, SEATS, SUB, TRAFFIC
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.fit import Step
 from awgbot.render.timeutil import left_brief
-from awgbot.render.units import volume
+from awgbot.render.units import Split, unit_for, updown, volume
 
 # строки таблицы сверх общих разделу (`terms`)
 PAUSE: Final = "⏸️ Дней паузы"
@@ -134,9 +134,9 @@ def seats_value(used: int, limit: int) -> str:
     return f"{used} из {limit or INFINITY}"
 
 
-def traffic_value(used: int, limit: int, bonus: int, *, over: bool) -> str:
-    """Расход месяца из предела; `over` — им профиль и закрыт."""
-    return ("⛔ " if over else "") + spent(used, limit, bonus)
+def traffic_value(used: int, limit: int, bonus: int, *, over: bool, split: Split | None = None) -> str:
+    """Расход месяца из предела; `over` — им профиль и закрыт; `split` — разбивка ↑ и ↓ в единице расхода."""
+    return ("⛔ " if over else "") + spent(used, limit, bonus) + updown(split, unit_for(used, limit)[1])
 
 
 def rf_value(on: int, total: int, used: int) -> str:

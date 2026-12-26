@@ -127,7 +127,7 @@ def _rf(s: Seen) -> str:
     return words.rf_past(used, allowed=s.grant.allowed or s.grant.implied) if used else ""
 
 
-def _terms(clock: Clock, s: Seen) -> str:
+def _terms(clock: Clock, s: Seen, arrows: bool) -> str:
     sub, pause = s.sub, s.sub.pause
     facts = words.SubFacts(kind=sub.kind, start=sub.start, end=sub.end_shown, expired=sub.status == "expired",
                            left_s=int(sub.left_s), warned=sub.warned, pause_mode=None if pause is None else pause.mode,
@@ -141,7 +141,8 @@ def _terms(clock: Clock, s: Seen) -> str:
         if sub.end_shown is not None or lift else "",
         seats=words.seats_value(int(s.seat.used), int(s.seat.limit)),
         traffic=words.traffic_value(int(month.rx) + int(month.tx), int(s.usage.limit), int(s.usage.bonus),
-                                    over="traffic_profile" in s.closure.reasons), rf=_rf(s),
+                                    over="traffic_profile" in s.closure.reasons, split=reads.updown(month, arrows)),
+        rf=_rf(s),
         migration="" if moving is None else words.migration_value(int(moving.devices_done), int(moving.devices_total)))
 
 
@@ -159,15 +160,15 @@ def above(s: Seen) -> tuple[Step, ...]:
     return *steps(ADMIN, "profiles"), Step(s.p.name, ClientCB(action="open", client_id=s.id).pack(), subject=True)
 
 
-def parts(clock: Clock, s: Seen) -> screens.Parts:
-    """(текст, панель) карточки."""
+def parts(clock: Clock, s: Seen, *, arrows: bool) -> screens.Parts:
+    """(текст, панель) карточки; `arrows` — трафик частями ↑ и ↓ (данные обновления)."""
     reasons = frozenset(s.closure.reasons)
     devices = rows(clock, s.devices, s.per_device, s.closed, s.lent)
     if len(devices) > ROWS:
         devices = [*devices[:ROWS - 1], (kb.rest(s.id, len(devices) - ROWS + 1), "")]
     text = words.card(
         above(s), words.head_line(_name(s), pending=s.p.state == "pending", online=any(u.online for u in s.per_device)),
-        words.closed_line(reasons), _terms(clock, s),
+        words.closed_line(reasons), _terms(clock, s, arrows),
         devices, kb.actions(s.id, reinvite=s.p.state == "pending",
                                    blocked=bool(reasons & frozenset(MANUAL))))
     under = bar(ADMIN, "profiles", gateways=bool(s.slots), at_root=False)
