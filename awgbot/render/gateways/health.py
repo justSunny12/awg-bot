@@ -17,7 +17,8 @@ from typing import Final, Protocol
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
 from awgbot.render.gateway import own, why
-from awgbot.render.gateways import terms
+from awgbot.render.gateways import checks, terms
+from awgbot.render.gateways.terms import REFRESH, REPAIR
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import num
 from awgbot.render.units import GIB, amount
@@ -37,8 +38,6 @@ SMART_OK: Final = "SMART в порядке"
 POWER_OK: Final = "в порядке"
 REPLACE_DISK: Final = "Замени носитель: настройки шлюза сохраняются в резервную копию сервера AWG"
 CHECK_POWER: Final = "Проверь блок питания"
-REFRESH: Final = "🔄"
-REPAIR: Final = "🚑 Восстановить"
 # исходы «🚑 Восстановить»
 REPAIRED: Final = "Шлюз восстановлен"
 GOING: Final = "Перезапуск обвязки начат и ещё идёт — итог в «🩺 Здоровье» через пару минут"
@@ -61,22 +60,6 @@ class Note(Protocol):
     def since(self) -> Moment | None: ...
 
 
-# код проверки → имя; перечень кодов — договор шлюза, полноту сверяет тест
-CHECKS: Final[Mapping[str, str]] = {
-    "guard": "Обвязка", "ip_forward": "Пересылка пакетов", "masq_isolation": "Изоляция маскарада",
-    "chains": "Цепочки файервола", "forward_policy": "Политика пересылки", "unit": "Автозапуск обвязки",
-    "uplink_policy": "Маршрут через аплинк", "uplink_masq": "Маскарад аплинка", "client_masq": "Маскарад пользователей",
-    "router_masq": "Маскарад к роутеру", "tg_route": "Маршруты Telegram", "gh_route": "Маршруты GitHub",
-    "peer_nets": "Подсети других шлюзов", "link": "Линк", "module": "Модуль AWG", "egress": "Выход наружу",
-    "lists_script": "Скрипт списков", "transit": "VPN за шлюзом", "resolver": "Резолвер", "upstream": "Вышестоящий DNS",
-    "lan_table": "Таблица локальной сети", "lists": "Списки локальной сети", "lan_traffic": "Трафик из локальной сети",
-    "lan_dns": "DNS из локальной сети", "own_lists": "Свои списки", "smb_own": "SMB: свои", "smb_peers": "SMB: внешние",
-    "ssh_port": "Порт SSH", "ssh_filter": "Фильтр SSH",
-}
-THROTTLE: Final[Mapping[str, str]] = {
-    "under_voltage": "недонапряжение", "freq_capped": "частота ограничена", "throttled": "троттлинг",
-    "soft_temp_limit": "мягкий предел температуры",
-}
 # занятая обвязка шлюза (`busy{why}`): ничего не тронуто
 BUSY: Final[Mapping[str, str]] = {
     "applying": APPLYING,
@@ -174,10 +157,6 @@ NOTES: Final[Mapping[str, Said]] = {
 }
 
 
-def check(code: str) -> str:
-    return CHECKS[code]
-
-
 def note(n: Note | None, clock: Clock) -> str:
     """Пояснение проверки словами (HTML); пояснения нет или код незнаком — пусто."""
     if n is None:
@@ -188,7 +167,7 @@ def note(n: Note | None, clock: Clock) -> str:
 
 def lines(mark: str, rows: Iterable[tuple[str, Note | None]], clock: Clock) -> str:
     """Строки проверок одного знака таблицей: имя слева, пояснение справа."""
-    return rich.table([(f"{mark} {check(code)}", note(n, clock)) for code, n in rows])
+    return rich.table([(f"{mark} {checks.name(code)}", note(n, clock)) for code, n in rows])
 
 
 def head(host: str) -> str:
@@ -200,16 +179,12 @@ def problems(n: int) -> str:
     return f"🔴 проблем: {n}"
 
 
-def throttle(codes: Iterable[str]) -> str:
-    return "; ".join(THROTTLE[c] for c in codes)
-
-
 def power_bad(codes: Iterable[str]) -> str:
-    return f"⚠️ {throttle(codes)}"
+    return f"⚠️ {checks.throttle(codes)}"
 
 
 def power_was(codes: Iterable[str]) -> str:
-    return f"{POWER_OK}; с загрузки было: {throttle(codes)}"
+    return f"{POWER_OK}; с загрузки было: {checks.throttle(codes)}"
 
 
 def ram_free(n: int) -> str:
@@ -249,8 +224,8 @@ def failed_why(code: str, detail: str) -> str:
     return detail.strip() or why.cfg_why(code) or FAILED
 
 
-__all__ = ["APPLYING", "BUSY", "CHECKS", "CHECK_POWER", "DISK", "EARLY", "FAILED", "GOING", "MODULE", "NONE",
+__all__ = ["APPLYING", "BUSY", "CHECK_POWER", "DISK", "EARLY", "FAILED", "GOING", "MODULE", "NONE",
            "NOTES", "NOT_MEASURED", "POWER", "POWER_OK", "RAM", "REFRESH", "REPAIR", "REPAIRED", "REPLACE_DISK",
-           "SMART_FAIL", "SMART_OK", "THROTTLE", "TITLE", "UNANSWERED", "UNSURE", "ask", "check", "disk_free",
+           "SMART_FAIL", "SMART_OK", "TITLE", "UNANSWERED", "UNSURE", "ask", "disk_free",
            "failed_why", "foot", "head", "lines", "module", "not_repaired", "note", "power_bad", "power_was",
            "problems", "ram_free", "throttle"]

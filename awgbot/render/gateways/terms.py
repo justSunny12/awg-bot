@@ -25,6 +25,8 @@ REMOVE: Final = "убрать"
 TURN_ON: Final = "включить"
 TURN_OFF: Final = "выключить"
 LISTS: Final = "📋 Списки"
+REFRESH: Final = "🔄"
+REPAIR: Final = "🚑 Восстановить"
 NEVER: Final = "ещё не обновлялись"         # общие списки
 SMB: Final = "🗂 SMB"
 # показания шлюза спрашиваются в момент показа; связи нет — так и сказано, а не «всё хорошо»
@@ -75,6 +77,6 @@ def rejected(rows: Sequence[str], more: str) -> str:
 
 
 __all__ = ["ACTIVE", "CHECKING", "EDIT", "HEALTH", "HERE", "LISTS", "NETS", "NEVER", "NOT_ADDED", "NOT_TAKEN", "NO_LINK",
-           "OPEN", "OTHER_LINE", "REMOVE", "ROUTER", "SETUP", "SETUP_STEP", "SET_UP", "SHOWN", "SMB", "SSH",
+           "OPEN", "OTHER_LINE", "REFRESH", "REMOVE", "REPAIR", "ROUTER", "SETUP", "SETUP_STEP", "SET_UP", "SHOWN", "SMB", "SSH",
            "STANDBY", "SWITCH", "TURN_OFF", "TURN_ON", "VPN", "name", "ping", "rejected", "rest", "silent",
            "step"]

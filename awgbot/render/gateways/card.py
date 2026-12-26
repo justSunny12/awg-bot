@@ -13,8 +13,8 @@ from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
-from awgbot.render.gateways import terms
-from awgbot.render.gateways.terms import SMB
+from awgbot.render.gateways import checks, terms
+from awgbot.render.gateways.terms import REFRESH, REPAIR, SMB
 from awgbot.render.overview import month
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
@@ -46,13 +46,8 @@ NO_ADDRESS: Final = "адрес не определён"
 UNSEEN: Final = "Не все подсети видны из туннеля"
 ALL: Final = "весь список"
 MAKE_ACTIVE: Final = "▶️ Сделать активным"
-REPAIR: Final = "🚑 Восстановить"
-REFRESH: Final = "🔄"
 TWINS_SHOWN: Final = 6                       # адресов в туннеле в блоке; прочие — дверью в список
 _DOT: Final = {True: "🟢", False: "🔴", None: "🟡"}
-# биты слова питания платы (`gw.mon.model.ThrottleCode`) словами; незнакомый код — как есть
-_THROTTLE: Final = {"under_voltage": "недонапряжение", "freq_capped": "частота ограничена", "throttled": "троттлинг",
-                    "soft_temp_limit": "мягкий предел температуры"}
 
 
 def head(steps: Sequence[Step], name: str, link_ok: bool | None, carries: bool | None) -> str:
@@ -99,7 +94,7 @@ def load(cpu: int | None, temp_mc: int | None, ram: tuple[int, int] | None) -> s
 
 def power(now: Sequence[str]) -> str:
     """Что взведено в слове питания сейчас."""
-    return "⚠️ " + "; ".join(_e(_THROTTLE.get(code, code)) for code in now)
+    return f"⚠️ {_e(checks.throttle(now))}"
 
 
 def traffic_label(clock: Clock) -> str:

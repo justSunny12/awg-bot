@@ -39,7 +39,6 @@ from awgbot.common.clock import show_zone
 from awgbot.proto.errors import RemoteError
 from awgbot.render.gateway import join as notes
 from awgbot.render import moment
-from awgbot.render.gateway.server import until
 from awgbot.render.gateways import joining as words
 from awgbot.render.textfmt.atoms import fail
 
@@ -83,7 +82,7 @@ def step(join: Join, tz: tzinfo, ref: datetime | None, variant: str = "", fields
         left = f.get("left")
         return notes.code_wrong(int(left) if isinstance(left, int) else int(join.left))
     if join.state == "waiting" or not hosts:
-        return words.waiting(until(join.expires_at, tz, ref))
+        return words.waiting(moment.fmt_dt_ui(moment.parse_iso(str(join.expires_at), tz), tz, ref or datetime.now(tz), label=False))
     if len(hosts) > 1:
         return notes.two_hosts(hosts[-2], hosts[-1])
     return notes.connected(*hosts[-1], again=variant == "reconnected")

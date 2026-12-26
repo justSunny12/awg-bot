@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.access.model import ADMINS, CHAT, Rule, table
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, Rule, table
 from awgbot.agent.slots import api as slots_api
 from awgbot.proto.ops import kind_of, ops_of, secret_of, time_ms
 from awgbot.common import timeouts
@@ -49,7 +49,9 @@ def test_the_contract_has_54_operations_36_reads_and_18_acts():
 @pytest.mark.parametrize("op", READS_ADMIN)
 def test_reads_are_for_the_admin_through_any_entry(rules, op):
     assert kind_of(OPS[op]) == "read", f"slots.{op}: не чтение"
-    assert rules[op] == Rule(roles=ADMINS), f"slots.{op}: чтение не только администратору или с условием входа"
+    # перечень слотов бот читает и от своего имени: по нему он решает, есть ли в панели шлюзы
+    roles = ADMINS | ADAPTERS if op == "list" else ADMINS
+    assert rules[op] == Rule(roles=roles), f"slots.{op}: чтение не только администратору или с условием входа"
 
 
 @pytest.mark.parametrize("op", ACTS_ADMIN)

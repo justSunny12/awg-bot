@@ -42,7 +42,6 @@ from awgbot.bot.middleware import ADMIN
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Moment
-from awgbot.render import chat
 from awgbot.render.clock import Clock
 from awgbot.render.gateways import health as words
 from awgbot.render.gateways import terms
@@ -91,13 +90,8 @@ async def _seen(link: Link, slot: int, live: bool) -> Seen:
 
 
 async def _checks_of(call: Awaitable[Health]) -> Health | None:
-    """Проверки монитора рядом с пачкой: живой замер долгий, но не бесконечный. Срок вышел — не узнать; свой срок
-    здесь, а не у `reads.tried`: его отказ по сроку не помечен звеном агента, и `common.far` принял бы его за сбой."""
-    try:
-        got = await asyncio.wait_for(reads.tried(call), LIVE_S)
-    except TimeoutError:
-        return None
-    return cast("Health | None", common.far(got))
+    """Проверки монитора рядом с пачкой: живой замер долгий, но не бесконечный. Срок вышел — не узнать."""
+    return cast("Health | None", common.far(await reads.tried(call, limit=LIVE_S)))
 
 
 def _name(s: Seen) -> str:
@@ -164,9 +158,9 @@ def _hardware(s: Seen) -> tuple[list[tuple[str, str]], list[str]]:
 
 def _parts(s: Seen, clock: Clock) -> screens.Parts:
     slot = int(s.slot.id)
-    top = rich.path(*kb.path_of(slot, _name(s)), Step(terms.step(words.TITLE)))
+    top = rich.path(*kb.path_of(slot, terms.name(slot, str(s.slot.name))), Step(terms.step(words.TITLE)))
     if not s.slot.usable:
-        return top + rich.para(chat.GATEWAY_LINE), common.under()
+        return top + rich.para(terms.OTHER_LINE), common.under()
     if s.resources is None and s.hardware is None and s.state is None:
         return top + rich.para(terms.NO_LINK), common.under()
     rows, advice = _hardware(s)
@@ -266,6 +260,8 @@ async def on_repair_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMCo
     try:
         async with dialog.acting(state, ASK, slot):
             got: Reasserted = await _mon(link, slot).repair()
+        if got.state == "done":              # замер заново: рядом с «восстановлен» прежние 🔴 были бы неправдой
+            await reads.tried(_mon(link, slot).refresh(), limit=LIVE_S)
         toast, fail = _said(got)
     except RemoteError as e:
         if common.gone(e):

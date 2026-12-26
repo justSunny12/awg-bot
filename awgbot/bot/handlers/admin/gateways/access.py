@@ -51,7 +51,6 @@ from awgbot.render.textfmt.fit import Step
 
 PER: Final = 5                           # строк списка: над ним таблица, предупреждения и пояснение
 NETS: Final = 3                          # подсетей в строке; больше — первая и дверь в список
-WANTED: Final = {kb.ON: True, kb.OFF: False}
 OLD: Final = frozenset({"old", "none"})  # обвязка без цепочки входа: фильтра нет, включать нечем
 
 
@@ -231,7 +230,7 @@ async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext,
 
 async def on_filter(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     """Тумблер пишет положение, которое несёт кнопка: второе касание — та же запись, а не обратная."""
-    slot, on = callback_data.slot, WANTED.get(callback_data.val)
+    slot, on = callback_data.slot, common.WANTED.get(callback_data.val)
     if on is None:
         await errors.tell(cb, Toast.stale)
         return

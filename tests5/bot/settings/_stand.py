@@ -89,7 +89,7 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "users": (users_api.Api, ("list",)),
     "peers": (peers_api.Api, ("ifaces_strict", "alive", "alive_refresh", "restart")),
     "slots": (slots_api.Api, ("list", "channel", "rekey_slots", "old_uplink", "joins", "links", "peer_nets")),
-    "routing": (routing_api.Api, ("engine", "active", "slots", "monitor", "lists", "lists_refresh", "enabled_put")),
+    "routing": (routing_api.Api, ("engine", "active", "slots", "monitor", "lists", "lists_refresh", "enabled_put", "grants")),
     "health": (health_api.Api, ("awg_module",)),
     "traffic": (traffic_api.Api, ("bonus", "poll_now")),
     "subscription": (subscription_api.Api, ("rules",)),
@@ -100,7 +100,6 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
                                     "provider")),
     "backups": (backups_api.Api, ("state", "phrase_set", "make", "open", "delivered", "inspect", "restore_ready", "restore",
                                   "restore_drop")),
-    "routing": (routing_api.Api, ("monitor", "lists", "lists_refresh", "enabled_put", "grants")),
 }
 # чем отвечает операция, пока тест не сказал иного
 ANSWERS: dict[str, dict[str, Any]] = {
@@ -116,7 +115,7 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "routing": {"engine": ROUTING, "active": Active(slot=1, switched_at=None, hold=None), "enabled_put": ROUTING,
                 "slots": [SlotHealth(slot=n, standing="alive", verdict="ok", bad_for=0, down_since=None, up_streak=9,
                                      stable=True) for n in (1, 2)],
-                "monitor": MONITOR, "lists": NO_LISTS},
+                "monitor": MONITOR, "lists": NO_LISTS, "grants": []},
     "health": {"awg_module": AwgModule("3.1", "s")},
     "traffic": {"bonus": Bonus("gb", gb=100), "poll_now": None},
     "subscription": {"rules": Rules(pause_month_days=2, pause_total_days=28, grace_days=14)},
@@ -126,7 +125,6 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "sshaccess": {"port": PORT, "owner": OWNER, "port_change": PORT},
     "notify.mail": {"box": MAILBOX, "last_check": CheckMark("none", None, ""), "resume_where": ResumeWhere(False, "")},
     "backups": {"state": COPIES, "phrase_set": None},
-    "routing": {"monitor": MONITOR, "lists": NO_LISTS, "grants": []},
 }
 
 

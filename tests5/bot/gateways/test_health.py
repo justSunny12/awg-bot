@@ -31,6 +31,7 @@ from awgbot.bot.handlers.admin.gateways import health as screen
 from awgbot.bot.keyboards.gateways import health as keys
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.render import chat
+from awgbot.render.gateways import checks
 from awgbot.render.gateways import health as words
 from awgbot.render.clock import Clock
 from awgbot.render.gateways import terms
@@ -54,8 +55,8 @@ SICK = Health(fresh=True, checks=(
     Check("lan_dns", None, "lan", note=Note("first_tick")),
     Check("ip_forward", False, off=True, note=Note("off")),
     Check("link", True)), egress_ok=False, problems=2, at=AT)
-SERVED = {"health": (health_api.Api, ("resources",)), "gw.mon": (mon_api.Api, ("state", "hardware", "repair"))}
-ANSWERS = {"health": {"resources": RES}, "gw.mon": {"state": FINE, "hardware": HW, "repair": Reasserted("done")}}
+SERVED = {"health": (health_api.Api, ("resources",)), "gw.mon": (mon_api.Api, ("state", "hardware", "repair", "refresh"))}
+ANSWERS = {"health": {"resources": RES}, "gw.mon": {"state": FINE, "hardware": HW, "repair": Reasserted("done"), "refresh": FINE}}
 OFFLINE = {"via": "gateway", "why": "offline"}
 OPEN = kb.at(kb.HEALTH, VEGA.id)
 ASK = kb.at(kb.REPAIR, VEGA.id, kb.HEALTH)
@@ -107,9 +108,9 @@ async def test_red_and_yellow_rows_come_from_the_checks_and_the_rest_is_not_show
         await h.press(OPEN)
         shown = h.shown
         assert words.problems(2) in shown and words.NONE not in shown
-        assert f"🔴 {words.check('egress')}" in shown and f"🔴 {words.check('chains')}" in shown
-        assert f"🟡 {words.check('client_masq')}" in shown and f"🟡 {words.check('lan_dns')}" in shown
-        assert words.check("ip_forward") not in shown and f" {words.check('link')}<" not in shown
+        assert f"🔴 {checks.name('egress')}" in shown and f"🔴 {checks.name('chains')}" in shown
+        assert f"🟡 {checks.name('client_masq')}" in shown and f"🟡 {checks.name('lan_dns')}" in shown
+        assert checks.name("ip_forward") not in shown and f" {checks.name('link')}<" not in shown
         assert "&lt;b&gt;8.8.8.8&lt;/b&gt;" in shown and "<b>8.8.8.8</b>" not in shown, "имя с хоста экранировано"
         assert ASK.pack() in _datas(h)
 
@@ -282,8 +283,20 @@ async def test_a_yes_without_its_question_is_stale(sockdir):
 
 
 def test_every_code_of_the_contract_has_words():
-    assert set(words.CHECKS) == set(typing.get_args(CheckCode))
+    assert set(checks.CHECKS) == set(typing.get_args(CheckCode))
     assert set(words.NOTES) == set(typing.get_args(NoteCode))
-    assert set(words.THROTTLE) == set(typing.get_args(ThrottleCode))
+    assert set(checks.THROTTLE) == set(typing.get_args(ThrottleCode))
     blank = [c for c in typing.get_args(NoteCode) if not words.note(Note(c, names=("x",), number=3, since=AT), CLOCK)]
     assert blank == ["unknown"], "незнакомое пояснение — без слов, прочие сказаны"
+
+
+async def test_a_repaired_gateway_is_measured_anew_and_a_failed_repair_is_not(sockdir):
+    """Рядом с «восстановлен» прежние 🔴 были бы неправдой: последний такт снят до восстановления."""
+    async with _on(sockdir) as h:
+        await h.press(ASK)
+        await h.press(YES)
+        assert len(_mon(h).calls_of("refresh")) == 1
+        _mon(h).reset("repair").answer("repair", Reasserted("throttled"))
+        await h.press(ASK)
+        await h.press(YES)
+        assert len(_mon(h).calls_of("refresh")) == 1

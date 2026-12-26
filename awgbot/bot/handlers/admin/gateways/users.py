@@ -44,7 +44,6 @@ from awgbot.render.settings import terms
 from awgbot.render.textfmt.atoms import Toast
 
 MOST: Final = next(a.n for a in get_args(ProfileSet)[1:] if isinstance(a, Max))     # профилей в одной записи
-WANTED: Final = {kb.ON: True, kb.OFF: False}
 # действия 4.2.0 у корня доступа: отметить профиль, отметить всех, применить отмеченное
 OLD: Final = frozenset({"allow", "allow_all", "allow_apply"})
 TARGET: Final = (keys.KIND, 0)
@@ -144,7 +143,7 @@ async def _every(cb: CallbackQuery, on: bool, state: FSMContext, db: Db, link: L
 
 async def on_do(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     """Своё действие раздела: профилю или всем — то, что несёт кнопка; иное (кнопки отметок прежних выпусков) устарело."""
-    on, key = WANTED.get(callback_data.val), callback_data.key
+    on, key = common.WANTED.get(callback_data.val), callback_data.key
     n = _profile(key)
     if on is None or (n is None and key != keys.EVERY):
         await errors.tell(cb, Toast.stale)

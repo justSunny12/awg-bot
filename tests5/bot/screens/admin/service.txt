@@ -776,7 +776,7 @@
 <tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
 <blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, как у сервера. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.set.mig.finish.old_uplink — завершить переезд? шлюз на прежнем аплинке

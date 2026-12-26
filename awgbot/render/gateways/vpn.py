@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Final, Mapping
 
+from awgbot.render.gateways import checks
 from awgbot.render.gateways.terms import NEVER, SMB, TURN_OFF, TURN_ON
 from awgbot.render.textfmt.base import _e, num
 from awgbot.render.units import plural_ru
@@ -21,12 +22,6 @@ STATE: Final = "Состояние"
 WORKS: Final = "🟢 работает"
 UNCHECKED: Final = "🟡 не проверено"          # проверки есть, а итога у них ещё нет
 UNKNOWN: Final = "🟡 не узнать"               # проверки шлюза не прочитаны
-# проверки VPN за шлюзом: код → имя (как их называл прежний выпуск)
-CHECKS: Final[Mapping[str, str]] = {
-    "lists_script": "скрипт списков", "transit": "VPN за шлюзом", "resolver": "резолвер",
-    "upstream": "апстрим через аплинк", "lan_table": "таблица локальной сети", "lists": "списки",
-    "lan_traffic": "трафик с роутера", "lan_dns": "DNS с роутера", "own_lists": "свои списки"}
-OTHER_CHECK: Final = "другая проверка"
 
 ROUTER: Final = "🛜 Роутер"
 COMMANDS: Final = "команды"
@@ -52,7 +47,7 @@ NOTE_SHARED: Final = "Свои списки общие для всех шлюз�
 
 def broken(codes: Iterable[str]) -> str:
     """Что не так: имена проверок, не прошедших, по разу."""
-    return "🔴 " + ", ".join(dict.fromkeys(CHECKS.get(c, OTHER_CHECK) for c in codes))
+    return "🔴 " + ", ".join(dict.fromkeys(checks.name(c) for c in codes))
 
 
 def code(value: object | None) -> str:
@@ -101,7 +96,7 @@ def note(shared_on: bool) -> tuple[str, ...]:
     return (*NOTE, NOTE_SHARED) if shared_on else NOTE
 
 
-__all__ = ["CHECKS", "COMMANDS", "COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE", "NETS_FIRST",
-           "NEVER", "NOTE", "NOTE_SHARED", "NOT_KNOWN", "NO_ADDRS", "OFF", "ON", "OTHER_CHECK", "ROUTER",
+__all__ = ["COMMANDS", "COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE", "NETS_FIRST",
+           "NEVER", "NOTE", "NOTE_SHARED", "NOT_KNOWN", "NO_ADDRS", "OFF", "ON", "ROUTER",
            "SHARED", "SMB", "SMB_NONE", "SMB_WAIT", "STATE", "TURN_OFF", "TURN_ON", "UNCHECKED", "UNKNOWN", "UPLINK",
            "WORKS", "broken", "code", "dns", "iface", "note", "packets", "rest", "shared", "smb", "virtual"]

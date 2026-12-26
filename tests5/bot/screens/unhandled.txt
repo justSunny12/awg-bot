@@ -13,13 +13,9 @@ admin set:upd
 admin upd:install
 
 == admin.gateways — «Шлюзы»
-admin gws:health
 admin gws:join
 admin gws:lan_ask
 admin gws:router
 admin gws:switch_ask
 admin set:lk
 admin set:rt
-admin set:rt_users
-admin gws:card
-admin gws:switch_ask
