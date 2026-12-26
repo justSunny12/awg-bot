@@ -20,6 +20,7 @@ from awgbot.agent.identity.model import BindingRef
 from awgbot.agent.kernel.actlog import ActionLog
 from awgbot.agent.kernel.actor import call_actor
 from awgbot.agent.kernel.idem import DbIdem
+from awgbot.agent.kernel.wiring import Halt
 from awgbot.proto.dispatch import Session
 from awgbot.proto.frame import Meta, Request
 from tests5.roles._make import assemble, place
@@ -42,7 +43,7 @@ def rig(tmp_path, monkeypatch):
 
 def _part(rig) -> tuple[Part, Wire]:
     wire = Wire()
-    part = Part(channel=wire, identity=rig.assembled.of("identity").api, seat=rig.assembled.calls)  # type: ignore[arg-type]
+    part = Part(channel=wire, identity=rig.assembled.of("identity").api, seat=rig.assembled.calls, halt=Halt())  # type: ignore[arg-type]
     part.opened(None)                                                                             # type: ignore[arg-type]
     return part, wire
 

@@ -16,7 +16,7 @@ from awgbot.agent.gw.calls.model import CLASS
 from awgbot.agent.gw.calls.part import Part
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
-from awgbot.agent.kernel.wiring import Plug
+from awgbot.agent.kernel.wiring import Halt, Plug
 from awgbot.proto.dispatch import Dispatcher
 from awgbot.proto.idem import MemoryIdem
 from awgbot.proto.ops import act, read
@@ -127,8 +127,9 @@ class Rig:
         if plugged:
             self.seat.plug(self.spy)                                               # type: ignore[arg-type]
         self.wire = Wire()
+        self.halt = Halt()
         self.part = Part(channel=self.wire, identity=people(), seat=self.seat,     # type: ignore[arg-type]
-                         share=share, queue=queue)
+                         halt=self.halt, share=share, queue=queue)
         if opened:
             self.part.opened(None)                                                 # type: ignore[arg-type]
 

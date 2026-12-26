@@ -179,18 +179,20 @@ def test_an_unsent_letter_costs_no_commits_on_repeated_ticks(w):
     w.q.mail_by(w)
     _alarms(w, 3)
     before = w.kernel.commits
-    assert w.q.escalate() == 0
+    for _ in range(12):                                  # по письму за такт, с отступом: очередь доходит до каждого
+        assert w.q.escalate() == 0
     first = w.kernel.commits - before
-    assert len(w.letters) == 3 and first <= 3, f"первый такт по трём письмам — {first} коммитов"
+    tried = len(w.letters)
+    assert tried > 3 and first <= 3, f"первые попытки трёх писем — {first} коммитов"
     tick = w.kernel.commits
     seen: list[str] = []
     w.kernel.conn().set_trace_callback(seen.append)
     try:
-        for _ in range(3):
+        for _ in range(12):
             assert w.q.escalate() == 0
     finally:
         w.kernel.conn().set_trace_callback(None)
-    assert len(w.letters) == 12, "неушедшее письмо не повторялось тактом"
+    assert len(w.letters) > tried, "неушедшее письмо не повторялось тактом"
     assert w.kernel.commits == tick, f"повторы неушедших писем — {w.kernel.commits - tick} коммитов"
     assert _writes(seen) == [], f"повторы неушедших писем берут замок записи: {_writes(seen)}"
 

@@ -205,3 +205,48 @@ def test_a_drop_under_a_busy_write_lock_still_frees_the_key(k, monkeypatch):
     store.begin("cli", "K3", "p")                       # снимает и запись K2, а не только свой ключ
     again = DbIdem(k)                                    # перезапуск: прерванным K2 не читается
     assert again.begin("cli", "K2", "p") is None, "ключ несостоявшегося действия стал прерванным"
+
+
+def test_a_freed_key_taken_again_is_not_wiped_by_a_begin_that_waited_for_the_lock(k, monkeypatch):
+    """Ключ остался несобранным после `drop` под занятым замком; его заново занял повтор, пока другое действие ждало
+    замка записи. Строка идущего действия цела: исход записан, повтор получает его, а не второе исполнение."""
+    from awgbot.agent.kernel.errors import WriteBusy
+
+    store = DbIdem(k)
+    store.begin("cli", "K1", "p")
+    real = k.tx
+
+    def busy(*a, **kw):
+        raise WriteBusy()
+
+    monkeypatch.setattr(k, "tx", busy)
+    store.drop("cli", "K1")
+
+    def late(*a, **kw):                                  # замок достался другому действию не сразу: раньше успел повтор K1
+        monkeypatch.setattr(k, "tx", real)
+        assert store.begin("cli", "K1", "p") is None
+        return real(*a, **kw)
+
+    monkeypatch.setattr(k, "tx", late)
+    assert store.begin("cli", "K2", "p") is None
+    store.finish("cli", "K1", Outcome(result=1))
+    assert store.begin("cli", "K1", "p") == Outcome(result=1), "исход идущего действия потерян — повтор исполнил бы его снова"
+
+
+def test_a_freed_key_survives_a_begin_whose_transaction_did_not_pass(k, monkeypatch):
+    from awgbot.agent.kernel.errors import WriteBusy
+
+    store = DbIdem(k)
+    store.begin("cli", "K1", "p")
+    store.begin("cli", "K2", "p")
+    real = k.tx
+
+    def busy(*a, **kw):
+        raise WriteBusy()
+
+    monkeypatch.setattr(k, "tx", busy)
+    store.drop("cli", "K1")
+    monkeypatch.setattr(k, "tx", real)
+    with pytest.raises(ApiError):
+        store.begin("cli", "K2", "p")                    # занят собой: транзакция откатилась вместе со снятием K1
+    assert store.begin("cli", "K1", "p") is None, "ключ несостоявшегося действия так и остался занятым"

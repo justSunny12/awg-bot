@@ -8,6 +8,8 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable
 
+import pytest
+
 from awgbot.agent.kernel.conf import Files
 
 from .test_conf import HOUR, root  # noqa: F401 — фикстура каталога частей
@@ -68,3 +70,14 @@ def test_a_cold_key_dropped_by_an_own_write_works_on_the_default(root):
     assert files.get(HOUR) == HOUR.default, "снятое своей записью действует до перезапуска"
     files.accept({HOUR.key: 7})                          # правка руками ключа без `hot` ждёт перезапуска
     assert files.get(HOUR) == HOUR.default
+
+
+@pytest.mark.parametrize("text", ["- a\n- b\n", "просто текст\n", "5\n"], ids=["list", "word", "number"])
+def test_a_file_whose_top_is_not_a_mapping_refuses_the_write_as_unreadable(root, text):  # noqa: F811
+    """Отказ записи — `OSError`, как обещает договор: вызывающие возвращают своё действие только по нему."""
+    files = _files(root)
+    path = root / "agent" / "health.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(OSError, match="не словарь"):
+        files.put(HOUR, 5)
+    assert path.read_text(encoding="utf-8") == text, "негодный файл переписан"

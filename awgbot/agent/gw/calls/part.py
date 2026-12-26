@@ -24,7 +24,7 @@ from awgbot.agent.gw.calls.model import CLASS, NAME, QUEUE, SHARE
 from awgbot.agent.gw.channel import api as channel_api, needs as channel_needs
 from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.kernel.wiring import Plug
+from awgbot.agent.kernel.wiring import Halt, Plug
 from awgbot.agent.wire.gwchan.kinds import Body, HelloPart, Json, Kind
 from awgbot.proto.dispatch import Dispatcher, Session
 from awgbot.proto.errors import ApiError
@@ -39,15 +39,18 @@ _BUSY: Final = ApiError("busy", {"retry": True, "why": "executor"})
 
 class Part:
     """Исполнение порта `gw.channel.Part`. `seat` — место диспетчера провода агента (ставит `agent/serve.py`);
+    `halt` — остановка процесса: пул закрывается, исполняемое доходит до конца, ждущее снимается;
     `share` — потоков исполнения, `queue` — во сколько раз ждущих может быть больше."""
 
     def __init__(self, *, channel: channel_api.Api, identity: identity_api.Api, seat: Plug[Dispatcher | None],
-                 share: int = SHARE, queue: int = QUEUE) -> None:
+                 halt: Halt, share: int = SHARE, queue: int = QUEUE) -> None:
         self._channel: Final = channel
         self._identity: Final = identity
         self._seat: Final = seat
         self._limit: Final = share * (1 + queue)       # исполняемые и ждущие
         self._pool: Final = ThreadPoolExecutor(max_workers=share, thread_name_prefix="gw-calls")
+        # потоки пула — не демоны и простаивают до закрытия: незакрытый пул держал бы остановку процесса до её предела
+        halt.on(lambda: self._pool.shutdown(wait=False, cancel_futures=True))
         self._lock: Final = threading.Lock()
         self._pending = 0
         self._live = False

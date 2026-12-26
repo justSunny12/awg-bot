@@ -322,6 +322,8 @@ class Files:
                 mark = getattr(e, "problem_mark", None)
                 line = int(getattr(mark, "line", -1)) + 1
                 raise OSError(f"{name}: файл не разбирается на запись (строка {line})") from e
+            if not isinstance(doc, dict):
+                raise OSError(f"{name}: файл не разбирается на запись (верх — не словарь)")
             if not edit(doc):
                 return False
             fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")

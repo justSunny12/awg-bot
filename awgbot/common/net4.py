@@ -162,6 +162,14 @@ def _ehlo_literal(obj: Any, sock: socket.socket) -> None:
         pass
 
 
+def _ehlo_connected(obj: Any) -> None:
+    """Имя после конструктора с хостом: `smtplib` соединяется внутри него, а имя присваивает последним — поверх
+    литерала, поставленного при соединении."""
+    sock = getattr(obj, "sock", None)
+    if sock is not None:
+        _ehlo_literal(obj, sock)
+
+
 class SMTP4(smtplib.SMTP):
     """SMTP (STARTTLS по месту вызова), соединение только по IPv4."""
 
@@ -169,6 +177,7 @@ class SMTP4(smtplib.SMTP):
                  timeout: float = TIMEOUT_S) -> None:
         self._ehlo_given = bool(local_hostname)
         super().__init__(host, port, _ehlo_name(local_hostname), timeout=timeout)
+        _ehlo_connected(self)
 
     def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
         if timeout is not None and not timeout:
@@ -185,6 +194,7 @@ class SMTP_SSL4(smtplib.SMTP_SSL):
                  timeout: float = TIMEOUT_S, context: ssl.SSLContext | None = None) -> None:
         self._ehlo_given = bool(local_hostname)
         super().__init__(host, port, _ehlo_name(local_hostname), timeout=timeout, context=context)
+        _ehlo_connected(self)
 
     def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
         if timeout is not None and not timeout:

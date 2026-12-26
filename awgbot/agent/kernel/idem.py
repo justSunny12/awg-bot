@@ -81,19 +81,23 @@ class DbIdem:
         # Замок записи с первой строки: «прочитал — решил — занял» двух потоков с одним
         # ключом иначе занял бы ключ дважды. Запись служебная (рамка счётчиков): не повод считать данные
         # пользователей изменившимися. Замок не взят — действие не начато, повтор безопасен: «занято», а не сбой.
-        with self._lock:
-            freed = tuple(self._freed)
+        freed: list[tuple[str, str]] = []
         try:
-            got = self._begin(scope, key, print_, now, freed)
-        except WriteBusy:
-            raise ApiError("busy", {"retry": True, "why": "db"}) from None
-        with self._lock:
-            self._freed.difference_update(freed)            # сняты той же транзакцией, что ответила
-        return got
+            return self._begin(scope, key, print_, now, freed)
+        except BaseException as e:
+            with self._lock:
+                self._freed.update(freed)                   # транзакция не прошла — снимет следующий `begin`
+            if isinstance(e, WriteBusy):
+                raise ApiError("busy", {"retry": True, "why": "db"}) from None
+            raise
 
-    def _begin(self, scope: str, key: str, print_: str, now: int,
-               freed: tuple[tuple[str, str], ...]) -> Outcome | None:
+    def _begin(self, scope: str, key: str, print_: str, now: int, freed: list[tuple[str, str]]) -> Outcome | None:
         with self._kernel.tx(immediate=True, owner=KERNEL, counters=True) as cur:
+            # Свободные ключи берутся уже под замком записи и сразу уходят из перечня: взятые до замка, они могли
+            # быть заняты заново другим потоком, и его строка «исполняется» ушла бы вместо застрявшей
+            with self._lock:
+                freed.extend(self._freed)
+                self._freed.clear()
             for f_scope, f_key in freed:
                 cur.execute("DELETE FROM kernel_idem WHERE scope = ? AND key = ? AND state = ? AND boot = ?",
                             (f_scope, f_key, RUN, self._boot))

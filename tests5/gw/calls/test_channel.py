@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from awgbot.agent.gw.calls.part import Part
+from awgbot.agent.kernel.wiring import Halt
 from tests5.gw.channel._make import Ch, wait
 
 from ._kit import CID, WAIT_S, Rig, req
@@ -32,7 +33,7 @@ class _Late:
 def world(tmp_path):
     rig = Rig(opened=False)
     late = _Late()
-    part = Part(channel=late, identity=rig.part._identity, seat=rig.seat)           # type: ignore[arg-type]
+    part = Part(channel=late, identity=rig.part._identity, seat=rig.seat, halt=Halt())           # type: ignore[arg-type]
     ch = Ch(tmp_path / "ch")
     ch.scene.parts.append(part)
     late.ch = ch

@@ -88,7 +88,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     notes = notes_part.Part(eventq=eventq.api, channel=channel.api, clock=base.clock, halt=base.halt)
     # вызовы агента от сервера: часть канала, диспетчер ставит провод агента в `calls_seat`
     calls_seat = calls_part.seat()
-    calls = calls_part.Part(channel=channel.api, identity=identity.api, seat=calls_seat)
+    calls = calls_part.Part(channel=channel.api, identity=identity.api, seat=calls_seat, halt=base.halt)
     mon = mon_build.build(of("gw.mon"), host=mon_core.Core(host), gwhost=gw_host.api, channel=channel.api,
                           sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, cfg=cfg.api,
                           keep=keep.api, health=health.api, updates=updates.api)

@@ -84,6 +84,7 @@ class Queue:
         self._ring: Final = Ring()
         self._acks: dict[str, Ack] = {}
         self._debts: Final = Debts()
+        self._late: Final = Debts()              # неушедшие письма по сроку: тот же отступ, что у долгов
         self._wake_on: frozenset[str] = frozenset()
         self._letters: Final = Letters(self._outbox, self._clock)
         kernel.on_commit(self._committed)
@@ -416,8 +417,15 @@ class Queue:
                 continue
             # срок письма — от выпуска, у строки источника — от приёма: принятое старое событие не уходит письмом сразу
             due = resolved.escalate is not None and now - self._clock.parse(row.got or row.at) >= resolved.escalate
-            if due and self._mail(row.seq, escalated=True):
-                sent += 1
+            if not due or not self._late.due(row.seq, now):
+                continue
+            if not self._mail(row.seq, escalated=True):
+                # почта лежит: прочим этим тактом туда же, и каждое ждало бы своего срока сети. Строка отступает,
+                # следующий такт начнёт со следующей — одно негодное письмо остальных не держит
+                self._late.failed(row.seq, now)
+                break
+            self._late.closed(row.seq)
+            sent += 1
         # долги — последними: действие долга ждёт службу хоста под замком записи, письма и снятие его не ждут
         self._pay(now)
         return sent
