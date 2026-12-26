@@ -1007,3 +1007,160 @@
 <p>Лимит исчерпан: чтобы добавить новое, удали 1</p>
   [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
+
+### adm.paged.migration.61.p3 — последняя страница обзора — стр. 7 из 7
+> press pg|migration|0|6|m:migration
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Переезд</b> · стр. 7 из 7</p>
+<p>Меняется: порт 43125 → 51821 · подсеть <code>10.8.1.0/24</code> → <code>10.9.1.0/24</code></p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:63">⏳ Профиль 60</tg-button></td><td align="right">📱 0 из 1</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|migration|0|5|m:migration">‹ Назад</tg-button><tg-button type="callback_data" data="pg|migration|0|0|m:migration">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ (пустой ответ)
+~ (повторный ответ)
+
+### adm.paged.migcl.61 — переезд профиля, 61 устройство — стр. 1 из 7
+> /start migration-3
+- delete #1
+= edit #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ксюша</b> · стр. 1 из 7</p>
+<table compact striped>
+<tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:62">⏳ Тел 00</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:63">⏳ Тел 01</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:64">⏳ Тел 02</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:65">⏳ Тел 03</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:66">⏳ Тел 04</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:67">⏳ Тел 05</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:68">⏳ Тел 06</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:69">⏳ Тел 07</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:70">⏳ Тел 08</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:71">⏳ Тел 09</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|migration_cl|3|6|c:mig:3">‹ Назад</tg-button><tg-button type="callback_data" data="pg|migration_cl|3|1|c:mig:3">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+
+### adm.paged.migration.61 — обзор переезда, 61 профиль — стр. 1 из 7
+> press m:migration
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Переезд</b> · стр. 1 из 7</p>
+<p>Меняется: порт 43125 → 51821 · подсеть <code>10.8.1.0/24</code> → <code>10.9.1.0/24</code></p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:3">⏳ Профиль 00</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:4">⏳ Профиль 01</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:5">⏳ Профиль 02</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:6">⏳ Профиль 03</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:7">⏳ Профиль 04</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:8">⏳ Профиль 05</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:9">⏳ Профиль 06</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:10">⏳ Профиль 07</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:11">⏳ Профиль 08</tg-button></td><td align="right">📱 0 из 1</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:12">⏳ Профиль 09</tg-button></td><td align="right">📱 0 из 1</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|migration|0|6|m:migration">‹ Назад</tg-button><tg-button type="callback_data" data="pg|migration|0|1|m:migration">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.paged.migcl.61.p2 — листание вперёд — стр. 2 из 7, счёт профиля в шапке
+> press pg|migration_cl|3|1|c:mig:3
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Ксюша</b> · стр. 2 из 7</p>
+<table compact striped>
+<tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="c:open:3">Ксюша</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:72">⏳ Тел 10</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:73">⏳ Тел 11</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:74">⏳ Тел 12</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:75">⏳ Тел 13</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:76">⏳ Тел 14</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:77">⏳ Тел 15</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:78">⏳ Тел 16</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:79">⏳ Тел 17</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:80">⏳ Тел 18</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:81">⏳ Тел 19</tg-button></td><td align="right">был в сети <tg-time unix="1789452000" format="r">15.09 11:00</tg-time></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|migration_cl|3|0|c:mig:3">‹ Назад</tg-button><tg-button type="callback_data" data="pg|migration_cl|3|2|c:mig:3">Дальше ›</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ (пустой ответ)
+~ (повторный ответ)
+
+### adm.migration.params — обзор переезда: меняются порт, подсеть и поколение AWG, отстающие по убыванию остатка
+> press m:migration
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Переезд</b></p>
+<p>Меняется: порт 43125 → 51821 · подсеть <code>10.8.1.0/24</code> → <code>10.9.1.0/24</code> · поколение AWG gen1 → gen2</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:2">⏳ Администратор</tg-button></td><td align="right">📱 0 из 2</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:3">⏳ Ксюша</tg-button></td><td align="right">📱 1 из 2</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:mig:4">🟢 Боря</tg-button></td><td align="right">📱 1 из 1</td></tr>
+</table>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.link.migration_cl.spread — переезд профиля: ждут оба устройства, у каждого — последнее подключение
+> /start migration-2
+- delete #1
++ send #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <b>Администратор</b> · 0 из 2</p>
+<table compact striped>
+<tr><td>👤 Профиль</td><td align="right"><tg-button type="callback_data" style="link" data="m:devices">Администратор</tg-button></td></tr>
+</table>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:7">⏳ iPhone</tg-button></td><td align="right">был в сети <tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:8">⏳ MacBook</tg-button></td><td align="right">был в сети <tg-time unix="1789369200" format="r">14.09 12:00</tg-time></td></tr>
+</table>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+
+### adm.online.gw — онлайн: шлюз на связи — в блоке устройств, в счёт не входит
+> press m:online
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Профили</b></p>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все 3</tg-button><tg-button type="callback_data" data="m:online">• 🟢 2</tg-button><tg-button type="callback_data" data="m:expiring">🟡 1</tg-button></tg-button-row>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="m:devices">🟢 Администратор</tg-button></td><td align="right">📱 3 из ∞</td><td align="right">2,2 ГБ из ∞</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="c:open:3">🟢 Ксюша</tg-button></td><td align="right">📱 2 из 3</td><td align="right">4,2 ГБ из ∞</td></tr>
+</table>
+<details><summary>📱 Устройства на связи · 2</summary>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">iPhone</tg-button></td><td align="right">Администратор · <code>10.8.1.3</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="go:dev-4">Телефон</tg-button></td><td align="right">Ксюша · <code>10.8.1.5</code></td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">шлюз · <code>10.99.99.2</code></td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="m:add_client_online">➕ Профиль</tg-button></tg-button-row>
+<footer>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:online">🔄</tg-button></footer>
+  [🏠 | m:main] [•👥 | m:here] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.traffic.outside — трафик: РФ-доступ вне профилей под РФ-итогом
+> press m:traffic
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Трафик</b> · сентябрь</p>
+<table compact striped>
+<tr><td>📊 Всего</td><td align="right">0 ГБ</td></tr>
+<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">1 024 МБ</td></tr>
+</table>
+<details><summary>🧐 РФ-доступ вне профилей · 1 024 МБ</summary>
+<p>Удалённые устройства и первые минуты новых</p>
+</details>
+<p>Трафика за месяц ещё нет</p>
+  [•🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.note.unassigned — кнопка уведомления о пире без профиля
+> press nt:unassigned:0
+- markup off #1
+~ (пустой ответ)
++ send #2
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Без владельца</b> · 1</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:6">✳️ app</tg-button></td><td align="right"><code>10.8.1.70</code></td></tr>
+</table>
+<p>Добавлены не ботом. На карточке — передать в профиль или удалить</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+- delete #1

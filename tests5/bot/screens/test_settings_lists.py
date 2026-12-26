@@ -39,6 +39,14 @@ SHOTS = (
     _shot("adm.list.migdrop.idle", start("list-migdrop"), held(), "кто потеряет связь — ссылкой, а переезд не идёт",
           ready=()),
 )
+REMOVED = {
+    # одна строка — без листания: adm.set.mig.pending, adm.set.mig.orphans; 25 строк в 5.0.0 листаются тем же
+    # правилом, что и 61 (больше двенадцати — по десять: вид adm.paged.pending.61, adm.paged.orphans.61), граница —
+    # tests5/bot/test_table_pages.py
+    "adm.paged.pending.1", "adm.paged.pending.25", "adm.paged.orphans.1", "adm.paged.orphans.25",
+    # «⬅️ Назад» больше нет: шаг пути «Сервис» — adm.set.svc.running
+    "adm.paged.pending.61.back",
+}
 
 
 @pytest.mark.parametrize("shot", SHOTS, ids=[s.id for s in SHOTS])

@@ -1,7 +1,7 @@
 """Списки устройств администратора — эталоны 4.2.0 на стенде над собранной ролью сервера: «📱 Мои устройства»
 (два устройства, пусто, лимит занят, вторая страница из тринадцати, шлюз вверху со своим значком — на стенде двух ролей со слотом
-«NASPi»), «📦 Без владельца» (пир, заведённый мимо бота, пусто, ссылка `/start unassigned`), устройства профиля с
-пределом мест и без него.
+«NASPi»), «📦 Без владельца» (пир, заведённый мимо бота, пусто, ссылка `/start unassigned`, кнопка уведомления о таком пире),
+устройства профиля с пределом мест и без него.
 
 Цена ошибки: администратор не видит своих устройств или видит чужие, шлюз теряется среди устройств, вторая страница
 теряет устройства, пир мимо бота не отличить от заведённого ботом, число мест профиля врёт.
@@ -13,6 +13,7 @@ import pytest
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.users import api as users_api
 from awgbot.bot import paging
+from awgbot.bot.callbacks import NoteCB
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -81,6 +82,7 @@ ALONE = (
     Shot("adm.devices.full", "admin", (MINE,), _lent_full, ADDED["adm.devices.full"], me=ADMIN, ready=READY),
     _shot("adm.unassigned", (press("m:unassigned"),), WD.people_devices),
     _shot("adm.unassigned.empty", (press("m:unassigned"),), WP.quiet),
+    _shot("adm.note.unassigned", (press(NoteCB(kind="unassigned", ref=0).pack()),), WD.people_devices),
     _shot("adm.cl.devices", (press(f"c:devices:{A.KS}"),), ks_many(10)),
     _shot("adm.cl.devices.unlimited", (press(f"c:devices:{A.KS}"),), ks_many(0, paused=True)),
 )

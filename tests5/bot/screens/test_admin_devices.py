@@ -1,10 +1,13 @@
 """Карточка устройства у администратора и всё, что она делает, — эталоны по целевой карте экранов на стенде над
 собранной ролью сервера: карточка из списков, ссылкой и прежней кнопкой; имя, предел, перенос со слотом и без,
 блокировка с тумблером и снятие причин, удаление; «➕ Устройство» себе и профилю, «➕ Слот и добавить», место,
-занятое самим владельцем, пока вводилось имя, и уведомление владельцу о новом устройстве.
+занятое самим владельцем, пока вводилось имя, и уведомление владельцу о новом устройстве; строка доступа через шлюзы
+по включённости, разрешению, РФ-трафику месяца и самопроверке — на стенде двух ролей (шлюз «NASPi»); ссылка
+`/start dev-<n>-n` — карточка новым сообщением.
 
 Цена ошибки: администратор не видит причину закрытия или видит не того владельца; перенос или слот уходит дважды;
-удаление по кнопке старого сообщения; возврат после удаления — на экран, где устройство ещё числится.
+удаление по кнопке старого сообщения; возврат после удаления — на экран, где устройство ещё числится; РФ-трафик
+устройства пропадает с карточки, когда доступ выключили или отозвали.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from tests5.bot.screens.kit import world_people as P
 from tests5.bot.screens.kit import world_profiles as WP
 from tests5.bot.screens.kit.shots import Shot, elsewhere, press, stand, start, take, text
 from tests5.bot.screens.kit.world import ADMIN, World
+from tests5.bot.screens.test_profile_card import _paired, _take_paired
 
 G = P.G
 MAIN = start("")
@@ -78,7 +82,7 @@ def _adm(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> 
 ADDED = {"adm.self.add.list", "adm.self.add.bad", "adm.dev.name.bad", "adm.dev.limit.other.bad", "adm.dev.block.own",
          "adm.dev.unblock.one", "adm.dev.unblock.all"}
 REMOVED: set[str] = set()
-SHOTS = (
+ALONE = (
     _adm("adm.self.add", (press(AdminSelfCB(action="add").pack()),), WP.people, "своё устройство: имя"),
     _adm("adm.self.add.list", (press(AdminSelfCB(action="add_mine").pack()),), WD.self_roomy,
          "своё устройство из списка, лимит задан", press("m:devices")),
@@ -102,6 +106,7 @@ SHOTS = (
     _adm("adm.dev.rf.off.1", (_d("open", 1),), WP.rf_matrix_off,
          "строка РФ в карточке устройства: функция выключена, РФ разрешён, за месяц 0 ГБ"),
     _adm("adm.link.dev", (start("dev-3"),), WP.people, "карточка устройства по ссылке"),
+    _adm("adm.link.dev.new", (start("dev-1-n"),), WP.people, "/start dev-N-n — новым сообщением"),
     _adm("adm.link.dev.missing", (start("dev-99"),), WP.people, "устройства нет — главная"),
     _adm("adm.dev.name", (_d("edit_name", 3),), WP.people, "имя устройства: приглашение"),
     _adm("adm.dev.name.done", (text("Телефон Ксюши"),), WP.people, "имя устройства: итог", _d("edit_name", 3)),
@@ -155,10 +160,27 @@ SHOTS = (
     _adm("adm.cl.add_device.slot", (_c("add_device_slot", 4),), WP.people, "«➕ Слот и добавить»",
          _c("add_device", 4)),
 )
+# матрица доступа через шлюзы (`world_profiles`): устройства 1–4 — телефоны Ани, Бори, Веры и Гоши
+PAIRED = (
+    _paired("adm.dev.rf.on.1", (_d("open", 1),), WP.rf_matrix_on()),
+    _paired("adm.dev.rf.on.2", (_d("open", 2),), WP.rf_matrix_on()),
+    _paired("adm.dev.rf.selfcheck", (_d("open", 1),), WP.rf_matrix_on(resolver=False)),
+    _paired("adm.dev.rf.on.3", (_d("open", 3),), WP.rf_matrix_carried(enabled=True)),
+    _paired("adm.dev.rf.off.4", (_d("open", 4),), WP.rf_matrix_carried(enabled=False)),
+)
+SHOTS = ALONE + tuple(c[0] for c in PAIRED)
 
 
-@pytest.mark.parametrize("shot", SHOTS, ids=[s.id for s in SHOTS])
+@pytest.mark.parametrize("shot", ALONE, ids=[s.id for s in ALONE])
 async def test_the_admin_device_card_is_the_one_of_the_target_map(shot, tmp_path, monkeypatch, sockdir):
     async with stand(tmp_path, monkeypatch, sockdir) as s:
         block = await take(shot, s)
+    catalog.check(shot.role, {shot.id: block})
+
+
+@pytest.mark.parametrize("case", PAIRED, ids=[c[0].id for c in PAIRED])
+async def test_the_access_line_of_the_device_card_follows_the_switch_the_grant_and_the_month(case, tmp_path, monkeypatch,
+                                                                                             sockdir):
+    shot, world = case
+    block = await _take_paired(tmp_path, monkeypatch, sockdir, shot, world)
     catalog.check(shot.role, {shot.id: block})
