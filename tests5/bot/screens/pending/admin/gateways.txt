@@ -258,75 +258,6 @@ NASPi сейчас активный: трафик уйдёт на резерв, 
   [⬅️ Назад | set:rt:open::]
 ~! Кнопка устарела — открой раздел заново
 
-### adm.rt.params — параметры
-> press set:rt_params:open::
-= edit #1
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 30 с · окно 10 · порог 50% — переключение после 5 неудач из 10
-Списки: ещё не обновлялись · раз в 6 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 30 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 10 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 6 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-~ (пустой ответ)
-
-### adm.rt.params.cycle — такт зонда циклом
-> press set:rt_params:cycle:app.routing.probe_seconds:
-~ Такт: 45 с
-= edit #1
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 45 с · окно 10 · порог 50% — переключение после 5 неудач из 10
-Списки: ещё не обновлялись · раз в 6 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 45 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 10 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 6 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-
-### adm.rt.params.lists — списки обновлены
-> press set:rt:do:lists_refresh:
-~ Обновляю списки…
-= edit #1
-✅ Списки обновлены: 12 345 записей
-
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 30 с · окно 10 · порог 50% — переключение после 5 неудач из 10
-Списки: 1 запись из 2 источников, только что · раз в 6 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 30 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 10 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 6 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-
-### adm.rt.disable — выключить РФ-доступ для всех?
-> press set:rt:toggle:app.routing.enabled:
-= edit #1
-☑️ Выключить РФ-доступ для всех?
-Российские сервисы снова будут ругаться на VPN; разрешения и списки сохранятся
-  [⬅️ Отмена | set:rt_params:open::] [☑️ Выключить | set:rt:do:off!: | красная]
-~ (пустой ответ)
-
-### adm.rt.disable.yes — РФ-доступ выключен
-> press set:rt:do:off!:
-= edit #1
-🛰 <b>Шлюзы</b> · 🇷🇺 РФ-доступ выключен · разрешения и списки сохранены
-  [✅ Включить | set:rt:toggle:app.routing.enabled:]
-  [⬅️ В меню | m:main]
-~ РФ-доступ выключен
-
 ### adm.rt.enable — включить РФ-доступ
 > press set:rt:toggle:app.routing.enabled:
 = edit #1
@@ -1771,91 +1702,6 @@ NASPi — 🟢 Активен
   [👥 Кому доступен | set:rt_users:open::] [⚙️ Параметры | set:rt_params:open::]
   [⬅️ В меню | m:main]
 
-### adm.rt.params.cycle.window — окно циклом — порог пересчитан от окна
-> press set:rt_params:cycle:app.routing.failover.window_samples:
-~ Окно: 20
-= edit #1
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 30 с · окно 20 · порог 50% — переключение после 10 неудач из 20
-Списки: ещё не обновлялись · раз в 6 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 30 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 20 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 6 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-
-### adm.rt.params.cycle.threshold — порог циклом
-> press set:rt_params:cycle:app.routing.failover.min_availability:
-~ Порог: 75%
-= edit #1
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 30 с · окно 10 · порог 75% — переключение после 3 неудач из 10
-Списки: ещё не обновлялись · раз в 6 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 30 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 10 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 75% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 6 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-
-### adm.rt.params.cycle.lists — период списков циклом
-> press set:rt_params:cycle:app.routing.lists_refresh_hours:
-~ Списки: раз в 12 ч
-= edit #1
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 30 с · окно 10 · порог 50% — переключение после 5 неудач из 10
-Списки: ещё не обновлялись · раз в 12 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 30 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 10 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 12 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-
-### adm.rt.params.lists_age — параметры: списки — записи, источники, возраст, период
-> press set:rt_params:open::
-= edit #1
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 30 с · окно 10 · порог 50% — переключение после 5 неудач из 10
-Списки: 2 записи из 3 источников, 2 ч назад · раз в 12 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 30 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 10 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 12 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-~ (пустой ответ)
-
-### adm.rt.lists.old — старый подраздел «Списки» — «⚙️ Параметры»
-> press set:rt_lists:open::
-= edit #1
-⚙️ <b>Параметры РФ-доступа</b>
-Проверка шлюза: раз в 30 с · окно 10 · порог 50% — переключение после 5 неудач из 10
-Списки: ещё не обновлялись · раз в 6 ч
-<blockquote expandable>наружу зонд ходит не каждый такт: пока через шлюз идёт трафик пользователей, он сам подтверждает, что путь жив; без трафика — реже, чтобы не выглядеть маячком;
-резерв проверяется раз в 5 мин;
-повторное автопереключение — не раньше чем через 10 мин;
-окно хранится в памяти бота: после перезапуска набирается заново</blockquote>
-  [⏱ Такт: 30 с | set:rt_params:cycle:app.routing.probe_seconds:] [🪟 Окно: 10 | set:rt_params:cycle:app.routing.failover.window_samples:]
-  [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 6 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
-  [🔄 Обновить списки | set:rt:do:lists_refresh:]
-  [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-~ (пустой ответ)
-
 ### adm.rt.mon.old — старый подраздел «Мониторинг» — «⚙️ Параметры»
 > press set:rt_mon:open::
 = edit #1
@@ -1870,13 +1716,6 @@ NASPi — 🟢 Активен
   [📉 Порог: 50% | set:rt_params:cycle:app.routing.failover.min_availability:] [📋 Списки: 6 ч | set:rt_params:cycle:app.routing.lists_refresh_hours:]
   [🔄 Обновить списки | set:rt:do:lists_refresh:]
   [☑️ Выключить РФ-доступ | set:rt:toggle:app.routing.enabled:]
-  [⬅️ Назад | set:rt:open::]
-~ (пустой ответ)
-
-### adm.rt.lists.off — старый подраздел при выключенном РФ-доступе — раздел пуст
-> press set:rt_lists:open::
-= edit #1
-🇷🇺 РФ-доступ выключен — раздел пуст, пока он не включён
   [⬅️ Назад | set:rt:open::]
 ~ (пустой ответ)
 

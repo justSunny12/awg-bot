@@ -27,6 +27,8 @@ from awgbot.agent.notify.mail.model import Box, CheckMark, ResumeWhere
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Alive, Iface
 from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.routing import api as routing_api
+from awgbot.agent.routing.model import Lists, Monitor, Source
 from awgbot.agent.resolver.model import Users
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Value, Zone
@@ -68,6 +70,10 @@ TABLE = HostTable(present=True, current=True, in_file=True, nat=True, admins=[Ad
                   tunnel_ports=[Port(22)], tunnel_nets4=[Net4("10.8.1.0/24")], udp_ports=[])
 PORT = PortFact(table=Port(22), sshd="listening", listening=[Port(22)], why=None, drift=False)
 OWNER = SshdOwner(kind="none", port=Port(22), files=[], effective=[Port(22)])
+# доступ через шлюзы: числа автомата по умолчаниям ключей, два источника общих списков, списки ещё не качались
+MONITOR = Monitor(probe=30, window=10, need=5, auto=True, min_interval=600, standby_probe=300, idle_probe=300)
+FEEDS = ("https://lists.example.org/a.lst", "https://lists.example.org/b.lst")
+NO_LISTS = Lists(count=0, updated_at=None, sources=[Source(url=u, count=0, bad=None) for u in FEEDS])
 # модуль → договор и операции, которые экраны раздела зовут; операция не отвечена — её отвечает тест
 SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "settings": (settings_api.Api, ("get", "set", "zone")),
@@ -88,6 +94,7 @@ SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
                                     "provider")),
     "backups": (backups_api.Api, ("state", "phrase_set", "make", "open", "delivered", "inspect", "restore_ready", "restore",
                                   "restore_drop")),
+    "routing": (routing_api.Api, ("monitor", "lists", "lists_refresh", "enabled_put")),
 }
 # чем отвечает операция, пока тест не сказал иного
 ANSWERS: dict[str, dict[str, Any]] = {
@@ -108,6 +115,7 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "sshaccess": {"port": PORT, "owner": OWNER, "port_change": PORT},
     "notify.mail": {"box": MAILBOX, "last_check": CheckMark("none", None, ""), "resume_where": ResumeWhere(False, "")},
     "backups": {"state": COPIES, "phrase_set": None},
+    "routing": {"monitor": MONITOR, "lists": NO_LISTS},
 }
 
 
@@ -184,5 +192,6 @@ async def stand(sockdir: str, *, served: Mapping[str, tuple[type, tuple[str, ...
         yield h
 
 
-__all__ = ["COPIES", "FILTER", "HOST_ZONE", "Held", "MAILBOX", "MAIN", "MEASURED", "MID", "NOT_MOVING", "NO_PLAN", "OWNER",
+__all__ = ["COPIES", "FEEDS", "FILTER", "HOST_ZONE", "Held", "MAILBOX", "MAIN", "MEASURED", "MID", "MONITOR", "NOT_MOVING",
+           "NO_LISTS", "NO_PLAN", "OWNER",
            "PLAN", "PORT", "PUBLIC", "RESOLVED", "TABLE", "UID", "narrow", "stand"]

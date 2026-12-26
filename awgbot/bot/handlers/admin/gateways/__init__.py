@@ -17,6 +17,7 @@ from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.admin.gateways import (
     entry,
     joining,
+    params,
 )
 from awgbot.bot.middleware import ADMIN
 
@@ -28,6 +29,7 @@ def make_router() -> Router:
     for part in (
             joining,
             entry,
+            params,
     ):
         router.include_router(part.make_router())
     return router
