@@ -228,16 +228,18 @@ def _err(s: Shown) -> str:
     return line + "\n\n" if line else ""
 
 
-# слова прежнего выпуска: хвост о перезапуске и кнопки после удачи — дело экрана по `Engine.awake`
-PROVISIONED: Final = "✅ РФ-доступ развёрнут на сервере, линк поднят"
-PROVISION_FAILED: Final = "⚠️ РФ-доступ не развёрнут"
-PROVISION_TAIL: Final = "Ничего наполовину не осталось: следующий запуск начнёт с того же места"
+# исход правит сообщение хода «🚀 Развернуть» (`live`), у прочих администраторов — уведомлением. Удача записала линк
+# обвязки, и он действует сразу (`Engine.awake`): перезапуска бота удача не просит
+PROVISIONED: Final = "✅ <b>РФ-доступ развёрнут на сервере</b>"
+PROVISIONED_NEXT: Final = "Подключи шлюз в «🛰 Шлюзы»"
+PROVISION_FAILED: Final = "⚠️ <b>РФ-доступ не развёрнут</b>"
+PROVISION_TAIL: Final = "Наполовину ничего не осталось: следующий запуск начнёт с того же места"
 PROVISION_APT: Final = "Частая причина — нет пакета dnsmasq-base в репозиториях образа"
 
 
 @template(ev.evt_regionalRouting_provision, variants=["done"])
 def _provisioned(s: Shown) -> str:
-    return PROVISIONED
+    return f"{PROVISIONED}\n{PROVISIONED_NEXT}"
 
 
 @template(ev.evt_regionalRouting_provision, variants=["failed"])

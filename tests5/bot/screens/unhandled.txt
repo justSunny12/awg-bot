@@ -15,6 +15,4 @@ admin upd:install
 == admin.gateways — «Шлюзы»
 admin gws:lan_ask
 admin gws:router
-admin gws:switch_ask
 admin set:lk
-admin set:rt

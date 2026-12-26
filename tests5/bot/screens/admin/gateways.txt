@@ -1852,3 +1852,106 @@
 <tg-button-row><tg-button type="callback_data" style="danger" data="gwj:cancel_yes:1:0000000000000001">↩️ Отменить замену</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="gwj:cancel_no:1:0000000000000001">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
+
+### adm.rt.provision.do — развернуть: итог
+> call такт развёртывания
+= edit #2
+✅ <b>РФ-доступ развёрнут на сервере</b>
+Подключи шлюз в «🛰 Шлюзы»
+  [Скрыть | hd]
+
+### adm.rt.provision.failed — развернуть: шаг установки пакета отказал
+> call такт развёртывания
+= edit #2
+⚠️ <b>РФ-доступ не развёрнут</b>
+
+<code>script</code> · <code>apt</code> · <code>pkg_install</code>
+<code>E: Unable to locate package &lt;dnsmasq-base&gt;</code>
+
+Наполовину ничего не осталось: следующий запуск начнёт с того же места. Частая причина — нет пакета dnsmasq-base в репозиториях образа
+  [Скрыть | hd]
+
+### adm.gw.switch_yes — трафик переключён
+> press gws:switch_yes:2:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Pi4</b></p>
+<p>🔴 несёт трафик</p>
+<table compact striped>
+<tr><td>📡 Линк</td><td align="right"><code>awglink2:8443</code> · хендшейк 8 мин</td></tr>
+<tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:2:">проверить 🔄</tg-button></td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">48 °C</td></tr>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+<tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:2:">🟢 в порядке</tg-button></td></tr>
+<tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:2:">настроить</tg-button></td></tr>
+<tr><td>⚙️ Настройки шлюза</td><td align="right"><tg-button type="callback_data" style="link" data="gws:edit:2:">открыть</tg-button></td></tr>
+</table>
+<details><summary>🗺 Сеть и диск · подсетей 0</summary>
+<table compact striped>
+<tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
+</table>
+<p>🗺 Адресов в туннеле пока нет</p>
+</details>
+<footer><tg-button type="callback_data" style="link" data="gws:card:2:">🔄</tg-button></footer>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+~ Трафик идёт через Pi4
+
+### adm.gw.switch_yes.list — переключено со списка — снова «Шлюзы»
+> press gws:switch_yes:2:l
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p>🇷🇺 РФ-доступ 🟢 работает</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">🟡 активен, проверка связи</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">🟢 резерв · <tg-button type="callback_data" style="link" data="gws:switch_ask:1:l">переключить</tg-button></td></tr>
+<tr><td>Автопереключение</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:rt:toggle:app.routing.failover.enabled:off">выключить</tg-button></td></tr>
+</table>
+<details><summary>📋 Списки и связь подсетей · ещё не обновлялись</summary>
+<table compact striped>
+<tr><td>📋 Списки</td><td align="right">ещё не обновлялись</td></tr>
+</table>
+<p>🔗 Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
+</details>
+<blockquote expandable>Трафик несёт один шлюз, второй ждёт в резерве.<br>Перестал отвечать активный, а резерв жив — бот переключит трафик на резерв и останется на нём.<br>Вернуть — словом «переключить» у резерва</blockquote>
+<tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
+~ Трафик идёт через Pi4
+
+### adm.gw.switch_ask — переключить трафик?
+> press gws:switch_ask:2:
+= edit #1
+══ над слоем: Главная › Шлюзы › Pi4
+<p>▶️ <b>Переключить трафик на Pi4?</b></p>
+<p>Российские сервисы у всех станут открываться с адреса сети Pi4, приложения могут попросить войти заново. NASPi останется в резерве; обратно бот сам не переключит</p>
+<tg-button-row><tg-button type="callback_data" data="gws:switch_yes:2:">▶️ Переключить</tg-button><tg-button type="callback_data" data="x:gw:2">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.switch_ask.list — переключить со списка — «Отмена» обратно в «Шлюзы»
+> press gws:switch_ask:2:l
+= edit #1
+══ над слоем: Главная › Шлюзы
+<p>▶️ <b>Переключить трафик на Pi4?</b></p>
+<p>Российские сервисы у всех станут открываться с адреса сети Pi4, приложения могут попросить войти заново. NASPi останется в резерве; обратно бот сам не переключит</p>
+<tg-button-row><tg-button type="callback_data" data="gws:switch_yes:2:l">▶️ Переключить</tg-button><tg-button type="callback_data" data="x:set_rt:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.switch_ask.down — переключить на лежащий?
+> press gws:switch_ask:2:
+= edit #1
+══ над слоем: Главная › Шлюзы › Pi4
+<p>⚠️ <b>Pi4 не отвечает 2 мин — точно переключить?</b></p>
+<p>Российские сервисы у всех перестанут работать, пока он не оживёт</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="gws:switch_yes:2:">▶️ Переключить</tg-button><tg-button type="callback_data" data="x:gw:2">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.rt.provision.going — развернуть: меню — список шлюзов, ход — сообщением под ним
+> press set:rt:do:provision:
+~ (пустой ответ)
++ send #2
+🚀 <b>Разворачиваю РФ-доступ на сервере…</b>
+До минуты: dnsmasq, NAT, маршруты, линк
+  [Скрыть | hd]
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p>🇷🇺 РФ-доступ разворачиваю…</p>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]

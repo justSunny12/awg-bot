@@ -27,7 +27,9 @@ from awgbot.bot.handlers.admin.gateways import (
     own,
     params,
     peers,
+    provision,
     setup,
+    switch,
     users,
     vpn,
 )
@@ -49,7 +51,9 @@ def make_router() -> Router:
             own,
             params,
             peers,
+            provision,
             setup,
+            switch,
             users,
             vpn,
     ):
