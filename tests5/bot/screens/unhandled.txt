@@ -18,5 +18,4 @@ admin set:rt
 admin set:rt_users
 admin gws:card
 admin gws:join
-admin gws:ssh
 admin gws:switch_ask

@@ -266,5 +266,5 @@ def test_with_a_third_gateway_the_question_does_not_promise_the_end_of_the_reser
 
 
 def test_a_long_path_keeps_the_gateway():
-    steps = kb.path_of(2, "Вега (дача)", (kb.SETUP, gw.SETUP_STEP))
-    assert "Вега (дача)" in rich.path(*steps, Step(gw.step(gw.SSH)))
+    steps = kb.path_of(2, "Вега-Север-2", (kb.SETUP, gw.SETUP_STEP))
+    assert "Вега-Север-2" in rich.path(*steps, Step(gw.step(gw.SSH)))

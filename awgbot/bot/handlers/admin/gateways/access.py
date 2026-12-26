@@ -107,7 +107,7 @@ async def _seen(link: Link, slot: int) -> Seen:
 
 
 def _head(s: Seen) -> str:
-    return rich.path(*kb.path_of(int(s.slot.id), gw.name(int(s.slot.id), s.slot.name, s.slot.label)), Step(gw.step(gw.SSH)))
+    return rich.path(*kb.path_of(int(s.slot.id), gw.name(int(s.slot.id), s.slot.name)), Step(gw.step(gw.SSH)))
 
 
 def _nets(slot: int, nets: tuple[str, ...]) -> tuple[list[str], str]:

@@ -68,7 +68,7 @@ def _parts(s: Seen) -> screens.Parts:
     rows += [(words.LABEL, words.label(str(row.label), kb.edit(terms.IN_LABEL, n))),
              (gw.NETS, f"{words.nets([str(x) for x in s.lan.nets])} · {kb.edit(terms.IN_NETS, n)}"),
              (gw.SSH, f"{words.SSH_WHAT} · {kb.ssh(n)}" if row.usable else words.UPDATE_FIRST)]
-    steps = terms.path_of(n, gw.name(n, str(row.name), str(row.label)))
+    steps = terms.path_of(n, gw.name(n, str(row.name)))
     return words.page(steps, rows, kb.actions(n), no_table=bool(s.lan.space.table_error)), common.under()
 
 
