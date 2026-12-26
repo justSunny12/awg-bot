@@ -14,6 +14,7 @@ import pytest
 from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import reads
+from awgbot.proto import client
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import Page
 
@@ -74,3 +75,11 @@ async def test_the_first_page_of_a_batch_is_not_read_again():
     first: Page[str] = Page(items=("a",), next=1)
     assert await reads.devices_all(Link(d), 5, first) == ["a", "b"]      # type: ignore[arg-type]
     assert d.calls == [(5, 1, reads.PAGE)]
+
+
+async def test_the_limit_is_the_deadline_of_the_call_and_not_only_of_the_wait():
+    """Иначе по сроку кончается одно ожидание, а место у агента чтение держит до конца класса операции — минуты."""
+    async def seen() -> int | None:
+        return client._options.get().dl
+    assert await reads.tried(seen(), limit=5.0) == 5000
+    assert await reads.tried(seen()) is None and client._options.get().dl is None

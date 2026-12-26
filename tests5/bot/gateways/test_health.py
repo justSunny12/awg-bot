@@ -26,6 +26,7 @@ from awgbot.agent.gw.mon.model import Hardware, Health, Module, Power, ThrottleC
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Load, Resources
 from awgbot.agent.slots.model import NO_SLOT
+from awgbot.bot import errors
 from awgbot.bot.callbacks import CancelCB
 from awgbot.bot.handlers.admin.gateways import health as screen
 from awgbot.bot.keyboards.gateways import health as keys
@@ -300,3 +301,14 @@ async def test_a_repaired_gateway_is_measured_anew_and_a_failed_repair_is_not(so
         await h.press(ASK)
         await h.press(YES)
         assert len(_mon(h).calls_of("refresh")) == 1
+
+
+async def test_an_unknown_end_of_a_repair_closes_the_question(sockdir):
+    """Восстановление могло и начаться: живое «да» перезапустило бы обвязку второй раз."""
+    async with _on(sockdir) as h:
+        _mon(h).reset("repair").refuse("repair", "unavailable", {"via": "gateway", "why": "timeout"})
+        await h.press(ASK)
+        await h.press(YES)
+        assert h.answers[-1] == (errors.toast("timeout"), True)
+        await h.press(YES)
+        assert len(_mon(h).calls_of("repair")) == 1

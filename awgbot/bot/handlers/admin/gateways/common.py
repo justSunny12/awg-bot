@@ -37,7 +37,7 @@ def far(got: Any) -> Any:
     if not isinstance(got, RemoteError):
         return got
     kind = errors.kind_of(got)
-    if gone(got) or kind not in _AWAY:
+    if gone(got) or (kind not in _AWAY and got.name != "limit"):        # `limit` — ответ шлюза не поместился в канал
         raise got
     errors.note(got, kind)
     return None

@@ -171,6 +171,7 @@ async def test_two_messages_at_once_write_once(sockdir, monkeypatch):
 def test_a_reading_without_an_answer_is_unknown_and_a_removed_gateway_is_not():
     away = [RemoteError("unavailable", {"via": "gateway", "why": w}, via="agent") for w in ("offline", "line", "closed", "timeout")]
     away.append(RemoteError("unavailable", {"via": "core", "code": "failed"}, via="agent"))
+    away.append(RemoteError("limit", {"why": "line"}, via="agent"))
     assert [common.far(e) for e in away] == [None] * len(away) and common.far(7) == 7
     for e in (RemoteError("failed", {"why": NO_SLOT}, via="agent"), RemoteError("internal", {}, via="agent"),
               RemoteError("unavailable", {"via": "gateway", "why": NO_SLOT}, via="agent")):

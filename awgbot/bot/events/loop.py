@@ -77,6 +77,8 @@ CHANNEL: Final = "telegram"
 WAIT_S: Final = 25
 MENU: Final = "open:menu"            # окно итогов со своей «⬅️ В меню»
 UPDATE: Final = "do:update"          # объявление обновления: прежние окна итогов гаснут
+# после этих событий шлюз мог появиться или уйти без нажатия: от его наличия зависит панель
+SLOTS_MOVED: Final = frozenset({ev.evt_gateway_join_progress, ev.evt_gateway_join_failed})
 _PAUSING: Final = frozenset({"network", "later"})
 # агент не ответил или соединение с ним оборвалось: у адреса исхода нет, строка ждёт следующего круга. Виды
 # отказа и слова причины — врозь: слова сверяет с перечнями сторож причин. `timeout` причиной — срок
@@ -154,13 +156,15 @@ def _sig_actor(s: Signal) -> str | None:
 
 class Loop:
     """Цикл доставки одного бота. `forget` — сброс кэша входа (актор или все); `rezone` — пояс показа от агента в
-    хранилище (агент не ответил — исключение: номер сигнала не поднимается); `username` — имя своего бота для
+    хранилище (агент не ответил — исключение: номер сигнала не поднимается); `relook` — есть ли
+    шлюзы, после событий, которыми они появляются и уходят (отказ — остаётся последнее известное); `username` — имя своего бота для
     ссылок (пусто — ссылки текстом); `now` — часы журнала и снимков; `sleep` — сон пауз (по умолчанию — сон темпа);
     `pause` — отступ после отказа агента (первый, последний); `settle_s` — сколько отмена ждёт начатую отправку и
     её запись в журнал."""
 
     def __init__(self, link: Link, bot: Bot, db: Db, *, pace: Pace, forget: Forget,
                  rezone: Callable[[], Awaitable[Any]], username: Callable[[], str],
+                 relook: Callable[[], Awaitable[Any]] | None = None,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  sleep: Callable[[float], Awaitable[Any]] | None = None,
                  pause: tuple[float, float] = (timeouts.LOCAL_RETRY_FIRST, timeouts.LOCAL_RETRY_LAST),
@@ -168,6 +172,7 @@ class Loop:
         self._link, self._bot, self._db, self._pace = link, bot, db, pace
         self._queue = link.of(eventq_api.Api, "notify.eventq")
         self._forget, self._rezone, self._username, self._now = forget, rezone, username, now
+        self._relook = relook
         self._sleep = sleep or pace.sleep
         self._first, self._last = pause
         self._net = net or Backoff()
@@ -269,6 +274,8 @@ class Loop:
         taken = {e.seq for e in events} | {s for d in digests for s in d.seqs}
         self._busy |= taken
         try:
+            if self._relook is not None and any(e.kind in SLOTS_MOVED for e in events):
+                await self._relook()
             return await self._work(events, digests)
         finally:
             self._busy -= taken

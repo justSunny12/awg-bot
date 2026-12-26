@@ -339,6 +339,11 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         gate: Any = None
         queue: events_loop.Loop | None = None
         panel: restart.Panel | None = None
+
+        async def relook() -> None:
+            if await _gateways(link, db) and gate is not None:
+                gate.forget(None)                                # шлюз появился или ушёл без нажатия: панель перечитает
+
         if bot is not None and info.why != "refused":
             dp = routers.make_dispatcher(role, link=link, port=ui, db=db, show_main=show_main)
             gate = dp["gate"]
@@ -356,6 +361,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
                 aside(ticks.run(daily, zone=lambda: msgs.zone(db), now=msgs.utc_now))
             queue = events_loop.Loop(link, bot, db, pace=tg_pace.of(bot), forget=gate.forget,
                                      rezone=lambda: zone.renew(settings, db, gate.forget, strict=True),
+                                     relook=relook,
                                      username=_last_name(port),
                                      now=msgs.utc_now, pause=pause, settle_s=step_s / 2)
             aside(queue.run())

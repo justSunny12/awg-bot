@@ -1758,7 +1758,7 @@
 <p>🇷🇺 РФ-доступ 🟢 работает</p>
 <p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button></td><td align="right">🔁 замена устройства: жду новое до 15.09 12:50 · <tg-button type="callback_data" style="link" data="gws:switch_ask:1:l">переключить</tg-button></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button></td><td align="right">🔁 замена устройства: жду новое до 15.09 12:50</td></tr>
 </table>
 <details><summary>📋 Списки · ещё не обновлялись</summary>
 <table compact striped>

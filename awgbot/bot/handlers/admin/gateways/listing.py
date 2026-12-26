@@ -35,8 +35,9 @@ from awgbot.render.gateways.terms import LISTS, name
 from awgbot.render.remarks import routing_layer
 from awgbot.render.textfmt import rich
 
-# у резерва в этих состояниях трафик можно переложить: он отвечает или ещё не мерился
-_SWITCHABLE: Final = frozenset({"ok", "check", "join", "join_code", "join_link"})
+# у резерва в этих состояниях трафик можно переложить: он отвечает или ещё не мерился; в замене линк на ключах новой
+# команды, и трафик через него не пойдёт
+_SWITCHABLE: Final = frozenset({"ok", "check"})
 
 
 @dataclass(frozen=True)

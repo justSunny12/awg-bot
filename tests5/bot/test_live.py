@@ -282,3 +282,15 @@ async def test_a_failed_builder_read_shows_the_line_as_composed(db, sockdir, cap
             got = await _go(tg, db, line(f"tf{code}:1", 1), link=rig.link)
     assert isinstance(got, Sent) and got.done and tg.sent[0].text == NOTE.text
     assert any(code in r.getMessage() for r in caplog.records if r.name == "awgbot.bot.live")
+
+
+async def test_a_kind_without_a_run_number_takes_a_second_run_into_its_own_message(db):  # noqa: F811
+    """Развёртывание: ключ и есть вид. Память о закрытии прежнего хода не должна отдать исход нового новым сообщением —
+    «разворачиваю…» осталось бы в чате навсегда."""
+    tg = Tg().on("editMessageText", ok(msg(300)), ok(msg(310)))
+    for n, message in ((1, 300), (2, 310)):
+        live.expect(db, 77, message, "tonce")
+        await live.bind(db, "tonce", 77, message, at="2026-11-05T14:05:01+03:00")
+        assert records.of(db, "tonce", 77) == message
+        await _go(tg, db, line("tonce", n, end=True))
+    assert [m.message_id for m in tg.sent] == [300, 310]

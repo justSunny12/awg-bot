@@ -194,6 +194,7 @@ class Rig:
         self.clock = Clock()
         self.pace = Pace(clock=self.clock, sleep=self.clock.sleep)
         self.forgot: list[str | None] = []
+        self.relooked = 0
         self.rezoned = 0
         self.where = where
         self.task: asyncio.Task[None] | None = None
@@ -212,9 +213,12 @@ class Rig:
         await self.link.start()
         self.bot = Bot(TOKEN, session=self.tg)
         self.loop = Loop(self.link, self.bot, self.db, pace=self.pace, forget=self.forgot.append,
-                         rezone=self._rezone, username=lambda: INFO.username, pause=(0.01, 0.05),
+                         rezone=self._rezone, relook=self._relook, username=lambda: INFO.username, pause=(0.01, 0.05),
                          net=Backoff(rnd=lambda: 0.5))
         return self
+
+    async def _relook(self) -> None:
+        self.relooked += 1
 
     def start(self) -> asyncio.Task[None]:
         self.task = asyncio.ensure_future(self.loop.run())

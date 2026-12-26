@@ -305,3 +305,12 @@ async def test_the_bot_decides_nothing_about_the_subject(sockdir, tmp_path):
         ops = {op for op, _ in r.agent.actors}
         assert ops <= SERVICE, "ни настроек, ни писем — только очередь и адреса"
 
+
+
+async def test_the_end_of_a_gateway_join_looks_again_whether_there_are_gateways(sockdir, tmp_path):
+    """Недоведённый новый слот агент снимает сам, без нажатия: вкладка шлюзов висела бы до следующего привета."""
+    async with Rig(sockdir, tmp_path) as r:
+        r.queue.put(line(1), line(2, live="tkey:1:1", kind="evt_gateway_join_progress", variant="closed"))
+        r.start()
+        await until(lambda: len(r.queue.acks) == 2)
+        assert r.relooked == 1

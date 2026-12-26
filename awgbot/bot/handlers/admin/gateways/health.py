@@ -268,9 +268,12 @@ async def on_repair_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMCo
             await common.lost(cb, db, e, state, ctx)
             return
         busy = words.BUSY.get(str(e.data.get("why") or "")) if e.name == "busy" and not e.data.get("retry") else None
-        if busy is None:
+        unsure = errors.unsure(e)
+        if busy is None and unsure is None:
             raise
-        toast, fail = "", words.not_repaired(busy)
+        if unsure is not None:             # могло и начаться: вопрос закрыт, второе «да» перезапустило бы обвязку снова
+            errors.note(e, unsure)
+        toast, fail = "", errors.said(unsure) if unsure is not None else words.not_repaired(str(busy))
     await state.clear()
     target, label = await _back(link, slot, back, clock)
     await outcome.done_here(cb, db, target, ctx, toast=toast, mark=label if toast else "", fail=fail, trace=toast or fail,

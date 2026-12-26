@@ -21,7 +21,7 @@ from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
 from awgbot.bot.agent import VIA, Link
 from awgbot.bot.errors import why
-from awgbot.proto.client import Call
+from awgbot.proto.client import Call, options
 from awgbot.proto.errors import RemoteError
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.proto.types import Page
@@ -64,7 +64,12 @@ async def tried(call: Awaitable[T], limit: float | None = None) -> T | RemoteErr
     """Чтение рядом с пачкой: долгому (ходит к службе хоста) в пачке не место. Отказ — на своём месте, как в пачке;
     `limit` — сколько ждать, секунд: не дождались — отказ «ответа нет в срок»."""
     try:
-        return await asyncio.wait_for(call, limit)
+        if limit is None:
+            return await call
+        # срок — и самому вызову: иначе по сроку кончилось бы только ожидание, а нить бота и место у агента чтение
+        # держало бы до конца класса операции — минуты, и несколько нажатий заняли бы всю очередь людей
+        with options(dl=int(limit * 1000)):
+            return await asyncio.wait_for(call, limit)
     except RemoteError as e:
         return e
     except TimeoutError:

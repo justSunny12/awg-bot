@@ -120,7 +120,7 @@ async def test_an_open_replacement_outranks_liveness_and_a_new_gateway_has_no_do
     shown = await _shown(sockdir, slots={"joins": joins})
     datas = _card.datas(shown)
     assert words.CODE in shown and "&lt;b&gt;Новый" in shown and "<b>Новый" not in shown
-    assert GwSlotCB(action=kb.CARD, slot=3).pack() not in datas and kb.at(kb.SWITCH_ASK, 2, kb.FROM_LIST).pack() in datas
+    assert GwSlotCB(action=kb.CARD, slot=3).pack() not in datas and kb.at(kb.SWITCH_ASK, 2, kb.FROM_LIST).pack() not in datas
 
 
 async def test_names_from_people_are_escaped(sockdir):

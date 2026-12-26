@@ -163,6 +163,8 @@ async def issue(cb: CallbackQuery, db: Db, link: Link, state: FSMContext, data: 
         mid = (await tg.persist(bot, place, text, None, pace=tg_pace.of(bot))).message
     if mid is not None:
         await live.bind(db, key(join.slot, join.id), place.chat, mid, at=(now or datetime.now(timezone.utc)).isoformat())
+    else:                                                   # сообщения нет вовсе: ожидание не должно достаться чужой заявке
+        live.cancel(db, place.chat, PREFIX)
 
 
 @dataclass(frozen=True)
