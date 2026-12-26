@@ -75,7 +75,7 @@ def test_refresh_is_not_a_screen_link():
     ("traffic_local-4", ("traffic_dev", 4)),
     ("extend-4", ("cl", 4)), ("gw-2", ("gw", 2)), ("cl-5", ("cl", 5)), ("dev-7", ("dev", 7)),
     ("migration-3", ("migration_cl", 3)),
-    ("cl-x", None), ("gw-", None), ("whatever", None), ("refresh", None), ("list-drift-2", None), ("sub", None),
+    ("cl-x", None), ("gw-", None), ("whatever", None), ("refresh", None), ("list-drift-2", ("gw_drift", 2)), ("sub", None),
     ("cl-", None), ("dev-5-x", None), ("Cabcdefghijk", None), ("", None), ("rsv", None), ("rsv-c9", None),
     ("online-1", None), ("extend", None),
 ])

@@ -49,18 +49,26 @@ def drift_lines(rows: Sequence[Any], html: bool) -> list[str]:
     не 1/0; подсети и адреса — в <code>, когда строка идёт в HTML; пустое
     значение — словом «нет» (род у полей разный — «не задан» с «подсетями» не
     согласуется): «—» в ёлочках читалось бы присланным прочерком."""
-    esc_: Callable[[Any], str] = (lambda s: _html.escape(str(s), quote=False)) if html else (lambda s: str(s))
-    out = []
-    for key, human, mine, theirs in rows:
-        fmt: Callable[[Any, str], str]
-        if key == "LAN_MODE":
-            fmt = lambda v, empty: {"1": "включён", "0": "выключен"}.get(v, esc_(v) if v else empty)   # noqa: E731
-        elif html:
-            fmt = lambda v, empty: f"<code>{esc_(v)}</code>" if v else empty     # noqa: E731
-        else:
-            fmt = lambda v, empty: f"«{v}»" if v else empty                       # noqa: E731
-        out.append(f"{esc_(human)}: у сервера {fmt(mine, 'нет')}, на шлюзе {fmt(theirs, 'нет')}")
-    return out
+    esc_ = _esc(html)
+    return [f"{esc_(human)}: {drift_value(key, mine, theirs, html)}" for key, human, mine, theirs in rows]
+
+
+def _esc(html: bool) -> Callable[[Any], str]:
+    return (lambda s: _html.escape(str(s), quote=False)) if html else (lambda s: str(s))
+
+
+def drift_value(key: str, mine: Any, theirs: Any, html: bool) -> str:
+    """«у сервера …, на шлюзе …» одной настройки обвязки (`key` — её ключ, `LAN_MODE` — словами): то же в строке
+    уведомления и в ячейке экрана расхождений."""
+    esc_ = _esc(html)
+    fmt: Callable[[Any, str], str]
+    if key == "LAN_MODE":
+        fmt = lambda v, empty: {"1": "включён", "0": "выключен"}.get(v, esc_(v) if v else empty)   # noqa: E731
+    elif html:
+        fmt = lambda v, empty: f"<code>{esc_(v)}</code>" if v else empty     # noqa: E731
+    else:
+        fmt = lambda v, empty: f"«{v}»" if v else empty                       # noqa: E731
+    return f"у сервера {fmt(mine, 'нет')}, на шлюзе {fmt(theirs, 'нет')}"
 
 
 def admin_group(addrs: Sequence[str], names: dict[str, str], words: tuple[str, str], cap: int,

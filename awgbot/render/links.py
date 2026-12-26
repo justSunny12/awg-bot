@@ -77,6 +77,10 @@ REF_MAX: Final = 10 ** 6
 # вид, ставший экраном раздела: ссылку по-прежнему строит подтверждение завершения переезда, открывает её реестр экранов
 MIGDROP: Final = "migdrop"              # «Потеряют связь» при завершении переезда
 PEERNETS: Final = "peernets"            # «🔗 Связь подсетей» всех шлюзов
+# виды со слотом: подсети шлюза (и прежняя ссылка на связь подсетей шлюза), расхождения конфигурации шлюза
+GWNETS: Final = "gwnets"
+GWPEERS: Final = "gwpeers"
+DRIFT: Final = "drift"
 # ref — число до семи цифр или ключ снимка ровно в десять знаков: десять цифр подряд — ключ (первая
 # ветка их не берёт). Самый длинный параметр — 28 знаков из 64.
 _LIST = re.compile(r"list-(?P<kind>[a-z]{2,10})(?:-(?P<ref>[0-9]{1,7})|-(?P<key>[a-z0-9]{10}))?(?P<new>-n)?")
@@ -114,6 +118,6 @@ def is_list(payload: str) -> bool:
     return parse(payload) is not None
 
 
-__all__ = ["CHANGES", "CL", "DEV", "EXPIRING", "EXTEND", "GW", "Link", "MIGDROP", "MIGRATION", "ONLINE", "PEERNETS", "PREFIX", "Param",
-           "REF_MAX", "REFRESH", "RF", "SUB", "TRAFFIC", "TRAFFIC_LOCAL", "UNASSIGNED", "UPD", "build", "is_list", "param",
-           "parse", "parse_param"]
+__all__ = ["CHANGES", "CL", "DEV", "DRIFT", "EXPIRING", "EXTEND", "GW", "GWNETS", "GWPEERS", "Link", "MIGDROP",
+           "MIGRATION", "ONLINE", "PEERNETS", "PREFIX", "Param", "REF_MAX", "REFRESH", "RF", "SUB", "TRAFFIC",
+           "TRAFFIC_LOCAL", "UNASSIGNED", "UPD", "build", "is_list", "param", "parse", "parse_param"]

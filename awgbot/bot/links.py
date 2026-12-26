@@ -45,6 +45,8 @@ _CLIENT_WORDS = {grammar.SUB: "sub", grammar.RF: "rf"}
 # вид «весь список», ставший экраном раздела → вид экрана администратора: ссылка та же, что в отправленных сообщениях,
 # а рамки «всего списка» у экрана нет
 _ADMIN_LISTS = {grammar.MIGDROP: "mig_dropping", grammar.PEERNETS: "gw_peers"}
+# то же со слотом в ref: без слота такой ссылки не бывает; у связи подсетей шлюза своего экрана нет — его подсети
+_ADMIN_SLOT_LISTS = {grammar.GWNETS: "gw_nets", grammar.GWPEERS: "gw_nets", grammar.DRIFT: "gw_drift"}
 
 
 def bot_name(port: Any) -> str:
@@ -59,7 +61,10 @@ def parse_admin(payload: str) -> tuple[str, int] | None:
     listed = grammar.parse(payload)
     if listed is not None:
         kind = _ADMIN_LISTS.get(listed.kind)
-        return None if kind is None or listed.ref or listed.key else (kind, 0)
+        if kind is not None:
+            return None if listed.ref or listed.key else (kind, 0)
+        kind = _ADMIN_SLOT_LISTS.get(listed.kind)
+        return None if kind is None or not listed.ref or listed.key else (kind, listed.ref)
     p = grammar.parse_param(payload)
     if p is None:
         return None

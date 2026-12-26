@@ -60,6 +60,8 @@ SSH_KIND: Final = "gw_ssh"
 SSH_INSIDE_KIND: Final = "gw_ssh_from"
 VPN_KIND: Final = "gw_vpn"
 PEERS_KIND: Final = "gw_peers"             # слота нет; тем же видом ссылку `list-peernets` открывает `bot/links.py`
+NETS_KIND: Final = "gw_nets"               # им же — ссылки `list-gwnets-N`, `list-gwpeers-N` (`bot/links.py`)
+DRIFT_KIND: Final = "gw_drift"             # им же — ссылка `list-drift-N` уведомления о расхождении
 
 
 def at(action: str, slot: int, val: str = "") -> GwSlotCB:
@@ -95,8 +97,8 @@ def path_of(slot: int, name: str, *above: tuple[str, str]) -> tuple[Step, ...]:
     return *path(), Step(name, at(CARD, slot).pack(), True), *(Step(label, at(action, slot).pack()) for action, label in above)
 
 
-__all__ = ["CARD", "CARD_KIND", "DRIFT", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT", "IN_LABEL",
-           "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS", "OFF", "ON", "PARAMS",
-           "PEERS", "PEERS_KIND", "PROVISION", "REPAIR", "ROOT", "ROUTER", "SETUP", "SETUP_KIND", "SSH",
-           "SSH_INSIDE", "SSH_INSIDE_KIND", "SSH_KIND", "SWITCH_ASK", "TRANSIT_ASK", "TUNNEL", "USERS",
-           "VPN", "VPN_KIND", "at", "do", "path", "path_of", "root", "word"]
+__all__ = ["CARD", "CARD_KIND", "DRIFT", "DRIFT_KIND", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT",
+           "IN_LABEL", "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS", "NETS_KIND", "OFF",
+           "ON", "PARAMS", "PEERS", "PEERS_KIND", "PROVISION", "REPAIR", "ROOT", "ROUTER", "SETUP", "SETUP_KIND", "SSH",
+           "SSH_INSIDE", "SSH_INSIDE_KIND", "SSH_KIND", "SWITCH_ASK", "TRANSIT_ASK", "TUNNEL", "USERS", "VPN",
+           "VPN_KIND", "at", "do", "path", "path_of", "root", "word"]
