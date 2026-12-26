@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from awgbot.agent.migration import api as migration_api
+from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.settings import api as settings_api
 from awgbot.core.host.model import AwgModule
 from awgbot.proto.types import Port
@@ -40,15 +42,20 @@ def host(w: World) -> None:
     w.agent.host.answer_with("host.awg_module", lambda: AwgModule("3.1.20260812", "s"))
 
 
-def held(conf: dict[str, str] | None = None, *, moving: bool = False) -> WorldFn:
-    """Установка с людьми и записанными настройками `conf`; `moving` — переезд профилей идёт."""
+def held(conf: dict[str, str] | None = None, *, moving: bool = False, prepared: bool = False, own_dns: bool = False) -> WorldFn:
+    """Установка с людьми и записанными настройками `conf`; `moving` — переезд профилей идёт, `prepared` — второй интерфейс
+    поднят, а переезд не начат, `own_dns` — свой резолвер решён при переезде."""
     async def build(w: World) -> None:
         host(w)
         await A.people(w)
         for key, value in (conf or {}).items():
             await w.wire(w.admin, settings_api.Api, "settings", "set", key, value)
+        if own_dns:
+            await w.wire(w.admin, resolver_api.Api, "resolver", "decision_put", "pending")
         if moving:
             await A.migration(w)
+        elif prepared:
+            await w.wire(w.admin, migration_api.Api, "migration", "prepare", None, None)
         await A.finish(w)
         await W.seen(w, w.admin, "Admin")
     return build
@@ -59,8 +66,8 @@ def opened(sec: str) -> tuple:
 
 
 def _shot(sid: str, steps: tuple, conf: dict[str, str] | None = None, *, ready: tuple = (start(""),), title: str = "",
-          moving: bool = False) -> Shot:
-    return Shot(sid, "admin", steps, held(conf, moving=moving), title or catalog.load("admin")[sid][0], me=ADMIN, ready=ready)
+          **world: bool) -> Shot:
+    return Shot(sid, "admin", steps, held(conf, **world), title or catalog.load("admin")[sid][0], me=ADMIN, ready=ready)
 
 
 START, HOST, DNS, GRACE = ("set:notify:edit:quiet_hours.quiet_hours_start:", "set:srv:edit:app.network.server_host:",
@@ -103,6 +110,12 @@ SHOTS = (
     _shot("adm.set.subs.bonus.bad", (text("много"),), ready=(*opened("subs"), press(BONUS))),
     _shot("adm.set.subs.bonus.done", (text("10% 50"),), ready=(*opened("subs"), press(BONUS))),
     _shot("adm.set.mon", (press("set:mon:open::"),)),
+    _shot("adm.set.mon.quiet", (press("set:mon:open::"),), {"app.monitoring.service_failure_alert_loud": "false"}),
+    _shot("adm.set.mon.edit", (press(POLL),), ready=opened("mon")),
+    _shot("adm.set.mon.edit.bad", (text("0"),), ready=(*opened("mon"), press(POLL))),
+    _shot("adm.set.srv.pending", (press("set:srv:open::"),), DOMAIN, own_dns=True),
+    _shot("adm.set.dns.blocked", (press("set:dns:open::"),), DOMAIN, ready=opened("srv"), moving=True),
+    _shot("adm.set.dns.prepared", (press("set:dns:open::"),), DOMAIN, ready=opened("srv"), prepared=True),
     _shot("adm.set.mon.edit.done", (text("5"),), ready=(*opened("mon"), press(POLL))),
 )
 
