@@ -6,8 +6,7 @@
 все действия варианта, кроме перечня `SHOWN`: там агент называет кнопки адресату сам, при выпуске. Кнопка, которую
 событие показывает двум адресатам, обязана разбираться у каждого. Двери в словах событий (метки `ref`, `gw_ref`,
 ссылки `/start` и `go:` в тексте) — тем же разбором: текст собран `compose.note` по образцу полей каждого шаблона,
-и каждая дверь ведёт на экран роли адресата шаблона. Кроме закрытого перечня `PENDING` — кнопок, чьи обработчики ещё
-пишутся: он закрыт в обе стороны, строка, чья кнопка уже доходит, — тоже провал.
+и каждая дверь ведёт на экран роли адресата шаблона.
 
 Цена ошибки: человек нажимает кнопку уведомления — и получает «кнопка устарела», хотя обработчик есть, но у другой
 роли; или ссылка из уведомления открывает главную вместо названного в нём экрана.
@@ -57,8 +56,7 @@ SHOWN: Mapping[tuple[str, str, str], tuple[str, ...]] = {
 }
 
 # кнопки, чьи обработчики ещё пишутся: «<адресат> <префикс:действие>»
-PENDING: Final = frozenset({"admin upd:go", "admin upd:install", "admin upd:retry", "admin upd:mute", "admin upd:menu",
-                            "admin nt:gw_retry"})
+
 
 
 def _variants(kind: str) -> tuple[str, ...]:
@@ -127,11 +125,9 @@ async def door_misses(hs: Sequence[Chain]) -> tuple[dict[str, list[str]], dict[s
 
 # ── сторож ───────────────────────────────────────────────────────────────────
 
-async def test_every_notice_button_reaches_a_handler_of_its_addressee_but_the_pending() -> None:
+async def test_every_notice_button_reaches_a_handler_of_its_addressee() -> None:
     found = await misses(handlers("server"))
-    stray = {k: sorted(v) for k, v in found.items() if k not in PENDING}
-    assert not stray, f"кнопки уведомлений без обработчика у роли адресата: {stray}"
-    assert not PENDING - set(found), f"уже доходят — снять из перечня: {sorted(PENDING - set(found))}"
+    assert not found, f"кнопки уведомлений без обработчика у роли адресата: {found}"
 
 
 async def test_every_door_in_the_words_of_an_event_leads_to_a_screen_of_its_addressee() -> None:

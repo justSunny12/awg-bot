@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -13,6 +14,7 @@ from typing import Final
 
 PATH_MAX: Final = 37                    # знаков пути в строке: 37 телефон держит, 40 уже переносит
 NAME_MAX: Final = 16                    # имя длиннее в пути режется
+NAME_MIN: Final = 8                     # короче имя не режется, даже если путь переносится
 _GLYPHS: Final = ((0.2, " "), (0.23, ".,·:"), (0.41, "‹›"), (0.45, "гтГ1"), (0.51, "звкхчэяёеауьс"),
                   (0.57, "абдийлнопрцъЕТ0"), (0.63, "23456789БВКЗРУЯ+«»…"), (0.73, "мфыАДИЛНОПСХЦЧЭ"),
                   (0.82, "жшщюФ—%"), (0.95, "МЖШЮ∞"))
@@ -68,8 +70,8 @@ class Step:
     subject: bool = False
 
 
-def shorten(name: str) -> str:
-    return name if len(name) <= NAME_MAX else name[:NAME_MAX - 1] + "…"
+def shorten(name: str, most: int = NAME_MAX) -> str:
+    return name if len(name) <= most else name[:most - 1] + "…"
 
 
 def _line_width(line: Sequence[Step | None], tail: str) -> int:
@@ -78,15 +80,20 @@ def _line_width(line: Sequence[Step | None], tail: str) -> int:
 
 def fold_tail(steps: Sequence[Step], count: str, page: str) -> str:
     """Хвост пути: счётчик и страница через « · »; вместе в строку не встают — одна страница: счётчик есть и там,
-    откуда пришли, а без номера страницы листают вслепую."""
+    откуда пришли, а без номера страницы листают вслепую. Не встаёт и она — одними числами: «2/7»."""
+    def stands(tail: str) -> bool:
+        return _line_width(fold_path(steps, tail), tail) <= PATH_MAX
+
     both = " · ".join(filter(None, (count, page)))
-    return both if not page or _line_width(fold_path(steps, both), both) <= PATH_MAX else page
+    if not page or stands(both):
+        return both
+    return page if stands(page) else "/".join(re.findall(r"\d+", page))
 
 
 def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
     """Шаги, которые встают в строку вместе с `tail`. Не встают — уходит корень раздела (он отмечен в панели), за ним
     прочие меню от начала; главная, ближайший предмет и последний шаг остаются всегда. Убранное подряд — один
-    `None` («…»). Имена предметов — уже укороченные."""
+    `None` («…»). Имена предметов — уже укороченные; всё равно не встаёт — имя последнего шага режется под остаток."""
     shown = [Step(shorten(s.label), s.data, True) if s.subject else s for s in steps]
     last = len(shown) - 1
     near = max((i for i in range(1, last) if shown[i].subject), default=0)
@@ -100,7 +107,11 @@ def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
             break
         if i != near:
             gone.add(i)
+    over = _line_width(line(), tail) - PATH_MAX
+    if over > 0 and shown[last].subject:
+        s = shown[last]
+        shown[last] = Step(shorten(s.label, max(NAME_MIN, len(s.label) - over)), s.data, True)
     return line()
 
 
-__all__ = ["NAME_MAX", "PATH_MAX", "Step", "fits", "fold_path", "fold_tail", "label_fit", "label_width", "shorten", "split_row"]
+__all__ = ["NAME_MAX", "NAME_MIN", "PATH_MAX", "Step", "fits", "fold_path", "fold_tail", "label_fit", "label_width", "shorten", "split_row"]

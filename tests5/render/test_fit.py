@@ -96,6 +96,22 @@ def test_the_count_gives_way_to_the_page_that_does_not_fit_beside_it(count, page
     assert rich.path(HOME, here, tail=count, page=page) == rich.path(HOME, here, tail=tail)
 
 
+def test_a_page_too_long_for_its_words_is_told_by_numbers():
+    here = Step("Ещё не переехали")
+    assert fit.fold_tail((HOME, ROOT, here), "61", "стр. 2 из 7") == "2/7"
+    assert fit.fold_tail((HOME, ROOT, here), "61", "") == "61"
+
+
+def test_the_last_name_gives_way_when_nothing_else_is_left_to_fold():
+    who = Step("Администратор", subject=True)
+    got = names(HOME, ROOT, MENU, who, tail="сентябрь")
+    assert got == ["Главная", None, "Администрат…"]
+    assert sum(3 + len(x or "…") for x in got) - 3 + len(" · сентябрь") <= fit.PATH_MAX
+    # не имя не режется, а имя — не короче предела
+    assert names(HOME, ROOT, Step("Администратор"), tail="сентябрь" * 2)[-1] == "Администратор"
+    assert len(names(HOME, ROOT, who, tail="сентябрь" * 4)[-1]) == fit.NAME_MIN
+
+
 def test_the_fold_mark_is_not_a_link():
     got = rich.path(HOME, ROOT, SUBJ, MENU, LAST)
     assert got.count("<tg-button ") == 2 and got.count(rich.MORE) == 2

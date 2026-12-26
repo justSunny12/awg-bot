@@ -49,6 +49,9 @@ from awgbot.render.settings import move_lists as words
 from awgbot.render.settings.terms import MIG_STALE
 
 # список → (шаг пути, пояснение под строками, слова пустого списка)
+# под таблицей — пояснение в несколько строк: строк на экране меньше обычного
+WHOLE: Final = 10
+PER: Final = 8
 _WORDS: Final = {sections.PENDING: (words.PENDING, words.PENDING_NOTE, words.ALL_MOVED),
                  sections.ORPHANS: (words.ORPHANS, words.ORPHANS_NOTE, words.NO_ORPHANS),
                  kb.DROPPING: (words.DROPPING, words.DROPPING_NOTE, words.ALL_MOVED)}
@@ -106,7 +109,7 @@ def _parts(key: str, s: Seen | None, place: Place | None, gateways: bool) -> scr
     if s is None:
         return words.idle(kb.path()), common.under(gateways)
     here, note, empty = _WORDS[key]
-    chunk, cur, total = paging.cut(s.rows, paging.page_of(place, kb.screen(key)))
+    chunk, cur, total = paging.cut(s.rows, paging.page_of(place, kb.screen(key)), WHOLE, PER)
     rows = [_cells(key, s, r) for r in chunk]
     return (words.page(kb.path(), here, rows, kb.turns(key, cur, total), note if rows else empty, count=len(s.rows),
                        at=(cur, total)), common.under(gateways))

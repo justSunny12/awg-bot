@@ -5,8 +5,9 @@
 «проверить не удалось», остальное — по памяти. Идёт ход — не проверяем. Тумблер, срок, возврат по «отмене», ссылка и
 дверь — из памяти. Кнопка уведомления приводит экран новым меню ниже, у уведомления кнопки гаснут.
 
-Кнопка на экране одна: «🔁 Повторить» — у отменённого хода с той же целью, неудавшегося отката и шлюзов, чей догон не
-удался; «⬆️ Обновить до vX» — у прочего с целью, на которую сейчас можно встать. Что со шлюзом — по фактам хода
+Кнопка на экране одна: «🔁 Повторить» — у отменённого хода с той же целью, неудавшегося отката и, когда обновляться не на
+что, у шлюзов, чей догон не удался; «⬆️ Обновить до vX» — у прочего с целью, на которую сейчас можно встать: ход берёт и
+отставшие шлюзы. Что со шлюзом — по фактам хода
 (`bot/fleet/hosts.py`); шлюзов больше десяти — первые и счёт прочих. Список изменений режется так, чтобы экран влез в
 предел сообщения. Цель при идущем переезде узнаётся у службы хоста: молчит она — цель называется, а кнопки нет.
 """
@@ -176,10 +177,10 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         lines.append(words.unknown(str(s.state.available)))
     elif not going and plan is not None and plan.blocked is not None:
         lines.append(words.blocked(want))
-    start = (not going and not again and st in ("avail", "back_newer") and plan is not None and bool(plan.tag)
+    start = (not going and st in ("avail", "back_newer") and plan is not None and bool(plan.tag)
              and plan.blocked is None)
-    button = fleet.retry() if not going and (again or st in ("back", "rbfail")) else (
-        fleet.start(words.start(str(plan.tag)), str(plan.tag)) if start and plan is not None else "")
+    button = fleet.start(words.start(str(plan.tag)), str(plan.tag)) if start and plan is not None else (
+        fleet.retry() if not going and (again or st in ("back", "rbfail")) else "")
     if start and any(g.release for g in s.fleet):
         button = rich.quote(words.order(offline), more=True) + button
     tail = rich.para(*lines) if lines else ""

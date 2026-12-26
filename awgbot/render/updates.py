@@ -21,7 +21,8 @@ from awgbot.render.words import esc_q, text, ver
 TG_LIMIT: Final = 4096
 CHANGELOG_URL: Final = "https://github.com/justSunny12/awg-bot/blob/main/docs/CHANGELOG.md"
 REPO: Final = "justSunny12/awg-bot"
-JOURNAL: Final = "<code>journalctl -u awg-bot -o short-iso</code>"
+# обновлённый сервер не вышел на связь: причина — у агента либо у бота, жизнь подтверждают оба
+JOURNAL: Final = "<code>journalctl -u awg-agent -u awg-bot -o short-iso</code>"
 # строки набора пишет агент — и на сервере AWG, и на шлюзе (службы бота на шлюзе нет)
 AGENT_JOURNAL: Final = "<code>journalctl -u awg-agent -o short-iso</code>"
 # самообновление идёт отдельным юнитом, а не службой: почему оно не встало, видно в журнале этого юнита
@@ -141,7 +142,7 @@ def install_aborted(what: str, gateway: bool = False) -> str:
     again = ("обновление повторит сервер AWG." if gateway
              else "повторить: <code>sudo awg-bot update &lt;архив&gt;</code>.")
     return ("⚠️ <b>Обновление прервалось.</b>\n\n" + what + "\n\n"
-            "Посмотреть причину: <code>journalctl -u awg-bot -e -o short-iso</code>, " + again)
+            f"Посмотреть причину: {AGENT_JOURNAL if gateway else JOURNAL}, " + again)
 
 
 # ── шаблоны ──────────────────────────────────────────────────────────────────
