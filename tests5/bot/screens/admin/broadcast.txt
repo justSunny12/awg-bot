@@ -21,7 +21,7 @@
 = edit #1
 <h3>🛠 <b>AWG</b> 🟢 работает</h3>
 <p>📈 Метрики: ещё нет замера</p>
-<details><summary>👥 Профили · онлайн 0</summary>
+<details open><summary>👥 Профили · онлайн 0</summary>
 <table compact striped>
 <tr><td>📶 Онлайн</td><td align="right">0</td></tr>
 </table>
