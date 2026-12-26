@@ -20,6 +20,7 @@ from awgbot.render.textfmt.atoms import Toast
 LIST: Final = (kb.LIST_KIND, 0)
 # отказы, после которых экран всё равно рисуется: до шлюза не достучались, служба хоста его или сервера молчит
 _AWAY: Final = frozenset({"gateway", "gateway_line", "timeout", "host", "host_busy"})
+NO_DEVICE: Final = Toast.no_slot_device    # у слота нет устройства: имени не задать
 
 
 def under(gateways: bool = True, *, at_root: bool = False) -> InlineKeyboardMarkup:
@@ -73,4 +74,4 @@ async def opened(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str
     await cb.answer()
 
 
-__all__ = ["LIST", "far", "gone", "lost", "lost_typed", "opened", "under"]
+__all__ = ["LIST", "NO_DEVICE", "far", "gone", "lost", "lost_typed", "opened", "under"]

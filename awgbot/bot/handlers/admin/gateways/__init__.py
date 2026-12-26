@@ -18,6 +18,7 @@ from awgbot.bot.handlers.admin.gateways import (
     entry,
     joining,
     params,
+    setup,
 )
 from awgbot.bot.middleware import ADMIN
 
@@ -28,6 +29,7 @@ def make_router() -> Router:
     router.callback_query.filter(RoleFilter(ADMIN))
     for part in (
             joining,
+            setup,
             entry,
             params,
     ):
