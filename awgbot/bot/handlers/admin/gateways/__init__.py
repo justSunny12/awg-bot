@@ -16,6 +16,7 @@ from aiogram import Router
 from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.admin.gateways import (
     entry,
+    joining,
 )
 from awgbot.bot.middleware import ADMIN
 
@@ -25,6 +26,7 @@ def make_router() -> Router:
     router.message.filter(RoleFilter(ADMIN))
     router.callback_query.filter(RoleFilter(ADMIN))
     for part in (
+            joining,
             entry,
     ):
         router.include_router(part.make_router())
