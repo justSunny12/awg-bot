@@ -73,28 +73,8 @@ class GatewayJoinCode(StatesGroup):
     value = State()
 
 
-class GatewayLanSubnets(StatesGroup):
-    """Локальные подсети слота шлюза. В данных — gw_slot."""
-    value = State()
-
-
-class GatewayLabel(StatesGroup):
-    """Подпись места слота шлюза («дача»). В данных — gw_slot."""
-    value = State()
-
-
-class GatewayTransitDomain(StatesGroup):
-    """Агент шлюза: домены в личные списки локальной сети без VPN. В данных — kind: add | ru | del."""
-    value = State()
-
-
-class SshPort(StatesGroup):
-    """Новый порт sshd из раздела «Доступ по SSH»."""
-    value = State()
-
-
-class GwSshAllow(StatesGroup):
-    """Адреса для входа снаружи на шлюз."""
+class GatewayInput(StatesGroup):
+    """Ввод значения шлюза с любого его экрана. В данных — поле, слот и блоки приглашения (`bot/gateways/entry.py`)."""
     value = State()
 
 

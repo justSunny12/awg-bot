@@ -7,7 +7,7 @@
   сборщики целей (`parts`, `issue`); чужой `<раздел>/common.py` не импортирует никто вне раздела;
 - клавиатура экрана без параметра «контекст» (`ctx`, `context`, `mode`); ни одна функция клавиатур раздела не
   сравнивает свой параметр со строкой;
-- всплывашка «объекта нет» (`Toast.no_profile`, `.no_device`, `.no_slot_device`) — только в `common.py` раздела;
+- всплывашка «объекта нет» (`Toast.no_profile`, `.no_device`, `.no_slot_device`, `.no_slot`) — только в `common.py` раздела;
 - одно имя — одно место: константа модуля с тем же именем и тем же значением не повторяется в двух модулях раздела.
 
 Цена ошибки: слова экрана ищутся не там, где экран; правка общего меняет один экран из двух; клавиатура держит
@@ -22,7 +22,7 @@ from pathlib import Path
 from tests5.kit.arch import ROOT, product_trees
 from tests5.kit.arch.sections import SHARED, Section, mods, screens_by_name, sections
 
-GONE = frozenset({"no_profile", "no_device", "no_slot_device"})
+GONE = frozenset({"no_profile", "no_device", "no_slot_device", "no_slot"})
 CONTEXT = frozenset({"ctx", "context", "mode"})
 TARGETS = frozenset({"parts", "issue"})               # сборщики экранов-целей
 

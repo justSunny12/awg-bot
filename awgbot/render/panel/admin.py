@@ -14,6 +14,7 @@ from typing import Final, Literal
 from awgbot.proto.types import Moment
 from awgbot.render import links
 from awgbot.render.clock import Clock
+from awgbot.render.gateways.terms import name as gateway_name
 from awgbot.render.migration import gateways_tail
 from awgbot.render.overview import month
 from awgbot.render.panel.client import RF_NAME
@@ -137,8 +138,7 @@ def metrics_para(m: Metrics | None) -> str:
 
 # ── доступ через шлюзы ──────────────────────────────────────────────────────
 def _gw_name(g: Gw) -> str:
-    name = g.name or f"шлюз {g.slot}"
-    return f"{name} ({g.label})" if g.label else name
+    return gateway_name(g.slot, g.name, g.label)
 
 
 def rf_state(rf: Rf, gateways: Gateways) -> str:

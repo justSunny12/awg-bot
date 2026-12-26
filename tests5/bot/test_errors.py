@@ -41,6 +41,10 @@ CASES = [
     (agent("unavailable", via="core", code="failed", why="io", detail=RAW, path=SECRET), words.HOST_SILENT),
     (agent("unavailable", via="core", code="busy", detail=RAW), words.HOST_BUSY),
     (agent("unavailable", via="gw", code="timeout"), words.INTERNAL),
+    (agent("unavailable", via="gateway", why="offline"), words.GATEWAY_SILENT),
+    (agent("unavailable", via="gateway", why="line"), words.GATEWAY_LINE),
+    (agent("unavailable", via="gateway", why="closed"), words.TIMED_OUT),
+    (agent("unavailable", via="gateway", why="timeout"), words.TIMED_OUT),
     (agent("stale"), words.STALE),
     (agent("busy", retry=True, why="executor"), words.AGENT_SILENT),
     (agent("busy", retry=True, why="in_flight"), words.AGENT_SILENT),
@@ -56,7 +60,8 @@ CASES = [
     (ApiError("failed", {"why": "token"}), words.INTERNAL),
     (KeyError("raw-trace-text"), words.INTERNAL),
 ]
-IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "host-busy", "other-hop", "stale",
+IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "host-busy", "other-hop",
+       "gateway-offline", "gateway-line", "gateway-closed", "gateway-timeout", "stale",
        "busy-executor", "busy-in-flight", "busy-read-scope", "busy-no-why", "timeout", "interrupted",
        "shown-once", "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
 

@@ -1,0 +1,76 @@
+"""common.py — общее экранов шлюзов: панель, открыть экран шлюза, шлюза больше нет, ответ шлюза, без которого экран всё
+равно открывается."""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, Final
+
+from aiogram.fsm.context import FSMContext
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+
+from awgbot.agent.slots.model import NO_SLOT
+from awgbot.bot import errors, outcome, screens, show
+from awgbot.bot.keyboards.bar import bar
+from awgbot.bot.keyboards.gateways import terms as kb
+from awgbot.bot.middleware import ADMIN
+from awgbot.bot.store import Db
+from awgbot.proto.errors import RemoteError
+from awgbot.render.textfmt.atoms import Toast
+
+LIST: Final = (kb.LIST_KIND, 0)
+# отказы, после которых экран всё равно рисуется: до шлюза не достучались, служба хоста его или сервера молчит
+_AWAY: Final = frozenset({"gateway", "gateway_line", "timeout", "host", "host_busy"})
+
+
+def under(gateways: bool = True, *, at_root: bool = False) -> InlineKeyboardMarkup:
+    got = bar(ADMIN, "gateways", gateways=gateways, at_root=at_root)
+    assert got is not None
+    return got
+
+
+def far(got: Any) -> Any:
+    """Ответ чтения, без которого экран открывается; не узнать — `None`, иной отказ — наружу."""
+    if not isinstance(got, RemoteError):
+        return got
+    kind = errors.kind_of(got)
+    if gone(got) or kind not in _AWAY:
+        raise got
+    errors.note(got, kind)
+    return None
+
+
+def gone(e: BaseException) -> bool:
+    """Шлюз сняли: слота нет — ни у операции сервера, ни у вызова шлюзу."""
+    return errors.why(e) == NO_SLOT or (isinstance(e, RemoteError) and e.name == "unavailable"
+                                        and e.data.get("via") == errors.GATEWAY and e.data.get("why") == NO_SLOT)
+
+
+async def lost(cb: CallbackQuery, db: Db, e: RemoteError, state: FSMContext, data: Mapping[str, Any]) -> None:
+    """Отказ нажатия по шлюзу: шлюза нет — диалог закрыт, на месте экрана — список шлюзов, и это сказано; иной отказ —
+    наружу, его скажет вход. `data` — данные обновления как есть, с `link`."""
+    if not gone(e):
+        raise e
+    await state.clear()
+    await outcome.done_here(cb, db, LIST, data, fail=Toast.no_slot, state=state)
+
+
+async def lost_typed(message: Message, db: Db, state: FSMContext, ctx: Mapping[str, Any]) -> None:
+    """Шлюз сняли, пока шёл ввод: диалог закрыт, на месте приглашения — список шлюзов, и это сказано."""
+    await state.clear()
+    await show.back_to_context(message, db, {"ctx_kind": kb.LIST_KIND}, fail=Toast.no_slot, state=state, **ctx)
+
+
+async def opened(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str, Any],
+                 build: Callable[[], Awaitable[screens.Parts]]) -> None:
+    """Экран шлюза на месте нажатого; открытый ввод закрывается после чтений: отказ его не трогает."""
+    try:
+        parts = await build()
+    except RemoteError as e:
+        await lost(cb, db, e, state, data)
+        return
+    await state.clear()
+    await show.edit_nav(cb, db, *parts)
+    await cb.answer()
+
+
+__all__ = ["LIST", "far", "gone", "lost", "lost_typed", "opened", "under"]

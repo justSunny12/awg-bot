@@ -8,6 +8,9 @@
 - `host` — агент не достучался до службы хоста (`unavailable{via: core}`): текст системы (`detail`) идёт
   только в журнал — экраны разделов, где он нужен человеку, показывают его сами; служба хоста занята
   (`code: busy`) — `host_busy`: повторить позже;
+- `gateway` — нажатие исполняет агент шлюза, а сервер до него не достучался (`unavailable{via: gateway}`): связи нет,
+  ничего не исполнено; шлюз на другой линии выпусков — `gateway_line`: связи не будет, пока его не обновят. Связь
+  оборвалась или ответа нет, когда запрос уже ушёл, — `timeout`: исход неизвестен;
 - `stale` — состояние ушло вперёд: кнопка устарела, раздел открыть заново;
 - `timeout`, `interrupted` — исход неизвестен: проверить результат, прежде чем повторять;
 - `shown` — повтор доставки нажатия, по которому код уже выпущен (`failed{shown_once}`): второй раз код не
@@ -45,9 +48,12 @@ from awgbot.render.textfmt.atoms import fail, toast_cap
 log = logging.getLogger("awgbot.bot.errors")
 
 Kind = Literal["denied", "agent", "host", "host_busy", "stale", "timeout", "interrupted", "shown", "repeat",
-               "internal"]
+               "gateway", "gateway_line", "internal"]
 
 HOST: Final = "core"                     # имя службы хоста в пометке звена отказа агента
+GATEWAY: Final = "gateway"               # агент шлюза в той же пометке: запрос с адресатом
+# запрос шлюзу ушёл, а ответа не дождались: у действия исход неизвестен
+_LOST: Final = frozenset({"closed", "timeout"})
 
 _WORDS: Final[dict[str, str]] = {
     "denied": chat.DENIED,
@@ -59,6 +65,8 @@ _WORDS: Final[dict[str, str]] = {
     "interrupted": chat.INTERRUPTED,
     "shown": chat.SHOWN_ONCE,
     "repeat": chat.TIMED_OUT,             # то же действие ещё идёт: чем кончится, скажет его первый ответ
+    "gateway": chat.GATEWAY_SILENT,
+    "gateway_line": chat.GATEWAY_LINE,
     "internal": chat.INTERNAL,
 }
 
@@ -74,6 +82,9 @@ def kind_of(e: BaseException) -> Kind:
         hop = d.get("via")
         if hop is None:                  # своё соединение: агента нет на сокете, закрытие, запись не ушла
             return "agent"
+        if hop == GATEWAY:
+            reason = d.get("why")
+            return "timeout" if reason in _LOST else "gateway_line" if reason == "line" else "gateway"
         if hop != HOST:                  # сосед агента, кроме службы хоста, человеку ничего не говорит — как прочее
             return "internal"
         return "host_busy" if d.get("code") == "busy" else "host"
@@ -178,4 +189,4 @@ async def on_error(event: ErrorEvent) -> bool:
     return True
 
 
-__all__ = ["HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "said", "say", "tell", "toast", "unsure", "why"]
+__all__ = ["GATEWAY", "HOST", "Kind", "kind_of", "line", "note", "on_error", "refused", "said", "say", "tell", "toast", "unsure", "why"]

@@ -11,7 +11,8 @@ from aiogram.fsm.state import State, StatesGroup
 
 from awgbot.bot import states
 
-# группа → поля по порядку — как у выпущенного бота, без четырёх групп резерва
+# группа → поля по порядку — как у выпущенного бота, без четырёх групп резерва и без групп ввода у шлюза: они одной
+# группой (`GatewayInput`)
 RELEASED: dict[str, tuple[str, ...]] = {
     "AddDevice": ("name", "traffic"),
     "AddDeviceGuide": ("name", "traffic"),
@@ -26,11 +27,6 @@ RELEASED: dict[str, tuple[str, ...]] = {
     "AdminSelfAddDevice": ("name", "traffic"),
     "SettingsInput": ("value",),
     "GatewayJoinCode": ("value",),
-    "GatewayLanSubnets": ("value",),
-    "GatewayLabel": ("value",),
-    "GatewayTransitDomain": ("value",),
-    "SshPort": ("value",),
-    "GwSshAllow": ("value",),
     "MigrationPort": ("value",),
     "RoutingDomains": ("value",),
     "Broadcast": ("targets", "days", "text"),
@@ -38,7 +34,8 @@ RELEASED: dict[str, tuple[str, ...]] = {
     "BackupPassphrase": ("first", "second"),
 }
 # группы, которых у выпущенного бота не было; в перечне состояний — перед названной группой
-ADDED: dict[str, tuple[str, tuple[str, ...]]] = {"MigrationSubnet": ("RoutingDomains", ("value",))}
+ADDED: dict[str, tuple[str, tuple[str, ...]]] = {"MigrationSubnet": ("RoutingDomains", ("value",)),
+                                                   "GatewayInput": ("MigrationPort", ("value",))}
 RESERVE = ("ReserveInviteCode", "ReserveDnsToken", "PeerCode", "ReserveAcceptToken")
 
 

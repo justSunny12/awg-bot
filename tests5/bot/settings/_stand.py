@@ -8,8 +8,9 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from awgbot.agent.backups import api as backups_api
@@ -148,12 +149,18 @@ class Held:
 
 
 @contextlib.asynccontextmanager
-async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
+async def stand(sockdir: str, *, served: Mapping[str, tuple[type, tuple[str, ...]]] = MappingProxyType({}),
+                answers: Mapping[str, Mapping[str, Any]] = MappingProxyType({}), **stored: str) -> AsyncIterator[Held]:
+    """`served` и `answers` — модули сверх общих и их ответы: операции названного здесь модуля добавляются к общим."""
     async with entry(sockdir) as s:
-        mods = {name: s.agent.module(name, narrow(api, *ops)) for name, (api, ops) in SERVED.items()}
-        for name, answers in ANSWERS.items():
-            for op, value_ in answers.items():
-                mods[name].answer(op, value_)
+        ops = {name: (api, dict.fromkeys(names)) for name, (api, names) in SERVED.items()}
+        for name, (api, names) in served.items():
+            ops.setdefault(name, (api, {}))[1].update(dict.fromkeys(names))
+        mods = {name: s.agent.module(name, narrow(api, *names)) for name, (api, names) in ops.items()}
+        for given in (ANSWERS, answers):
+            for name, said in given.items():
+                for op, value_ in said.items():
+                    mods[name].answer(op, value_)
         mods["firewall"].answer_with("allow_add", lambda entries: Added(entries=list(entries), applied=True)).answer_with(
             "allow_remove", lambda entries: Removed(allow=[], applied=True))
         h = Held(s, None, mods["settings"], mods, dict(stored))

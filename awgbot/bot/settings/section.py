@@ -11,7 +11,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Final, TypeVar
@@ -45,6 +45,17 @@ Refused = Mapping[str, str] | Callable[[RemoteError], str | None]
 # рисуется экран
 After = Callable[[Mapping[str, Any]], Awaitable[Mapping[str, Any]]]
 Marks = str | tuple[str, ...] | None
+
+
+class Partly(Bad):
+    """Записано не всё. `rows` — не принятое, строка на запись (HTML «`запись` — причина»), `title` — заголовок списка,
+    в который уходит не поместившееся (простой текст), `marks` — подписи строк, где видно принятое."""
+
+    def __init__(self, said: str, rows: Sequence[str], *, title: str, marks: Marks = None) -> None:
+        super().__init__(said)
+        self.rows: Final = tuple(rows)
+        self.title: Final = title
+        self.marks: Final = marks
 
 
 @dataclass(frozen=True)
@@ -248,5 +259,5 @@ def word(s: Setting[str], row: str, what: str, ask: Callable[..., Blocks], refus
     return Field(s, row, ask, parse, _put(s), {LONG: long, **refused})
 
 
-__all__ = ["After", "Bad", "Blocks", "Field", "Marks", "Pick", "Refused", "Section", "Shut", "Toggle", "declare", "draw",
+__all__ = ["After", "Bad", "Blocks", "Field", "Marks", "Partly", "Pick", "Refused", "Section", "Shut", "Toggle", "declare", "draw",
            "entry", "hour", "known", "layer", "number", "of", "pick", "prompt", "refusal", "stored", "toggle", "word"]
