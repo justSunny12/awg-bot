@@ -76,23 +76,10 @@
 ### adm.rt.disable.yes — РФ-доступ выключен
 > press set:rt_params:do:off!:
 = edit #1
-<h3>🛠 <b>AWG</b> 🟢 работает</h3>
-<p>📈 Метрики: ещё нет замера</p>
-<details><summary>👥 Профили · онлайн 0</summary>
-<table compact striped>
-<tr><td>📶 Онлайн</td><td align="right">0</td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
-</details>
-<details><summary>📱 Мои устройства · 1</summary>
-<tg-button-row><tg-button type="callback_data" data="m:devices">Все устройства</tg-button><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
-</details>
-<table compact striped>
-<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
-</table>
-<p>обновлено <tg-time unix="1789454942" format="r">15.09 11:50</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
-  [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
+<tg-button-row><tg-button type="callback_data" data="set:rt:toggle:app.routing.enabled:on">✅ Включить</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ РФ-доступ выключен
 
 ### adm.gw.lan_nets — локальные подсети: приглашение
@@ -310,60 +297,30 @@
 > text «дача 2»
 - delete #2
 = edit #1
-<h3>🛠 <b>AWG</b> 🟢 работает</h3>
-<p>📈 Метрики: ещё нет замера</p>
-<details><summary>🇷🇺 РФ-доступ · 🟢 работает · Pi4</summary>
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p>🇷🇺 РФ-доступ 🟢 работает</p>
+<p>Резерва нет: упадёт Pi4 — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟢 активен</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">🟡 активен, проверка связи</td></tr>
 </table>
+<details><summary>📋 Списки · ещё не обновлялись</summary>
+<table compact striped>
+<tr><td>📋 Списки</td><td align="right">ещё не обновлялись</td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="gws:join:0:">➕ Резерв</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
-</details>
-<details><summary>👥 Профили · онлайн 0</summary>
-<table compact striped>
-<tr><td>📶 Онлайн</td><td align="right">0</td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
-</details>
-<details><summary>📱 Мои устройства · 2</summary>
-<table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">NASPi</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="m:devices">Все устройства</tg-button><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="rt:panel:2:-1:">🇷🇺 Мой РФ-доступ</tg-button></tg-button-row>
-</details>
-<table compact striped>
-<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0 ГБ</td></tr>
-</table>
-<p>обновлено <tg-time unix="1789455034" format="r">15.09 11:51</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
 <hr>
 <p>⚠️ Такого шлюза нет — его сняли</p>
-<tg-button-row><tg-button type="callback_data" data="x:main:0">Закрыть</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_rt:0">Закрыть</tg-button></tg-button-row>
 
 ### adm.gw.remove_yes.last — последний шлюз снят — РФ-доступ выключен до назначения
 > press gws:remove_yes:1:
 = edit #1
-<h3>🛠 <b>AWG</b> 🟢 работает</h3>
-<p>📈 Метрики: ещё нет замера</p>
-<details><summary>👥 Профили · онлайн 0</summary>
-<table compact striped>
-<tr><td>📶 Онлайн</td><td align="right">0</td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
-</details>
-<details><summary>📱 Мои устройства · 1</summary>
-<table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">NASPi</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
-</details>
-<table compact striped>
-<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
-</table>
-<p>обновлено <tg-time unix="1789454942" format="r">15.09 11:50</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
-  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
+<tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ NASPi больше не шлюз, РФ-доступ выключен
 
 ### adm.snap.lan.failed — снимок не записан — «• и ещё 7» текстом
@@ -414,34 +371,20 @@
 ### adm.gw.remove_yes — резервный снят
 > press gws:remove_yes:2:
 = edit #1
-<h3>🛠 <b>AWG</b> 🟢 работает</h3>
-<p>📈 Метрики: ещё нет замера</p>
-<details><summary>🇷🇺 РФ-доступ · 🟢 работает · NASPi</summary>
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
+<p>🇷🇺 РФ-доступ 🟢 работает</p>
+<p>Резерва нет: упадёт NASPi — российские сервисы станут открываться с зарубежного адреса</p>
 <table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">🟢 активен</td></tr>
 </table>
+<details><summary>📋 Списки · ещё не обновлялись</summary>
+<table compact striped>
+<tr><td>📋 Списки</td><td align="right">ещё не обновлялись</td></tr>
+</table>
+</details>
+<tg-button-row><tg-button type="callback_data" data="gws:join:0:">➕ Резерв</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
-</details>
-<details><summary>👥 Профили · онлайн 0</summary>
-<table compact striped>
-<tr><td>📶 Онлайн</td><td align="right">0</td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
-</details>
-<details><summary>📱 Мои устройства · 2</summary>
-<table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">Pi4</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="m:devices">Все устройства</tg-button><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="rt:panel:2:-1:">🇷🇺 Мой РФ-доступ</tg-button></tg-button-row>
-</details>
-<table compact striped>
-<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
-<tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">0 ГБ</td></tr>
-</table>
-<p>обновлено <tg-time unix="1789455034" format="r">15.09 11:51</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
-  [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ Pi4 больше не шлюз
 
 ### adm.gw.remove_ask.active — снять активный при живом резерве?
@@ -585,30 +528,11 @@
 ### adm.gw.card.missing — слота нет
 > press gws:card:9:
 = edit #1
-<h3>🛠 <b>pi</b> 🟢 работает · 3 дн</h3>
-<p>📈 CPU 12% · RAM 3,13/7,63 ГБ · диск 10,4/200 ГБ</p>
-<details><summary>👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1</summary>
-<table compact striped>
-<tr><td>📶 Онлайн</td><td align="right"><tg-button type="callback_data" style="link" data="go:online">2 профиля, 2 устройства</tg-button></td></tr>
-<tr><td>📦 Без владельца</td><td align="right"><tg-button type="callback_data" style="link" data="go:unassigned">1 устройство</tg-button></td></tr>
-<tr><td>🟡 Истекают</td><td align="right"><tg-button type="callback_data" style="link" data="go:expiring">1</tg-button></td></tr>
-<tr><td>⠀⠀🔴 <tg-button type="callback_data" style="link" data="go:cl-4">Боря</tg-button></td><td align="right"><tg-time unix="1789628400" format="r">17.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="c:extend_main:4">продлить</tg-button></td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
-</details>
-<details><summary>📱 Мои устройства · 2</summary>
-<table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="go:dev-1">iPhone</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:1">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:1">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:1">файл</tg-button></td></tr>
-<tr><td><tg-button type="callback_data" style="link" data="go:dev-2">MacBook</tg-button></td><td align="right"><tg-button type="callback_data" style="link" data="d:gen_link:2">ссылка</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_qr:2">QR</tg-button> · <tg-button type="callback_data" style="link" data="d:gen_file:2">файл</tg-button></td></tr>
-</table>
-<tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
-</details>
-<table compact striped>
-<tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
-</table>
-<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
-  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p>🇷🇺 РФ-доступ не развёрнут</p>
+<p>«🚀 Развернуть» поставит на сервер AWG dnsmasq, перехват DNS пользователей, NAT, маршруты и линк до будущего шлюза — займёт до минуты. Шлюз подключишь следующим шагом.</p>
+<tg-button-row><tg-button type="callback_data" data="set:rt:do:provision:">🚀 Развернуть</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~! Такого шлюза нет — его сняли
 
 ### adm.link.gw.new.missing — /start gw-9-n — слота нет

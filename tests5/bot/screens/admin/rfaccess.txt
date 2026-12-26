@@ -247,7 +247,7 @@
 <tr><td><code>bad11..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|0|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|2|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
-  [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 ~ (повторный ответ)
 
@@ -266,7 +266,7 @@
 <tr><td><code>bad05..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="pg|ls_snap|0|6|ls:snap:0:snapkey001:0">‹ Назад</tg-button><tg-button type="callback_data" data="pg|ls_snap|0|1|ls:snap:0:snapkey001:0">Дальше ›</tg-button></tg-button-row>
-  [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
+  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
 
 ### adm.snap.sites.back — «⬅️ Назад» — «📋 Свои сайты» профиля
 > press rt:sites:3:-1:

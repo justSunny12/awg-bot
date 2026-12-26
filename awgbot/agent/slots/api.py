@@ -34,7 +34,7 @@ from __future__ import annotations
 import builtins  # в классе `Api` имя `list` занято операцией: встроенный тип — `builtins.list`
 from typing import Annotated, Final, Mapping, Protocol
 
-from awgbot.agent.access.model import ADMINS, CHAT, DeviceId, internal, rule
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, DeviceId, internal, rule
 from awgbot.agent.slots.model import (CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinPeek, JoinVerdict, Keep, KeepBlock, Label, Lan,
@@ -49,9 +49,9 @@ from awgbot.proto.types import Addr4, IfName, Max, Moment, Net4, WgKey
 class Api(Protocol):
     # ── слоты ────────────────────────────────────────────────────────────────
     @read
-    @rule(ADMINS)
+    @rule(ADMINS | ADAPTERS)
     def list(self) -> builtins.list[Slot]:
-        """Все слоты по номеру. Слот чужой линии — в перечне с `usable = False`
+        """Все слоты по номеру. Интерфейсу открыто от его имени: по перечню он решает, есть ли в панели шлюзы. Слот чужой линии — в перечне с `usable = False`
         (соседи по нему решают, брать ли слот: маршрутизация, наборы обновлений)."""
 
     @read

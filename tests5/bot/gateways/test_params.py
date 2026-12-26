@@ -165,7 +165,7 @@ async def test_switching_off_asks_first_and_a_double_yes_switches_off_once(sockd
     entered, release, slow = _slow(dataclasses.replace(WORKING, enabled=False))
     async with stand(sockdir, **ON) as h:
         rt = h.modules["routing"]
-        rt.answer_with("enabled_put", lambda on: slow())
+        rt.reset("enabled_put").answer_with("enabled_put", lambda on: slow())
         await h.press(OPEN)
         await h.press(ASK)
         assert YES in _datas(h) and CANCEL in _datas(h) and rt.calls_of("enabled_put") == []
@@ -182,7 +182,7 @@ async def test_switching_off_asks_first_and_a_double_yes_switches_off_once(sockd
 async def test_a_refused_switch_off_leaves_the_question_alive(sockdir):
     async with stand(sockdir, **ON) as h:
         rt = h.modules["routing"]
-        rt.refuse("enabled_put", "unavailable", SILENT).answer("enabled_put", dataclasses.replace(WORKING, enabled=False))
+        rt.reset("enabled_put").refuse("enabled_put", "unavailable", SILENT).answer("enabled_put", dataclasses.replace(WORKING, enabled=False))
         await h.press(OPEN)
         await h.press(ASK)
         await h.press(YES)

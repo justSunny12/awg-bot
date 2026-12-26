@@ -16,7 +16,6 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import ENABLED, FAILOVER
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.slots import api as slots_api
-from awgbot.bot.store import meta
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -81,7 +80,6 @@ async def _gws(p: Pair, g: Gws) -> None:
         await w.wire(w.admin, routing_api.Api, "routing", "enabled_put", False)
     await A.finish(w)
     await W.seen(w, w.admin, "Admin")
-    await p.server.bot.db.run(meta.set_gateways, True)          # как после привета агента со слотами
 
 
 def _shot(sid: str, steps: tuple, world: WorldFn | None = None, ready: tuple = READY, title: str = "") -> Shot:
