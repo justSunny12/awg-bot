@@ -108,7 +108,8 @@ class Section:
     назад» считается от момента нажатия, а не от часов процесса. Слой выбора и приглашение такого раздела часы получают
     тоже: метка пояса в них — та же, что на экране. Раздел со списком (`page` — имя списка у `paging`) получает
     номер запомненной страницы именем `page`; раздел с настройкой показа бота (`arrows`) — её положение из данных
-    обновления именем `arrows`: она не ключ агента, и прочитанного раздела в ней нет."""
+    обновления именем `arrows`: она не ключ агента, и прочитанного раздела в ней нет. Раздел, чьё открытие делает
+    больше чтения (`opens`: «Обновления» проверяют выпуски), открывает себя своим обработчиком, а не общим."""
     sec: str
     kind: str
     seen: Callable[[Link], Awaitable[Any]]
@@ -119,6 +120,7 @@ class Section:
     dated: bool = False
     page: str = ""
     arrows: bool = False
+    opens: bool = False
 
 
 def _dated(s: Section, fn: Callable[..., T], clock: Clock | None, *args: Any) -> T:
@@ -172,6 +174,11 @@ def of(sec: str) -> Section:
 
 def known() -> frozenset[str]:
     return frozenset(_SECTIONS)
+
+
+def plain() -> frozenset[str]:
+    """Разделы, которые открывает общий обработчик."""
+    return frozenset(sec for sec, s in _SECTIONS.items() if not s.opens)
 
 
 def toggle(sec: str, key: str) -> Toggle | None:
@@ -260,4 +267,4 @@ def word(s: Setting[str], row: str, what: str, ask: Callable[..., Blocks], refus
 
 
 __all__ = ["After", "Bad", "Blocks", "Field", "Marks", "Partly", "Pick", "Refused", "Section", "Shut", "Toggle", "declare", "draw",
-           "entry", "hour", "known", "layer", "number", "of", "pick", "prompt", "refusal", "stored", "toggle", "word"]
+           "entry", "hour", "known", "layer", "number", "of", "pick", "plain", "prompt", "refusal", "stored", "toggle", "word"]

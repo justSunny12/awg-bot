@@ -26,6 +26,7 @@ from awgbot.bot.handlers.admin.settings import (
     resolver,
     restore,
     service,
+    updates,
     values,
 )
 from awgbot.bot.middleware import ADMIN
@@ -48,6 +49,7 @@ def make_router() -> Router:
             fw,
             restore,
             backup_now,
+            updates,
     ):
         router.include_router(part.make_router())
     return router

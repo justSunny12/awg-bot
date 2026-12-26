@@ -30,7 +30,7 @@ def _payloads(text: str) -> list[str]:
 
 @pytest.mark.parametrize("word, kind", [
     (grammar.ONLINE, "online"), (grammar.EXPIRING, "expiring"), (grammar.UNASSIGNED, "unassigned"),
-    (grammar.UPD, "upd"), (grammar.TRAFFIC, "traffic"), (grammar.TRAFFIC_LOCAL, "traffic"),
+    (grammar.UPD, "set_upd"), (grammar.TRAFFIC, "traffic"), (grammar.TRAFFIC_LOCAL, "traffic"),
     (grammar.MIGRATION, "migration"),
 ])
 def test_each_admin_word_opens_its_screen(word, kind):
@@ -69,7 +69,7 @@ def test_refresh_is_not_a_screen_link():
 
 @pytest.mark.parametrize("payload, want", [
     ("online", ("online", 0)), ("expiring", ("expiring", 0)), ("unassigned", ("unassigned", 0)),
-    ("upd", ("upd", 0)), ("traffic", ("traffic", 0)), ("traffic_local", ("traffic", 0)),
+    ("upd", ("set_upd", 0)), ("traffic", ("traffic", 0)), ("traffic_local", ("traffic", 0)),
     ("migration", ("migration", 0)),
     ("traffic-3", ("traffic_dev", 3)), ("traffic-3-t", ("traffic_dev", 3)), ("traffic_local-4-t", ("traffic_dev", 4)),
     ("traffic_local-4", ("traffic_dev", 4)),

@@ -9,10 +9,5 @@
 == admin.devices — устройства администратора
 
 == admin.settings — «⚙️ Настройки»
-admin nt:gw_retry
-admin set:upd
-admin upd:install
-admin upd:menu
-admin upd:mute
 
 == admin.gateways — «Шлюзы»

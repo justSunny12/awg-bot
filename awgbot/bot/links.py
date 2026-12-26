@@ -25,7 +25,7 @@ _ADMIN_WORDS = {
     grammar.ONLINE: "online",
     grammar.EXPIRING: "expiring",
     grammar.UNASSIGNED: "unassigned",
-    grammar.UPD: "upd",
+    grammar.UPD: "set_upd",                            # экран раздела настроек «⬆️ Обновления»
     grammar.CHANGES: "changes",
     grammar.TRAFFIC: "traffic",
     grammar.TRAFFIC_LOCAL: "traffic",

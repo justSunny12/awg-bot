@@ -166,7 +166,7 @@ async def on_input(message: Message, state: FSMContext, db: Db, link: Link, **ct
 def make_router() -> Router:
     router = Router(name="admin.settings.values")
     mine = F.sec.in_(section.known())
-    router.callback_query(SetCB.filter(mine & (F.act == "open")))(on_open)
+    router.callback_query(SetCB.filter(F.sec.in_(section.plain()) & (F.act == "open")))(on_open)
     router.callback_query(SetCB.filter(mine & (F.act == "toggle")))(on_toggle)
     router.callback_query(SetCB.filter(mine & (F.act == "edit")))(on_edit)
     router.callback_query(SetCB.filter(mine & (F.act == "pick")))(on_pick)
