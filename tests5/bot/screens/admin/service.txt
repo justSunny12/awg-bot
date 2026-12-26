@@ -282,20 +282,6 @@
 
 Ничего не изменилось: прежний интерфейс работает как работал
   [Скрыть | hd]
-= edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервер AWG</b></p>
-<table compact striped>
-<tr><td>🌐 Адрес</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.network.server_host:">vpn.example.org</tg-button></td></tr>
-<tr><td>🏷 Имя</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.server_name:">AWG-SRV</tg-button></td></tr>
-<tr><td>🔒 DNS</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.dns1:">1.1.1.1, 1.0.0.1</tg-button></td></tr>
-<tr><td>⠀⠀</td><td align="right">публичный · <tg-button type="callback_data" style="link" data="set:dns:open::">настроить</tg-button></td></tr>
-<tr><td>📏 MTU</td><td align="right"><tg-button type="callback_data" style="link" data="set:srv:edit:app.client_config.mtu:">1376</tg-button></td></tr>
-<tr><td>📡 Keepalive</td><td align="right">25–35</td></tr>
-<tr><td>🚚 Порт и подсеть</td><td align="right">43125, 10.8.1.0/24 · <tg-button type="callback_data" style="link" data="set:mig_prep:open::">сменить</tg-button></td></tr>
-<tr><td>🧩 Модуль AWG</td><td align="right">3.1.20260812 · поколение 1</td></tr>
-</table>
-<blockquote expandable>Правки уходят только в новые ссылки: старые несут то, с чем их выдали.<br>Порт и подсеть меняются переездом: каждое устройство получит вторую конфигурацию, пользователи применят её, когда им будет удобно</blockquote>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 
 ### adm.set.mig_prep.go — подготовка переезда: интерфейс поднят на своём порту в своей подсети
 > press set:mig_prep:do:go:

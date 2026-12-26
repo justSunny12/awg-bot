@@ -31,21 +31,6 @@
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
 <tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
-<tr><td>⠀⠀последняя</td><td align="right">проверяю…</td></tr>
-</table>
-<details><summary>📋 Что нового в v1.3.0</summary>
-<blockquote expandable>DUMMY changes v1.3.0</blockquote>
-</details>
-<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
-~ (пустой ответ)
-= edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
-<p>🔴 Проверить выпуски не удалось</p>
-<table compact striped>
-<tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
-<tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
-<tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
 <details><summary>📋 Что нового в v1.3.0</summary>
@@ -53,6 +38,7 @@
 </details>
 <tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
 
 ### adm.set.upd.skipped — обновления: цель есть, v1.4.0 пропущен — метаданные не прочитаны
 > press set:upd:open::
@@ -157,21 +143,6 @@
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
 <tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
-<tr><td>⠀⠀последняя</td><td align="right">проверяю…</td></tr>
-</table>
-<details><summary>📋 Что нового в v1.3.0</summary>
-<blockquote expandable>DUMMY changes v1.3.0</blockquote>
-</details>
-<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
-~ (пустой ответ)
-= edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
-<p>⬆️ <b>Доступна v1.3.0</b></p>
-<table compact striped>
-<tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
-<tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
-<tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
 <details><summary>📋 Что нового в v1.3.0</summary>
@@ -179,6 +150,7 @@
 </details>
 <tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
 
 ### adm.upd.install.old_button — «⬆️ Обновить» прежнего образца без тега — тот же экран «⬆️ Обновления»
 > press upd:install
@@ -189,21 +161,6 @@
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
 <tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
-<tr><td>⠀⠀последняя</td><td align="right">проверяю…</td></tr>
-</table>
-<details><summary>📋 Что нового в v1.3.0</summary>
-<blockquote expandable>DUMMY changes v1.3.0</blockquote>
-</details>
-<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
-~ (пустой ответ)
-= edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
-<p>⬆️ <b>Доступна v1.3.0</b></p>
-<table compact striped>
-<tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
-<tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
-<tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
 <details><summary>📋 Что нового в v1.3.0</summary>
@@ -211,6 +168,7 @@
 </details>
 <tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
 
 ### adm.link.upd — /start upd — обновления
 > /start upd

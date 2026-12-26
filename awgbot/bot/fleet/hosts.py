@@ -186,7 +186,10 @@ def touched(run: Run, without: Container[int] = (), *, main: bool = True) -> tup
     if run.failed_slot is not None:
         tried.add(int(run.failed_slot))
     slots = {n for n in tried if n not in without}
-    server_too = main and (run.failed_main or any(s.slot is None for s in run.steps))
+    # ступень не запустилась или не применилась — сервер не менялся, и возвращаться ему неоткуда; вернул его сторож —
+    # шага в ходе уже нет, а версия менялась
+    guarded = run.failed_main and run.reason is not None and run.reason.why == "server_silent"
+    server_too = main and (guarded or any(s.slot is None for s in run.steps))
     return server_too, len(slots)
 
 

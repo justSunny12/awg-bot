@@ -48,6 +48,7 @@ WHO: Final = {"server": ("Сервер AWG", "сервер AWG"), "gateway": ("�
 
 # код отказа применения ступени сервера
 _CODE: Final = {"busy": OCCUPIED, "host": HOST_REFUSED}
+_PLAIN: Final = "failed"                # класс отказа без уточнения: человеку он ничего не говорит
 
 
 def why_words(reason: str, code: str = "", key: str = "", n: int = 0) -> str:
@@ -60,7 +61,7 @@ def why_words(reason: str, code: str = "", key: str = "", n: int = 0) -> str:
             return said
     if reason == "server_apply_failed" and code in _CODE:
         return f"{words} — {_CODE[code]}"
-    return words + (f" (<code>{esc_q(code)}</code>)" if code else "")
+    return words + (f" (<code>{esc_q(code)}</code>)" if code and code != _PLAIN else "")
 
 
 def event_why(s: Shown) -> str:

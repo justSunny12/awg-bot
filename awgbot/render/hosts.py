@@ -86,11 +86,11 @@ _TURNS: Final = {"next": "следующим", "last": "последним", "tu
 
 
 def who(main: bool, gateways: int) -> tuple[str, bool]:
-    """(кто обновлялся или вернулся — в середине фразы, их несколько): «сервер AWG и шлюз»; никого — общими словами."""
+    """(кто обновлялся или вернулся — в середине фразы, их несколько): «сервер AWG и шлюз»; никого — пусто."""
     some = "шлюз" if gateways == 1 else "шлюзы" if gateways else ""
     if main:
         return (f"сервер AWG и {some}", True) if some else ("сервер AWG", False)
-    return (some, gateways > 1) if some else ("сервер AWG и шлюзы", True)
+    return some, gateways > 1
 
 
 def returned(many: bool) -> str:

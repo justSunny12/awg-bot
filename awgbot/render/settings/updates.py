@@ -71,7 +71,8 @@ def available(tag: str) -> str:
 
 def back(tag: str, who: str, returned: str, now: str, why: str, newer: str = "") -> str:
     """Ход отменён: кто вернулся и на что (готовый HTML), почему (готовый HTML; пусто — причины нет); `newer` — цель новее отменённой."""
-    line = f"⚠️ Обновление до {_v(tag)} отменено — {who} {returned} на {now}" + (f": {why}" if why else "")
+    back_ = f" — {who} {returned} на {now}" if who else ""
+    line = f"⚠️ Обновление до {_v(tag)} отменено{back_}" + (f": {why}" if why else "")
     return line + (f". Доступна новее — {_v(newer)}" if newer else "")
 
 

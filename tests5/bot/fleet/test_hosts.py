@@ -138,7 +138,10 @@ def test_who_was_touched_counts_the_gateway_the_run_broke_on_and_drops_the_named
     assert hosts.touched(run(steps=[1, None])) == (True, 1)
     assert hosts.touched(run(steps=[], failed_slot=2)) == (False, 1)
     assert hosts.touched(run(steps=[1, 2, None]), without={2}, main=False) == (False, 1)
-    assert hosts.touched(run(steps=[1], failed_main=True)) == (True, 1)
+    # ступень сервера не запустилась — он не менялся; вернул его сторож — менялся, хоть шага уже и нет
+    assert hosts.touched(run(steps=[1], failed_main=True, reason=Reason(why="server_apply_failed"))) == (False, 1)
+    assert hosts.touched(run(steps=[1], failed_main=True, reason=Reason(why="server_silent"))) == (True, 1)
+    assert words.who(*hosts.touched(run("rolled_back", failed_main=True)))[0] == ""
 
 
 def test_where_they_returned_is_named_only_when_it_is_one_release():

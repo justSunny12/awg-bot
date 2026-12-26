@@ -1417,12 +1417,6 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
-= edit #2
-<h3>🛰 <b>Подключение шлюза «Шлюз»</b></h3>
-<p>Выполни на этом устройстве одну команду (Debian или Raspberry Pi OS, часы синхронизированы, нужен доступ к GitHub) — она поставит AmneziaWG и агента v1.2.3 и подключит шлюз к серверу AWG:</p>
-<p><code>curl -fsSL https://raw.githubusercontent.com/justSunny12/awg-bot/main/install/awg-bot-install.sh | sudo bash -s -- --join AWGJ1.DUMMY</code></p>
-<p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
-<tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 
 ### adm.join.replace — замена устройства — команда, «↩️ Отменить замену»
 > press gws:join_yes:1:2
@@ -1466,13 +1460,6 @@
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">➕ Резерв</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
-= edit #2
-<h3>🔁 <b>Замена устройства «Шлюз»</b></h3>
-<p>Выполни на этом устройстве одну команду (Debian или Raspberry Pi OS, часы синхронизированы, нужен доступ к GitHub) — она поставит AmneziaWG и агента v1.2.3 и подключит шлюз к серверу AWG:</p>
-<p><code>curl -fsSL https://raw.githubusercontent.com/justSunny12/awg-bot/main/install/awg-bot-install.sh | sudo bash -s -- --join AWGJ1.DUMMY</code></p>
-<p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
-<tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">↩️ Отменить замену</tg-button></tg-button-row>
 
 ### adm.join.two — к слоту подключались с двух адресов
 > call с двух адресов
@@ -1524,12 +1511,6 @@
 </details>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
-= edit #2
-<h3>🛰 <b>Подключение шлюза «MacBook»</b></h3>
-<p>Выполни на этом устройстве одну команду (Debian или Raspberry Pi OS, часы синхронизированы, нужен доступ к GitHub) — она поставит AmneziaWG и агента v1.2.3 и подключит шлюз к серверу AWG:</p>
-<p><code>curl -fsSL https://raw.githubusercontent.com/justSunny12/awg-bot/main/install/awg-bot-install.sh | sudo bash -s -- --join AWGJ1.DUMMY</code></p>
-<p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
-<tg-button-row><tg-button type="callback_data" data="gwj:code:2:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:2:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 
 ### adm.join.wait — команда подключения первого шлюза, жду шлюз
 > press gws:join_yes:0:2
@@ -1555,18 +1536,10 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
-= edit #2
-<h3>🛰 <b>Подключение шлюза «MacBook»</b></h3>
-<p>Выполни на этом устройстве одну команду (Debian или Raspberry Pi OS, часы синхронизированы, нужен доступ к GitHub) — она поставит AmneziaWG и агента v1.2.3 и подключит шлюз к серверу AWG:</p>
-<p><code>curl -fsSL https://raw.githubusercontent.com/justSunny12/awg-bot/main/install/awg-bot-install.sh | sudo bash -s -- --join AWGJ1.DUMMY</code></p>
-<p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
-<tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 
 ### adm.join.code.ok — код верный (регистр и дефис не важны)
 > text «k7f-2qx»
 - delete #2
-= edit #1
-<p>✅ Код верный — подключаю «<tg-button type="callback_data" style="link" data="go:gw-1">MacBook</tg-button>»: постоянные ключи линка, аплинк…</p>
 = edit #1
 <p>✅ Код верный — подключаю «<tg-button type="callback_data" style="link" data="go:gw-1">MacBook</tg-button>»: постоянные ключи линка, аплинк…</p>
 
@@ -1607,12 +1580,6 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
-= edit #2
-<h3>🛰 <b>Подключение шлюза «MacBook»</b></h3>
-<p>Сервер AWG стоит не из выпуска — агента v1.2.3 на GitHub нет, шлюз (Debian или Raspberry Pi OS, часы синхронизированы) ставится скриптом сервера: <code>sudo awg-bot gw-kit --stdout</code> на сервере, как передать его шлюзу — <code>awg-bot help</code>. Скрипту нужен токен <code>AWGJ1…</code> из команды:</p>
-<p><code>curl -fsSL https://raw.githubusercontent.com/justSunny12/awg-bot/main/install/awg-bot-install.sh | sudo bash -s -- --join AWGJ1.DUMMY</code></p>
-<p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
-<tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 
 ### adm.rt.same_yes — «🔁 Настроить заново»: команда для того же устройства
 > press gws:join_yes:1:same
@@ -1656,13 +1623,6 @@
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">➕ Резерв</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
-= edit #2
-<h3>🔁 <b>Замена устройства «Шлюз»</b></h3>
-<p>Выполни на этом устройстве одну команду (Debian или Raspberry Pi OS, часы синхронизированы, нужен доступ к GitHub) — она поставит AmneziaWG и агента v1.2.3 и подключит шлюз к серверу AWG:</p>
-<p><code>curl -fsSL https://raw.githubusercontent.com/justSunny12/awg-bot/main/install/awg-bot-install.sh | sudo bash -s -- --join AWGJ1.DUMMY</code></p>
-<p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
-<tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">↩️ Отменить замену</tg-button></tg-button-row>
 
 ### adm.join.expired — срок вышел — правка сообщения и уведомление без звука
 > call час вышел
@@ -1841,28 +1801,6 @@
 ~ (пустой ответ)
 + send #2
 🛰 Готовлю команду подключения…
-= edit #2
-<h3>🔁 <b>Замена устройства «Шлюз»</b></h3>
-<p>Выполни на этом устройстве одну команду (Debian или Raspberry Pi OS, часы синхронизированы, нужен доступ к GitHub) — она поставит AmneziaWG и агента v1.2.3 и подключит шлюз к серверу AWG:</p>
-<p><code>curl -fsSL https://raw.githubusercontent.com/justSunny12/awg-bot/main/install/awg-bot-install.sh | sudo bash -s -- --join AWGJ1.DUMMY</code></p>
-<p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
-<tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">↩️ Отменить замену</tg-button></tg-button-row>
-= edit #1
-<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Шлюзы</b></p>
-<p>🇷🇺 РФ-доступ 🟢 работает</p>
-<p>Резерва нет: упадёт Шлюз — российские сервисы станут открываться с зарубежного адреса</p>
-<table compact striped>
-<tr><td><tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button></td><td align="right">🔁 замена устройства: жду новое до 15.09 12:50</td></tr>
-</table>
-<details><summary>📋 Списки · ещё не обновлялись</summary>
-<table compact striped>
-<tr><td>📋 Списки</td><td align="right">ещё не обновлялись</td></tr>
-</table>
-</details>
-<tg-button-row><tg-button type="callback_data" data="gws:join:0:">➕ Резерв</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="set:rt_users:open::">👥 Кому доступен</tg-button><tg-button type="callback_data" data="set:rt_params:open::">⚙️ Параметры</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 = edit #2
 <h3>🔁 <b>Замена устройства «Шлюз»</b></h3>
 <p>Выполни на этом устройстве одну команду (Debian или Raspberry Pi OS, часы синхронизированы, нужен доступ к GitHub) — она поставит AmneziaWG и агента v1.2.3 и подключит шлюз к серверу AWG:</p>

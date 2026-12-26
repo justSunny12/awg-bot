@@ -108,14 +108,16 @@ def going(tag: str, hosts: Sequence[Host]) -> str:
 
 
 def undoing(tag: str, prev: str, who: str, hosts: Sequence[Host]) -> str:
-    """Ход не удался и возвращает `who` (в середине фразы) на `prev` (готовый HTML)."""
-    return _with_table(f"⏳ <b>Обновление до {_v(tag)} не удалось — возвращаю {who} на {prev}</b>", hosts)
+    """Ход не удался и возвращает `who` (в середине фразы; пусто — некого) на `prev` (готовый HTML)."""
+    back = f" — возвращаю {who} на {prev}" if who else ""
+    return _with_table(f"⏳ <b>Обновление до {_v(tag)} не удалось{back}</b>", hosts)
 
 
 def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host]) -> str:
-    """Итог: ход отменён, откат прошёл; `prev` — куда вернулись (готовый HTML). `who` — кто вернулся и их ли несколько (`render/hosts.who`)."""
-    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b> — {who[0]} {returned(who[1])} на {prev}",
-                       hosts)
+    """Итог: ход отменён, откат прошёл; `prev` — куда вернулись (готовый HTML). `who` — кто вернулся и их ли несколько (`render/hosts.who`); никого — никто и не
+    менялся."""
+    back = f" — {who[0]} {returned(who[1])} на {prev}" if who[0] else ""
+    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b>{back}", hosts)
 
 
 def done(tag: str, server: bool, names: Sequence[str], later: Sequence[str], body: str, repo: str) -> str:
