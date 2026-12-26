@@ -15,7 +15,7 @@ from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from awgbot.proto import events as ev
-from awgbot.render import fleet, moment as _moment
+from awgbot.render import fleet, moment as _moment, notice
 from awgbot.render.events import Shown, ref, template
 from awgbot.render.gateway.why import rekey_why
 from awgbot.render.words import entity, esc_blank as esc, esc_q, gw_ref, lines, now, os_line, text, ver
@@ -42,9 +42,10 @@ def followed_down(gw: str, tag: str) -> str:
 
 
 def catchup_given_up(gw: str, tag: str, reason: str, os: str = "") -> str:
-    """Догон не удался в последний раз: повторов больше нет; `reason` и `os` — разметкой."""
-    return lines(f"⚠️ {gw} не обновился до {esc_q(ver(tag))}: {reason} — повторов больше не будет, «🔁 Повторить» — в "
-                 "разделе обновлений", os)
+    """Догон не удался в последний раз: повторов больше нет; `reason` и `os` — разметкой. Повтор — кнопкой самого
+    уведомления, а после «Скрыть» — с экрана обновлений."""
+    return lines(f"⚠️ {gw} не обновился до {esc_q(ver(tag))}: {reason} — повторов больше не будет; «{notice.RETRY}» — "
+                 f"здесь или в {fleet.PLACE}", os)
 
 
 def catchup_failed(gw: str, tag: str, reason: str, tries: int, os: str = "") -> str:

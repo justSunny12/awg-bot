@@ -1,0 +1,54 @@
+### adm.ev.fleet.followed_up — сервер AWG обновили мимо кнопки — шлюз за ним вверх
+> call сервер AWG обновили мимо кнопки
++ send #2
+✅ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) обновлён до v1.3.0 вслед за сервером AWG
+  [Скрыть | hd]
+
+### adm.ev.upd_available — доступна новая версия
+> call такт проверки выпусков
++ send #2
+⬆️ <b>Доступна v1.3.0</b> · сейчас v1.2.3
+<blockquote expandable>- исправлено одно
+- добавлено другое</blockquote>
+  [⬆️ Обновить | upd:install:1.3.0] [🔕 Не уведомлять | upd:mute]
+  [Скрыть | hd]
+
+### adm.ev.upd_failed — обновление не применилось
+> call старт после самообновления
++ send #2
+⚠️ <b>Обновление до v1.3.0 не применилось</b>, работает v1.2.3. Журнал: <code>journalctl -u awg-bot-selfupdate* -o short-iso</code>
+  [⬅️ В меню | upd:menu]
+
+### adm.ev.fleet.catchup_failed — догон не удался — когда повтор
+> call шлюз вышел на связь
++ send #2
+⚠️ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) вышел на связь, но не обновился до v1.3.0: GitHub не ответил — повторю через 30 минут
+  [🔁 Повторить | nt:gw_retry:2]
+  [Скрыть | hd]
+
+### adm.ev.fleet.catchup_given_up — последняя неудача догона — повторов больше нет
+> call шлюз вышел на связь
++ send #2
+⚠️ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) не обновился до v1.3.0: GitHub не ответил — повторов больше не будет; «🔁 Повторить» — здесь или в «⚙️ Настройки» → «⬆️ Обновления»
+  [🔁 Повторить | nt:gw_retry:2]
+  [Скрыть | hd]
+
+### adm.ev.upd_done — обновлён после рестарта
+> call старт после самообновления
++ send #2
+✅ <b>Обновлено до v1.3.0</b>
+<blockquote expandable>- исправлено одно
+- добавлено другое</blockquote>
+  [⬅️ В меню | upd:menu]
+
+### adm.ev.fleet.server_rolled_back — сторож вернул прежнюю версию сервера
+> call старт после отката сторожем
++ send #2
+⚠️ Обновление до v1.3.0 отменено: обновлённый сервер AWG не вышел на связь за 10 минут — вернул v1.2.3. Журнал: <code>journalctl -u awg-bot -o short-iso</code>
+  [Скрыть | hd]
+
+### adm.ev.fleet.catchup — шлюз вышел на связь и обновлён — без звука
+> call шлюз вышел на связь
++ send #2
+✅ «<a href="https://t.me/test_bot?start=gw-2-n">Pi4</a>» (офис) вышел на связь и обновлён до v1.3.0
+  [Скрыть | hd]

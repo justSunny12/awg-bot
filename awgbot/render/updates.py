@@ -2,9 +2,9 @@
 итог обновления после перезапуска (со списком изменений под катом), откат
 сторожем, снимок данных прежней версии убран, установка прервалась.
 
-Слова те же, что у прежних функций текста (`domain/notices/updates`,
-`domain/notices/fleet`, `bot/texts/updates`, строка обвязки обновления): там они
-теперь берутся отсюда. Репозиторий выпусков — настройка установки: `render`
+Слова — от прежних функций текста (`domain/notices/updates`,
+`domain/notices/fleet`, `bot/texts/updates`, строка обвязки обновления); у итога
+самообновления заголовок выделен, как у итога хода. Репозиторий выпусков — настройка установки: `render`
 настроек не читает, он приходит полем события (нет поля — репозиторий проекта).
 """
 from __future__ import annotations
@@ -24,6 +24,8 @@ REPO: Final = "justSunny12/awg-bot"
 JOURNAL: Final = "<code>journalctl -u awg-bot -o short-iso</code>"
 # строки набора пишет агент — и на сервере AWG, и на шлюзе (службы бота на шлюзе нет)
 AGENT_JOURNAL: Final = "<code>journalctl -u awg-agent -o short-iso</code>"
+# самообновление идёт отдельным юнитом, а не службой: почему оно не встало, видно в журнале этого юнита
+SELF_JOURNAL: Final = "<code>journalctl -u awg-bot-selfupdate* -o short-iso</code>"
 
 
 def release_url(tag: str, repo: str = "") -> str:
@@ -68,19 +70,24 @@ def changelog_lines(body: str, budget: int, tag: str = "", repo: str = "") -> li
     return [*kept, "…", changelog_link(tag, repo)]
 
 
+def _with_changes(head: str, body: str, tag: str, repo: str) -> str:
+    """Строка-заголовок и под ней список изменений раскрываемой цитатой; списка нет — одна строка, без пустого хвоста."""
+    header = head + "\n"
+    block = changelog_block(body, header, tag, repo)
+    return header + block if block else head
+
+
 def available(tag: str, body: str, installed: str, repo: str = "") -> str:
     """Уведомление о доступной новой версии — цели набора обновлений. Тело — её
     changelog; пропущенные ступени не перечисляются: старшая версия включает
     правки младших. installed — от чего («сейчас»): выпуск набора."""
-    header = f"⬆️ <b>Доступна {esc_q(ver(tag))}</b> · сейчас {esc_q(ver(installed))}\n"
-    return header + changelog_block(body, header, tag, repo)
+    return _with_changes(f"⬆️ <b>Доступна {esc_q(ver(tag))}</b> · сейчас {esc_q(ver(installed))}", body, tag, repo)
 
 
 def applied(tag: str, body: str, repo: str = "") -> str:
     """Итог успешного self-update (после рестарта): остаётся в истории.
     Changelog установленной версии — под катом, как в уведомлении."""
-    header = f"✅ Обновлено до {esc_q(ver(tag))}\n"
-    return header + changelog_block(body, header, tag, repo)
+    return _with_changes(f"✅ <b>Обновлено до {esc_q(ver(tag))}</b>", body, tag, repo)
 
 
 PREV_DAYS: Final = 7          # срок снимка после фиксации (PREV_DATA_DAYS установщика)
@@ -104,8 +111,9 @@ def prev_data_dropped(version: str, gateway: bool = False, far: bool = False) ->
 
 
 def not_applied(tag: str, installed: str) -> str:
-    return (f"⚠️ Обновление до {esc_q(ver(tag))} не применилось, работает "
-            f"{esc_q(ver(installed))} — журнал: <code>journalctl -u awg-bot-selfupdate* -o short-iso</code>")
+    """Самообновление не встало: работает прежняя версия; списка изменений нет — изменений не случилось."""
+    return (f"⚠️ <b>Обновление до {esc_q(ver(tag))} не применилось</b>, работает {esc_q(ver(installed))}. "
+            f"Журнал: {SELF_JOURNAL}")
 
 
 def guard_window(minutes: int) -> str:

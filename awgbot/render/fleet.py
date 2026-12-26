@@ -18,6 +18,7 @@ from dataclasses import replace
 from typing import Final
 
 from awgbot.proto import events as ev
+from awgbot.render import notice
 from awgbot.render.events import Shown, template
 from awgbot.render.gateway.why import upd_why
 from awgbot.render.updates import AGENT_JOURNAL
@@ -39,6 +40,8 @@ WHY: Final = {
 # хостов поимённо в итоге отката — оставшихся и бывших не на связи вместе — не больше: с причиной и текстом системы у
 # каждого оно влезает в предел Telegram
 STAYED_SHOWN: Final = 8
+# где повторить и начать ход заново вне уведомления — экран обновлений в настройках
+PLACE: Final = "«⚙️ Настройки» → «⬆️ Обновления»"
 # кто не справился, если шлюз не назван по имени: (в начале строки, в середине фразы)
 WHO: Final = {"server": ("Сервер AWG", "сервер AWG"), "gateway": ("Шлюз", "шлюз")}
 
@@ -134,7 +137,7 @@ def _capped(hosts: list[list[str]]) -> list[str]:
     """Строки хостов — не больше `STAYED_SHOWN` хостов на сообщение, остальные — числом."""
     lines = [line for host in hosts[:STAYED_SHOWN] for line in host]
     if len(hosts) > STAYED_SHOWN:
-        lines.append(f"… и ещё {len(hosts) - STAYED_SHOWN} — в «⚙️ Настройки» → «⬆️ Обновления»")
+        lines.append(f"… и ещё {len(hosts) - STAYED_SHOWN} — в {PLACE}")
     return lines
 
 
@@ -173,8 +176,7 @@ def _not_back(s: Shown) -> str:
             f"{event_why(s)}")
     tag = esc_q(ver(text(s, 'version')))
     return "\n".join([head, *[x for x in (os_line(s),) if x],
-                      f"Сам шлюз назад не вернётся. «⬆️ Обновить все хосты» — до {tag} заново; то же — в "
-                      "«⚙️ Настройки» → «⬆️ Обновления»"])
+                      f"Сам шлюз назад не вернётся. «{notice.UPDATE_ALL}» — до {tag} заново; то же — в {PLACE}"])
 
 
 @template(ev.evt_gateway_revert_failed, variants=["back"])
@@ -186,6 +188,6 @@ def _not_followed_down(s: Shown) -> str:
     head = (f"⚠️ {_gw(s) or 'Шлюз'} остался на {now} и не вернулся {to} вслед за сервером AWG: "
             f"{event_why(s)}")
     return "\n".join([head, *[x for x in (os_line(s),) if x],
-                      f"Сам шлюз назад не вернётся. «🔁 Повторить» — вернуть его снова; «⬆️ Обновить все хосты» — до "
+                      f"Сам шлюз назад не вернётся. «{notice.RETRY}» — вернуть его снова; «{notice.UPDATE_ALL}» — до "
                       f"{now}; либо сними установку на шлюзе и поставь набором с сервера AWG (поверх более старая "
                       "версия не встанет)"])
