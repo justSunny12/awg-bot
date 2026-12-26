@@ -9,8 +9,8 @@ from awgbot.render.settings import mailbox as words
 
 
 def answers(sec: str) -> str:
-    """`sec` — раздел, где спросили: «Отмена» оставляет его без слоя."""
-    return ui.row((words.CONNECT, SetCB(sec=terms.MAIL, act="do", key="setup")), (chat.NO, CancelCB(kind=terms.kind(sec))))
+    """`sec` — раздел, где спросили: «Отмена» оставляет его без слоя, а мастер ящика возвращает туда же."""
+    return ui.row((words.CONNECT, SetCB(sec=terms.MAIL, act="do", key="setup", val=sec)), (chat.NO, CancelCB(kind=terms.kind(sec))))
 
 
 __all__ = ["answers"]

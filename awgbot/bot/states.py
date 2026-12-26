@@ -104,6 +104,11 @@ class MigrationPort(StatesGroup):
     value = State()
 
 
+class MigrationSubnet(StatesGroup):
+    """Подсеть второго интерфейса перед переездом."""
+    value = State()
+
+
 class RoutingDomains(StatesGroup):
     """Ввод доменов в личный список условной маршрутизации. Принимаем пачкой —
     человек вставляет списком, а не по одному."""

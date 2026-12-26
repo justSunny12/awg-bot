@@ -37,6 +37,8 @@ RELEASED: dict[str, tuple[str, ...]] = {
     "EmailSetup": ("address", "imap_host", "imap_port", "smtp_host", "smtp_port", "password"),
     "BackupPassphrase": ("first", "second"),
 }
+# группы, которых у выпущенного бота не было; в перечне состояний — перед названной группой
+ADDED: dict[str, tuple[str, tuple[str, ...]]] = {"MigrationSubnet": ("RoutingDomains", ("value",))}
 RESERVE = ("ReserveInviteCode", "ReserveDnsToken", "PeerCode", "ReserveAcceptToken")
 
 
@@ -46,14 +48,16 @@ def _groups() -> dict[str, type[StatesGroup]]:
 
 
 def test_the_groups_are_those_of_the_release_in_order():
-    assert list(_groups()) == list(RELEASED)
+    assert [name for name in _groups() if name not in ADDED] == list(RELEASED)
+    names = list(_groups())
+    assert all(names[names.index(name) + 1] == before for name, (before, _) in ADDED.items())
     assert not set(RESERVE) & set(vars(states))
 
 
 def test_every_state_keeps_its_released_name():
     for name, group in _groups().items():
         fields = tuple(k for k, v in vars(group).items() if isinstance(v, State))
-        assert fields == RELEASED[name], name
+        assert fields == (ADDED[name][1] if name in ADDED else RELEASED[name]), name
         assert group.__state_names__ == tuple(f"{name}:{f}" for f in fields), name
         assert all(getattr(group, f).state == f"{name}:{f}" for f in fields)
 

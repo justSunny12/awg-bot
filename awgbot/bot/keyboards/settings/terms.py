@@ -34,6 +34,7 @@ GATEWAYS: Final = "rt"
 
 ON: Final = "on"
 OFF: Final = "off"
+NONE: Final = "none"                     # выбор «без своего значения»: пустое слово кнопка не несёт — без слова она открывает слой
 
 
 def kind(sec: str) -> str:
@@ -56,10 +57,21 @@ def value(sec: str, s: Setting[Any], shown: str) -> str:
     return ui.word(shown, SetCB(sec=sec, act="edit", key=s.key))
 
 
+def picks(sec: str, s: Setting[Any], shown: str, word: str = "") -> str:
+    """Слово-выбор: без `word` открывает слой выбора, с ним — сразу пишет."""
+    return ui.word(shown, choice(sec, s, word))
+
+
+def choice(sec: str, s: Setting[Any], word: str = "") -> SetCB:
+    """Данные кнопки выбора — для рядов слоя."""
+    return SetCB(sec=sec, act="pick", key=s.key, val=word)
+
+
 def path(*above: tuple[str, str]) -> tuple[Step, ...]:
     """Путь до экрана раздела: «Настройки» и разделы над ним — (раздел, его подпись)."""
     return *steps(ADMIN, "settings"), *(Step(words.step(label), SetCB(sec=sec).pack()) for sec, label in above)
 
 
-__all__ = ["BACKUPS", "EVENTS", "GATEWAYS", "MAIL", "MONITOR", "MOVE", "NOTIFY", "OFF", "ON", "RESOLVER", "ROOT", "SERVER",
-           "SERVICE", "SSH", "SUBS", "UPDATES", "door", "kind", "path", "switch", "value"]
+__all__ = ["BACKUPS", "EVENTS", "GATEWAYS", "MAIL", "MONITOR", "MOVE", "NONE", "NOTIFY", "OFF", "ON", "RESOLVER", "ROOT", "SERVER",
+           "SERVICE", "SSH", "SUBS", "UPDATES", "choice", "door", "kind", "path", "picks", "switch",
+           "value"]

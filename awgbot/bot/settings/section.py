@@ -2,6 +2,9 @@
 себя (`declare`), а открыть, переключить и записать введённое умеют общие обработчики
 (`handlers/admin/settings/values.py`): правила одни на все разделы.
 
+Пишет раздел обычно ключ настройки; где за тумблером, вводом или выбором стоит своя операция агента (фильтр входа, порт),
+раздел называет её сам (`put`), а кнопка всё равно несёт ключ, которым операция владеет.
+
 Поле ввода проверяет слово дважды. Границы числа, пустоту и длину — здесь, по объявлению ключа: не прошедшее агенту не
 уходит. Форму слова (адрес, имя, добавка) — владелец ключа у агента: второй проверки в боте нет, его отказ — код, слова
 к нему — `Field.refused`.
@@ -28,26 +31,57 @@ class Bad(ValueError):
     """Введённое не годится; текст — слова переспроса."""
 
 
+class Shut(Bad):
+    """Отказ, после которого вводить нечего: ввод закрыт, причина — слоем на разделе."""
+
+
+# отказы записи словами: код `why` → слова, а где словам нужны данные отказа — разбор самого отказа (`None` — своих нет)
+Refused = Mapping[str, str] | Callable[[RemoteError], str | None]
+# что изменилось для показа вместе с записью (пояс): дополнение к данным обновления, с которым рисуется экран
+After = Callable[[Mapping[str, Any]], Awaitable[Mapping[str, Any]]]
+Marks = str | tuple[str, ...] | None
+
+
 @dataclass(frozen=True)
 class Toggle:
     """Тумблер: `row` — подпись строки, `said` — чем его называет всплывашка (пусто — подписью), `asks` — отказ,
-    который не отказ, а вопрос: код → блоки слоя вместе с кнопками."""
+    который не отказ, а вопрос: код → блоки слоя вместе с кнопками; `put` — своя запись вместо ключа, `refused` — её
+    отказы словами."""
     setting: Setting[bool]
     row: str
     said: str = ""
     asks: Mapping[str, Callable[[], Blocks]] = field(default_factory=dict)
+    put: Callable[[Link, bool], Awaitable[None]] | None = None
+    refused: Refused = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class Field:
     """Поле ввода: `row` — подпись строки с новым значением, `ask` — приглашение по прочитанному разделом, `parse` —
-    введённое в значение (`Bad` — переспрос), `put` — запись, `refused` — отказы владельца ключа словами."""
+    введённое в значение (`Bad` — переспрос), `put` — запись; отказывает и она: `Bad` — ввод жив, `Shut` — закрыт; ответ —
+    подписи строк, которые подсветить вместо `row`. `refused` — отказы владельца ключа словами."""
     setting: Setting[Any]
     row: str
     ask: Callable[[Any], Blocks]
     parse: Callable[[str], Any]
-    put: Callable[[Link, Any], Awaitable[None]]
-    refused: Mapping[str, str] = field(default_factory=dict)
+    put: Callable[[Link, Any], Awaitable[Marks]]
+    refused: Refused = field(default_factory=dict)
+    after: After | None = None
+
+
+@dataclass(frozen=True)
+class Pick:
+    """Выбор из готовых значений: `words` — что кнопка вправе записать, `said` — всплывашка по прежнему и новому слову,
+    `layer` — слой выбора по прочитанному разделом, вместе с рядами; без него выбирают прямо в строке. `asks` — как у
+    `Toggle`."""
+    setting: Setting[Any]
+    row: str
+    words: frozenset[str]
+    said: Callable[[str, str], str]
+    layer: Callable[[Any], Blocks] | None = None
+    asks: Mapping[str, Callable[[], Blocks]] = field(default_factory=dict)
+    refused: Refused = field(default_factory=dict)
+    after: After | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +94,7 @@ class Section:
     parts: Callable[[Any, bool], screens.Parts]
     toggles: tuple[Toggle, ...] = ()
     fields: tuple[Field, ...] = ()
+    picks: tuple[Pick, ...] = ()
 
 
 _SECTIONS: Final[dict[str, Section]] = {}
@@ -94,8 +129,17 @@ def entry(sec: str, key: str) -> Field | None:
     return next((f for f in of(sec).fields if f.setting.key == key), None)
 
 
-def refusal(e: RemoteError, words: Mapping[str, str]) -> str | None:
+def pick(sec: str, key: str) -> Pick | None:
+    return next((p for p in of(sec).picks if p.setting.key == key), None)
+
+
+def refusal(e: RemoteError, words: Refused) -> str | None:
     """Слова отказа записи; отказа среди известных нет — `None`: он уходит входу."""
+    if callable(words):
+        said = words(e)
+        if said is not None:
+            return said
+        words = {}
     if e.name not in ("invalid", "failed"):
         return None
     code = str(e.data.get("why") or "")
@@ -162,5 +206,5 @@ def word(s: Setting[str], row: str, what: str, ask: Callable[[Any], Blocks], ref
     return Field(s, row, ask, parse, _put(s), {LONG: long, **refused})
 
 
-__all__ = ["Bad", "Blocks", "Field", "Section", "Toggle", "declare", "entry", "hour", "known", "number", "of", "refusal",
-           "stored", "toggle", "word"]
+__all__ = ["After", "Bad", "Blocks", "Field", "Marks", "Pick", "Refused", "Section", "Shut", "Toggle", "declare", "entry",
+           "hour", "known", "number", "of", "pick", "refusal", "stored", "toggle", "word"]

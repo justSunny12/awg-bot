@@ -126,7 +126,7 @@ async def test_mail_alerts_without_a_mailbox_ask_to_connect_it(sockdir):
         h.settings.reset("set")
         h.settings.refuse("set", "failed", {"why": "no_mailbox"})
         await h.press(SetCB(sec="notify", act="toggle", key="notifications.email_fallback", val=kb.ON))
-        assert mailbox.FOR_ALERTS in h.shown and "set:email:do:setup:" in _card.datas(h.shown)
+        assert mailbox.FOR_ALERTS in h.shown and "set:email:do:setup:notify" in _card.datas(h.shown)
         await h.press("x:set_notify:0")
         assert mailbox.FOR_ALERTS not in h.shown and "set:ncl:open::" in _card.datas(h.shown)
 

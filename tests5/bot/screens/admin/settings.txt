@@ -298,7 +298,7 @@
 ══ над слоем: Главная › Настройки › Уведомления
 <p>✉️ <b>Подключить почтовый ящик?</b></p>
 <p>Аварии на e-mail уходят только с подключённого ящика</p>
-<tg-button-row><tg-button type="callback_data" data="set:email:do:setup:">✉️ Подключить ящик</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:setup:notify">✉️ Подключить ящик</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:set_notify:0">Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
