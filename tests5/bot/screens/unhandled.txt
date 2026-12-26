@@ -13,4 +13,3 @@ admin set:upd
 admin upd:install
 
 == admin.gateways — «Шлюзы»
-admin set:lk

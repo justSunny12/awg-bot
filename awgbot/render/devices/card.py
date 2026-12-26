@@ -137,6 +137,9 @@ def held(steps: Sequence[Step], clock: Clock, f: Facts, actions: str, owner: Per
 
 # ── карточка администратора: адрес, все причины, сторона передачи ────────────────────────────────────────────────────
 MOVE: Final = "🔀 Передать"
+ADDRESS: Final = "Адрес"
+# устройство-шлюз без слота — двойник в окне переезда профилей: действия над ним агент отклонил бы
+TWIN: Final = "Это устройство — шлюз РФ-доступа; пока идёт переезд, управлять им нельзя"
 UNMANAGED_ADMIN: Final = "✳️ Добавлено не ботом — данных для подключения нет: удали и добавь заново"
 
 
@@ -184,7 +187,7 @@ def _usage(f: AdminFacts) -> str:
 
 def admin(steps: Sequence[Step], clock: Clock, f: AdminFacts, actions: str, *, tune: str) -> str:
     """Карточка устройства у администратора; `steps` — путь вместе с ней."""
-    rows = [("Адрес", f"<code>{escape(f.address)}</code>"), (USED, _and(_usage(f), tune))]
+    rows = [(ADDRESS, f"<code>{escape(f.address)}</code>"), (USED, _and(_usage(f), tune))]
     if f.rf is not None:
         rows.append((f"└ {RF_BUTTON}", volume(f.rf)))
     if f.reasons:
@@ -198,5 +201,14 @@ def admin(steps: Sequence[Step], clock: Clock, f: AdminFacts, actions: str, *, t
                     rich.facts(rows), "" if f.keyed else rich.para(UNMANAGED_ADMIN), actions])
 
 
-__all__ = ["AGAIN", "AdminFacts", "BY_ME", "Facts", "LENT", "LIMIT", "MOVE", "NAME", "NOT_BLOCKED", "RF_OFF", "RF_ON",
-           "UNBLOCKED", "UNBLOCKS_THEN", "UNMANAGED_ADMIN", "admin", "held", "lent", "own", "reason", "rf_said"]
+def twin(steps: Sequence[Step], clock: Clock, f: AdminFacts) -> str:
+    """Устройство-шлюз без слота у администратора: связь, адрес и расход — без пределов, причин и кнопок."""
+    seen = device_label.seen(clock, online=f.online, last=f.seen)
+    rows = [(ADDRESS, f"<code>{escape(f.address)}</code>"), (USED, volume(f.used) + updown(f.split, unit_for(f.used)[1]))]
+    return "".join([rich.path(*steps),
+                    rich.para(f"{device_label.GATEWAY} <b>{escape(f.name)}</b> {'🟢' if f.online else '🔴'} {seen}"),
+                    rich.facts(rows), rich.para(TWIN)])
+
+
+__all__ = ["ADDRESS", "AGAIN", "AdminFacts", "BY_ME", "Facts", "LENT", "LIMIT", "MOVE", "NAME", "NOT_BLOCKED", "RF_OFF", "RF_ON",
+           "TWIN", "UNBLOCKED", "UNBLOCKS_THEN", "UNMANAGED_ADMIN", "admin", "held", "lent", "own", "reason", "rf_said", "twin"]

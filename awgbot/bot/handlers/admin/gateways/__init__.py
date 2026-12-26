@@ -1,5 +1,5 @@
 """gateways/ — «🛰 Шлюзы» администратора: список и переключение, параметры доступа, кому он разрешён, карточка шлюза и всё,
-что под ней, подключение и замена.
+что под ней, подключение и замена, смена ключей линка из «🔧 Сервиса».
 
 Экран — модуль: он объявляет себя (`screens.register`) и свои поля ввода (`bot/gateways/entry.py`), нажатия разбирает
 своим `make_router`. Корень и параметры — разделы на общем механизме настроек (`bot/settings/section.py`): переключить и
@@ -30,6 +30,7 @@ from awgbot.bot.handlers.admin.gateways import (
     params,
     peers,
     provision,
+    rekey,
     router,
     setup,
     switch,
@@ -60,6 +61,7 @@ def make_router() -> Router:
             params,
             peers,
             provision,
+            rekey,
             router,
             setup,
             switch,

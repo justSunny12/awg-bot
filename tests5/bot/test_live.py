@@ -67,12 +67,12 @@ async def test_live_end_edits_and_drops_the_record_and_the_next_key_is_new(db):
 
 async def test_a_record_survives_a_new_process(tmp_path):
     first = open_store(tmp_path)
-    await _go(_tg(500), first, line("join:2:9", 1))
+    await _go(_tg(500), first, line("tkey:2:9", 1))
     first.close()
     second = open_store(tmp_path)
     try:
         tg = _tg(999)
-        await _go(tg, second, line("join:2:9", 2))
+        await _go(tg, second, line("tkey:2:9", 2))
         assert tg.names() == ["editMessageText"] and tg.sent[0].message_id == 500
     finally:
         second.close()
@@ -131,9 +131,9 @@ async def test_a_line_earlier_than_the_action_answer_lands_in_the_pressed_messag
 
 async def test_an_answer_before_the_line_binds_and_the_line_edits(db):
     tg = _tg(999)
-    live.expect(db, 77, 300, "join")
-    await live.bind(db, "join:2:9", 77, 300, at="2026-11-05T14:05:01+03:00")
-    await _go(tg, db, line("join:2:9", 1))
+    live.expect(db, 77, 300, "tkey")
+    await live.bind(db, "tkey:2:9", 77, 300, at="2026-11-05T14:05:01+03:00")
+    await _go(tg, db, line("tkey:2:9", 1))
     assert tg.names() == ["editMessageText"] and tg.sent[0].message_id == 300
 
 
@@ -148,17 +148,17 @@ async def test_a_cancelled_wait_leaves_the_line_to_a_new_message(db):
 async def test_a_wait_is_per_chat_and_kind(db):
     tg = _tg(500)
     live.expect(db, 78, 300, "fleet")
-    live.expect(db, 77, 301, "join")
+    live.expect(db, 77, 301, "tkey")
     await _go(tg, db, line("fleet:5", 1))
     assert tg.names() == ["sendMessage"]
 
 
 async def test_a_key_closed_before_the_answer_leaves_no_record(db):
     tg = _tg(999)
-    live.expect(db, 77, 300, "join")
-    await _go(tg, db, line("join:2:9", 1, end=True))
-    await live.bind(db, "join:2:9", 77, 300, at="2026-11-05T14:05:01+03:00")
-    assert records.of(db, "join:2:9", 77) is None
+    live.expect(db, 77, 300, "tkey")
+    await _go(tg, db, line("tkey:2:9", 1, end=True))
+    await live.bind(db, "tkey:2:9", 77, 300, at="2026-11-05T14:05:01+03:00")
+    assert records.of(db, "tkey:2:9", 77) is None
 
 
 async def test_a_failed_edit_of_the_waiting_message_keeps_the_wait(db):
@@ -231,11 +231,11 @@ async def test_an_answer_during_a_failed_edit_does_not_bring_the_wait_back(db):
 
 
 async def test_an_answer_during_the_closing_edit_leaves_no_record(db):
-    tg = Tg().on("editMessageText", _during(lambda: live.bind(db, "join:2:9", 77, 300,
+    tg = Tg().on("editMessageText", _during(lambda: live.bind(db, "tkey:2:9", 77, 300,
                                                               at="2026-11-05T14:05:01+03:00"), ok(msg(300))))
-    live.expect(db, 77, 300, "join")
-    sent = await _go(tg, db, line("join:2:9", 1, end=True))
-    assert sent.done and records.of(db, "join:2:9", 77) is None
+    live.expect(db, 77, 300, "tkey")
+    sent = await _go(tg, db, line("tkey:2:9", 1, end=True))
+    assert sent.done and records.of(db, "tkey:2:9", 77) is None
 
 
 async def test_a_repeated_key_after_its_close_gets_a_new_record_and_a_late_answer_lands(db):
@@ -250,20 +250,20 @@ async def test_a_repeated_key_after_its_close_gets_a_new_record_and_a_late_answe
 
 async def test_a_key_answered_in_another_chat_does_not_take_this_chat_wait(db):
     tg = Tg().on("sendMessage", ok(msg(900, 77))).on("editMessageText", ok(msg(300, 77)))
-    live.expect(db, 77, 300, "join")
-    live.expect(db, 78, 400, "join")
-    await live.bind(db, "join:2:2", 78, 400, at="2026-11-05T14:05:01+03:00")
-    await _go(tg, db, line("join:2:2", 1), chat=77)
-    await _go(tg, db, line("join:1:1", 2), chat=77)
+    live.expect(db, 77, 300, "tkey")
+    live.expect(db, 78, 400, "tkey")
+    await live.bind(db, "tkey:2:2", 78, 400, at="2026-11-05T14:05:01+03:00")
+    await _go(tg, db, line("tkey:2:2", 1), chat=77)
+    await _go(tg, db, line("tkey:1:1", 2), chat=77)
     assert tg.names() == ["sendMessage", "editMessageText"] and tg.sent[1].message_id == 300
-    assert records.of(db, "join:2:2", 77) == 900 and records.of(db, "join:1:1", 77) == 300
+    assert records.of(db, "tkey:2:2", 77) == 900 and records.of(db, "tkey:1:1", 77) == 300
 
 
 async def test_a_key_shown_first_in_another_chat_still_takes_the_wait(db):
     tg = Tg().on("sendMessage", ok(msg(600, 78))).on("editMessageText", ok(msg(300, 77)))
-    live.expect(db, 77, 300, "join")
-    await _go(tg, db, line("join:1:1", 1), chat=78)
-    await _go(tg, db, line("join:1:1", 1), chat=77)
+    live.expect(db, 77, 300, "tkey")
+    await _go(tg, db, line("tkey:1:1", 1), chat=78)
+    await _go(tg, db, line("tkey:1:1", 1), chat=77)
     assert tg.names() == ["sendMessage", "editMessageText"] and tg.sent[1].message_id == 300
 
 

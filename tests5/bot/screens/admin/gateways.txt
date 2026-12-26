@@ -2293,3 +2293,179 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 </table>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
+
+### adm.lk.pick.one — один шлюз — сразу вопрос над «🔧 Сервис»
+> press set:lk:do:pick:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<hr>
+<p>🔑 <b>Сменить ключи линка NASPi?</b></p>
+<p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:lk:do:yes:1">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.lk.ask — смена ключей единственного шлюза — РФ-доступ прервётся
+> press set:lk:do:ask:1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
+<p>У какого шлюза сменить ключи линка?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:1">🛰 NASPi</tg-button></td><td align="right"></td></tr>
+</table>
+<blockquote expandable>Новые ключи, PSK и обфускация линка для того же устройства — если ключи могли утечь или обфускацию раскрыли. Шлюз примет их сам</blockquote>
+<hr>
+<p>🔑 <b>Сменить ключи линка NASPi?</b></p>
+<p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:lk:do:yes:1">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:gw_rekey:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.dev.noslot — карточка устройства-шлюза без слота — факты, действий нет
+> press d:open:1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="m:devices">Мои устройства</tg-button> › <b>NASPi</b></p>
+<p>🛰 <b>NASPi</b> 🔴 не подключался</p>
+<table compact striped>
+<tr><td>Адрес</td><td align="right"><code>10.8.1.2</code></td></tr>
+<tr><td>📊 Трафик</td><td align="right">0 ГБ</td></tr>
+</table>
+<p>Это устройство — шлюз РФ-доступа; пока идёт переезд, управлять им нельзя</p>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.lk.ask.standby_down — активный слот, резерв лежит — совета нет
+> press set:lk:do:ask:1
+= edit #1
+══ над слоем: Главная › … › Сервис › Ключи линка
+<p>🔑 <b>Сменить ключи линка NASPi?</b></p>
+<p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:lk:do:yes:1">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:gw_rekey:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.lk.pick.two.back — шаг пути «Сервис» с выбора — в «🔧 Сервис»
+> press set:svc:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.lk.ask.other — идёт смена ключей у другого слота — всплывашка
+> press set:lk:do:ask:2
+~! Идёт смена ключей у NASPi — дождись итога
+
+### adm.lk.ask.reserve — резервный слот с экрана выбора — без «РФ-доступ прервётся»
+> press set:lk:do:ask:2
+= edit #1
+══ над слоем: Главная › … › Сервис › Ключи линка
+<p>🔑 <b>Сменить ключи линка Pi4?</b></p>
+<p>Шлюз примет их сам. Не поднимется — обе стороны вернут прежние</p>
+<tg-button-row><tg-button type="callback_data" data="set:lk:do:yes:2">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:gw_rekey:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.lk.pick.two — два шлюза — выбор, подпись места второй колонкой
+> press set:lk:do:pick:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
+<p>У какого шлюза сменить ключи линка?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:1">🛰 NASPi</tg-button></td><td align="right">дача</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:2">🛰 Pi4</tg-button></td><td align="right"></td></tr>
+</table>
+<blockquote expandable>Новые ключи, PSK и обфускация линка для того же устройства — если ключи могли утечь или обфускацию раскрыли. Шлюз примет их сам</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.lk.ask.live — активный шлюз при живом резерве — совет сначала сделать активным резерв
+> press set:lk:do:ask:1
+= edit #1
+══ над слоем: Главная › … › Сервис › Ключи линка
+<p>🔑 <b>Сменить ключи линка NASPi?</b></p>
+<p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
+<p>Есть живой резерв: сначала сделай его активным — смена пройдёт без обрыва</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:lk:do:yes:1">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:gw_rekey:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.lk.ask.busy — смена ключей уже идёт у этого слота — всплывашка, не диалог
+> press set:lk:do:ask:1
+~! Смена ключей уже идёт
+
+### adm.lk.yes.offline — «🔑 Сменить», шлюза нет на связи — ключи уйдут, когда он появится
+> press set:lk:do:yes:1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
+~ Новые ключи записаны — уйдут, когда шлюз появится
+
+### adm.lk.yes — «🔑 Сменить», шлюз на связи — «🔧 Сервис» и окно
+> press set:lk:do:yes:1
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
+~ Новые ключи ушли шлюзу
+
+### adm.lk.ask.label — у шлюза подпись места — она в вопросе
+> press set:lk:do:pick:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Сервис</b></p>
+<table compact striped>
+<tr><td>🖥 AWG</td><td align="right">🟢 работает, замер <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
+<tr><td>🕒 Часовой пояс</td><td align="right">UTC+5 · <tg-button type="callback_data" style="link" data="set:svc:pick:app.timezone:">изменить</tg-button></td></tr>
+<tr><td>📊 ↑ и ↓ у трафика</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:svc:do:arrows:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:awg:">🔁 Перезапуск AWG</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:svc:do:bot:">🔁 Перезапуск бота</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="set:lk:do:pick:">🔑 Ключи линка</tg-button></tg-button-row>
+<blockquote expandable>Перезапуск AWG рвёт соединения на несколько секунд, перезапуск бота не влияет на пользователей.<br>Часовой пояс — Asia/Yekaterinburg, задан здесь. По нему — все даты в боте, а с момента смены и расписания<br>Настройки отображения ↑ (upload) и ↓ (download) у трафика затрагивают только экраны администратора</blockquote>
+<hr>
+<p>🔑 <b>Сменить ключи линка NASPi (север)?</b></p>
+<p>Шлюз примет их сам; РФ-доступ прервётся на секунды. Не поднимется — обе стороны вернут прежние</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:lk:do:yes:1">🔑 Сменить</tg-button><tg-button type="callback_data" data="x:set_svc:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.lk.ask.cancel — «Отмена» вопроса — снова выбор
+> press x:gw_rekey:0
+~ (пустой ответ)
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › … › <tg-button type="callback_data" style="link" data="set:svc:open::">Сервис</tg-button> › <b>Ключи линка</b></p>
+<p>У какого шлюза сменить ключи линка?</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:1">🛰 NASPi</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:lk:do:ask:2">🛰 Pi4</tg-button></td><td align="right"></td></tr>
+</table>
+<blockquote expandable>Новые ключи, PSK и обфускация линка для того же устройства — если ключи могли утечь или обфускацию раскрыли. Шлюз примет их сам</blockquote>
+  [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]

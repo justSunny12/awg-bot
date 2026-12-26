@@ -212,8 +212,8 @@ async def test_two_admins_and_the_join_pressed_in_the_second(sockdir, tmp_path):
     rig = Rig(sockdir, tmp_path)
     rig.identity.answer("admin", admin(77, 78))
     async with rig as r:
-        live.expect(r.db, 78, 4444, "join")
-        r.queue.put(line(1, live="join:3:1"))
+        live.expect(r.db, 78, 4444, "tkey")
+        r.queue.put(line(1, live="tkey:3:1"))
         r.start()
         await until(lambda: r.queue.acks)
         edits = r.sends("editMessageText")

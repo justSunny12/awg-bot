@@ -4,6 +4,9 @@
 Путь ведёт туда, откуда устройство видно: карточка профиля-владельца, «Мои устройства» или «Без владельца». Причины
 закрытия администратору агент отдаёт все, скрытые от владельца тоже. Строка доступа через шлюзы — когда доступ включён и
 владельцу разрешён или трафик через шлюзы в месяце был.
+
+Устройство-шлюз, которого нет ни в одном слоте (двойник в окне переезда профилей: в слоте — его пара) — только факты: управлять им,
+пока идёт переезд, нельзя, и кнопок действий у него нет.
 """
 from __future__ import annotations
 
@@ -63,15 +66,21 @@ class Seen:
     def name(self) -> str:
         return issue.title(self.device)
 
+    @property
+    def serves(self) -> bool:
+        """Устройство само стоит в слоте шлюза. Двойник окна переезда — нет: слот его пары держит оригинал."""
+        return any(int(s.device) == self.id for s in self.slots)
+
 
 async def seen(link: Link, who: Who, n: int, *extra: Call) -> Seen:
     """Устройство `n` одной пачкой; его нет — отказ наружу."""
     devices = link.of(devices_api.Api, "devices")
     traffic = link.of(traffic_api.Api, "traffic")
+    slots = link.of(slots_api.Api, "slots")
     got = reads.batch_ok(await link.batch(
         devices.get.call(n), traffic.of_device.call(n), devices.parties.call(n),
         link.of(blocks_api.Api, "blocks").device.call(n), link.of(routing_api.Api, "routing").device.call(n),
-        traffic.rf_state.call(), link.of(slots_api.Api, "slots").list.call(), *extra), NO_DEVICE)
+        traffic.rf_state.call(), slots.list.call(), *extra), NO_DEVICE)
     d: Device = got[0]
     whose: Place = "nobody" if d.foreign else "mine" if int(d.profile) == int(who.profile or 0) else "profile"
     return Seen(device=d, usage=got[1], parties=got[2], closure=got[3], switch=got[4], rf_state=got[5], slots=got[6],
@@ -106,6 +115,8 @@ def parts(clock: Clock, s: Seen, *, arrows: bool) -> screens.Parts:
         rf=rf if rf or (s.rf_state.enabled and s.switch.allowed) else None, reasons=reasons,
         holder=None if s.parties.holder is None else reads.person(s.parties.holder), handover=bool(d.handover),
         keyed=bool(d.keyed), split=reads.updown(u.month, arrows))
+    if d.gateway and not s.serves:
+        return words.twin(above(s), clock, f), under(s)
     return words.admin(above(s), clock, f, kb.admin(s.id, gen=bool(d.keyed), unblock=bool(manual(reasons))), tune=kb.tune(s.id)), under(s)
 
 
