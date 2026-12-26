@@ -88,6 +88,10 @@ def recover_note(ctx: Ctx, out: Outcome) -> Recovered | None:
 
 def rolled(ctx: Ctx) -> None:
     """Первый шаг такта: прерванная или отложенная транзакция аплинка — назад, исход событием."""
+    try:
+        ctx.host.link_recover()                           # и постановку линка без исхода: по нему идёт канал
+    except (HostRefused, ApiError) as e:
+        log.warning("шлюз: возврат прежнего конфига линка не прошёл: %s", e)
     got = _recover(ctx)
     if got is None:
         return

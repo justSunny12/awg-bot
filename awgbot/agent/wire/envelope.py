@@ -64,6 +64,11 @@ def channel_key(link_privkey_b64: str) -> bytes:
     return hashlib.sha256(b"awgbot-gwlink-v1" + keys.derive_key(link_privkey_b64)).digest()
 
 
+def key_print(key: bytes) -> str:
+    """Отпечаток ключа канала: сравнить, каким ключом открыта сессия, не показывая его."""
+    return hashlib.sha256(b"awgbot-gwlink-print" + key).hexdigest()[:16]
+
+
 def new_nonce() -> bytes:
     """Нонс сессии: `NONCE_BYTES` случайных байт."""
     return secrets.token_bytes(NONCE_BYTES)

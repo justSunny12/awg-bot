@@ -20,8 +20,12 @@
   посреди ожидания apt (обновление) — обычный случай, и после него повтор того же документа ответил бы «без
   изменений» при обвязке, стоящей по прежним строкам.
 
-Все ключи — счётчики установки: в резервную копию не едут. Прежний конфиг линка на время транзакции
-env + link в базу не пишется: после перезапуска агента его никто не читает, откат берёт его из памяти.
+- `link_txn` (секрет) — журнал постановки конфига линка с сервера: прежний конфиг, прежние строки юнита (если менялись),
+  момент. Пишется до постановки, стирается, когда известно, что линк жив или прежнее вернулось; остался (перезапуск
+  посреди пробы, исход неизвестен, прежний конфиг не вернулся) — возврат доводит такт: канал к серверу идёт по этому
+  же линку, и кроме шлюза чинить его некому.
+
+Все ключи — счётчики установки: в резервную копию не едут.
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.errors import WriteBusy
 from awgbot.agent.kernel.state import State, table_of
+from awgbot.core.link.model import GwEnvPut
 from awgbot.proto import codec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Port
@@ -49,6 +54,7 @@ MONTH_GOT: Final = "month_got"
 ISSUED_AT: Final = "issued_at"
 UPLINK_TXN: Final = "uplink_txn"
 OWED: Final = "owed"
+LINK_TXN: Final = "link_txn"
 
 
 class WriteFailed(Exception):
@@ -82,6 +88,15 @@ class Journal:
     prev_pub: str | None
     at: str
     pending: bool = False
+
+
+@dataclass(frozen=True)
+class LinkJournal:
+    """Журнал постановки конфига линка: прежний конфиг текстом, прежние строки юнита (`None` — не менялись), когда
+    начата."""
+    prev: str
+    env: GwEnvPut | None
+    at: str
 
 
 class Store:
@@ -216,6 +231,35 @@ class Store:
         except (sqlite3.Error, WriteBusy) as e:     # текст — базы, а не слова ядра: `detail` доходит до человека
             raise WriteFailed(str(e.__cause__ or e)) from e
 
+    # ── журнал постановки конфига линка ─────────────────────────────────────
+    def link_journal(self) -> LinkJournal | None:
+        """Журнал; нет или не разбирается (возвращать нечего) — `None`."""
+        raw = self._state.parsed(LINK_TXN)
+        prev = raw.get("prev") if isinstance(raw, dict) else None
+        if not isinstance(raw, dict) or not isinstance(prev, str) or not prev:
+            return None
+        try:
+            env = None if raw.get("env") is None else codec.decode(GwEnvPut, raw["env"])
+        except (ApiError, ValueError, TypeError, KeyError):
+            return None                                     # строки юнита и конфиг линка порознь не вернуть
+        return LinkJournal(prev=prev, env=env if isinstance(env, GwEnvPut) else None, at=str(raw.get("at") or ""))
+
+    def link_journal_put(self, j: LinkJournal) -> None:
+        """Записать журнал; не прошло в базу — `WriteFailed` (хост ещё не тронут)."""
+        try:
+            env = None if j.env is None else codec.encode(GwEnvPut, j.env)
+            self._state.put(LINK_TXN, json.dumps({"prev": j.prev, "env": env, "at": j.at}, ensure_ascii=False,
+                                                 sort_keys=True))
+        except (sqlite3.Error, WriteBusy) as e:
+            raise WriteFailed(str(e.__cause__ or e)) from e
+
+    def link_journal_drop(self) -> None:
+        """Убрать журнал; не прошло в базу — `WriteFailed`."""
+        try:
+            self._state.delete(LINK_TXN)
+        except (sqlite3.Error, WriteBusy) as e:
+            raise WriteFailed(str(e.__cause__ or e)) from e
+
     # ── долг перевыставления ────────────────────────────────────────────────
     def owed(self) -> bool:
         return self._state.has(OWED)
@@ -235,5 +279,5 @@ class Store:
             raise WriteFailed(str(e.__cause__ or e)) from e
 
 
-__all__ = ["ALIVE", "Alive", "CONF_SEEN", "ISSUED_AT", "Journal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen",
+__all__ = ["ALIVE", "Alive", "CONF_SEEN", "ISSUED_AT", "Journal", "LINK_TXN", "LinkJournal", "MODULE", "MONTH", "MONTH_GOT", "OWED", "OWNER", "SEEN", "Seen",
            "Store", "UPLINK_TXN", "WriteFailed"]

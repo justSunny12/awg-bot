@@ -63,7 +63,7 @@ class Live:
     # выжимка обхода (прочитаны ли строки юнита, порт) при последнем живом чтении юнита сторожем и порт, который
     # дало то чтение; пишет только сторож; `None` — не читал
     seen_port: tuple[tuple[bool, int | None], int] | None = None
-    asked: dict[Delivery, float] = field(default_factory=dict)         # моменты просьб о повторе (unix)
+    asked: dict[Delivery, float] = field(default_factory=dict)         # моменты просьб о повторе (монотонные)
     told: set[str] = field(default_factory=set)
 
     def account(self, rx: int = 0, tx: int = 0) -> None:

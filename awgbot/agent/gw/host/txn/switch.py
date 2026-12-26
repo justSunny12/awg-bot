@@ -29,7 +29,8 @@ from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import APPLYING, INSTALL_WAIT_S, Applied
 from awgbot.agent.gw.host.probe import Prober
 from awgbot.agent.gw.host.txn import envmap
-from awgbot.agent.gw.host.txn.envlink import EnvLink, conf_print, known, ran_text, stamped, why_of
+from awgbot.agent.gw.host.txn.envlink import EnvLink, known, ran_text, why_of
+from awgbot.agent.gw.host.txn.linkback import conf_print, stamped
 from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import EnvPut, LinkConf

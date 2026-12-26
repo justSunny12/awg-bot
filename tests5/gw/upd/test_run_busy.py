@@ -36,6 +36,7 @@ def _apply_answers(w, *errors: BaseException | None) -> None:
         w.scene._seen(None)
         if err is not None:
             raise err
+        w.scene.taken()
     w.scene.updates.reset("apply").answer_with("apply", answer)
 
 
@@ -117,6 +118,7 @@ def test_an_unknown_outcome_waits_while_the_installer_runs(w):
 def test_an_installer_that_gave_up_before_the_restart_is_answered_without_a_session(w):
     """Установщик принял ступень и отказал в первой половине: агент не перезапущен, сессия жива — серверу «не встала»
     сразу после окна запуска, а не молчание до его срока."""
+    w.scene.gave_up = True
     w.p.word("upd", upd_word())
     assert w.p.until(_terminal(w)), "отказавший установщик оставил команду без ответа"
     w.p.halt()

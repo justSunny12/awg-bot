@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from awgbot.agent.gw.host.model import REASSERT_WAIT_S, UNIT_WAIT_S
-from awgbot.agent.gw.host.store import OWED, SEEN
+from awgbot.agent.gw.host.store import LINK_TXN, OWED, SEEN
 from awgbot.agent.kernel.state import State
 
 from ._make import (ADMIN, LINK_KA, LINK_MOVED, LINK_TEXT, Scene, behind, env_put, host_stand, link_conf, overtaken, ran,
@@ -43,11 +43,11 @@ def _db_full(monkeypatch: pytest.MonkeyPatch, scene: Scene, tried: list[tuple[st
 
 
 def _only_the_debt_after_the_last_restart(scene: Scene, tried: list[tuple[str, int]]) -> None:
-    """Посреди изменений на хосте в базу не пишем: пробовали только снять долг и только после последнего перезапуска
-    юнита."""
+    """Посреди изменений на хосте в базу не пишем: пробовали только снять долг и журнал линка и только после
+    последнего перезапуска юнита."""
     writes = scene.writes()
     last = len(writes) - writes[::-1].index("link.gw_reassert")
-    assert tried and {k for k, _ in tried} == {OWED}, tried
+    assert tried and OWED in {k for k, _ in tried} <= {OWED, LINK_TXN}, tried
     assert all(n >= last for _, n in tried), (tried, writes)
 
 
@@ -71,7 +71,7 @@ def test_a_full_database_after_a_tick_tries_the_facts_only_after_the_last_host_w
     got = st.api.apply(env_put(ADMIN_IPS=NEW_ADMIN), link_conf(LINK_MOVED))
     assert (got.state, got.how) == ("ok", "restarted")
     last = len(scene.writes())
-    assert {k for k, _ in tried} == {OWED, SEEN}, tried
+    assert {k for k, _ in tried} == {OWED, SEEN, LINK_TXN}, tried
     assert all(n >= last for k, n in tried if k == SEEN), (tried, scene.writes())
 
 

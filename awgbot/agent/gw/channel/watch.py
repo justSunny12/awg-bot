@@ -75,11 +75,14 @@ class Watch:
     def _conf(self, seen: ConfSeen | None) -> int | None:
         ctx = self._ctx
         live = ctx.live
-        if seen is None or (seen.contract is None and seen.link_print is None):
-            return None                                   # конфиг линка последний обход не прочитал — не узнать ≠ нет
+        if seen is None:
+            return None
         # несекретные факты того же чтения конфига: штамп или отпечаток есть — конфиг стоит (без штампа, но
         # разбирается — тоже стоит; со штампом, но не разбирается — тоже)
         present = bool(seen.contract) or bool(seen.link_print)
+        if not present and (seen.contract is None or seen.link_print is None):
+            # хотя бы одно не узнано (обход не прочитал; отпечаток сняла транзакция, а штампа у конфига нет) — не «нет»
+            return None
         if present:
             live.gone_since = None
             if live.retired:

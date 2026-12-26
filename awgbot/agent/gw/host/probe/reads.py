@@ -282,7 +282,7 @@ def peer_of(peers: Sequence[PeerState], clock: Clock, max_age: int, now: float) 
     host, port = srvaddr.split(p.endpoint)
     addr = srvaddr.unicast(host)
     ts = int(p.handshake or 0)
-    alive = bool(ts) and max(0, int(now - ts)) <= max_age
+    alive = bool(ts) and 0 <= int(now) - ts <= max_age      # позже часов (их перевели назад) — возраст не узнать
     return LinkPeer(pub=WgKey(str(p.pub)), addr=Addr4(addr) if addr else None,
                     port=Port(port) if addr and port else None,
                     handshake=moment_of(clock, ts) if ts else None, alive=alive)
@@ -303,7 +303,8 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int,
                     month=mon, month_rx=Bytes(mrx), month_tx=Bytes(mtx), at=at), None
     ts = max((int(p.handshake or 0) for p in peers), default=0)
     age = Seconds(max(0, int(now - ts))) if ts else None
-    hs = "never" if age is None else ("fresh" if age <= max_age else "stale")
+    alive = age is not None and age <= max_age and ts <= int(now)     # позже часов — возраст не узнать, не «свежее»
+    hs = "never" if age is None else ("fresh" if alive else "stale")
     unread = False
     try:
         addrs = host.live_addrs(name)
@@ -313,7 +314,7 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int,
     if len(peers) == 1:
         got = srvaddr.fresh_host(peers[0].endpoint, peers[0].handshake, now)
         peer = Addr4(got) if got else None
-    return Link(up=True, alive=age is not None and age <= max_age, handshake=hs,
+    return Link(up=True, alive=alive, handshake=hs,
                 rx=Bytes(sum(int(p.rx) for p in peers)), tx=Bytes(sum(int(p.tx) for p in peers)),
                 addr=IfAddr4(addrs[0]) if addrs else None, peer=peer, month=mon, month_rx=Bytes(mrx),
                 month_tx=Bytes(mtx), at=at, handshake_at=moment_of(clock, ts) if ts else None,
@@ -321,10 +322,9 @@ def link(host: Ifaces, name: str, clock: Clock, max_age: int,
         peer_of(peers, clock, max_age, now)
 
 
-def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int, *,
-              future_stale: bool = False) -> tuple[Handshake, Seconds | None]:
-    """Рукопожатие интерфейса и его возраст. Момент позже часов (часы перевели назад) — возраст 0; с `future_stale`
-    — `stale` без возраста: настоящий возраст не узнать, а решению «спросить DNS заново» свежесть не доказана."""
+def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Handshake, Seconds | None]:
+    """Рукопожатие интерфейса и его возраст. Момент позже часов (часы перевели назад) — `stale` без возраста:
+    настоящий возраст не узнать, и свежесть не доказана ни пробе, ни решению «аплинк мёртв»."""
     try:
         got = host.handshake(iface)
     except HostRefused:
@@ -333,7 +333,7 @@ def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int, *,
         return "absent", None
     if got.at is None:
         return "never", None
-    if future_stale and int(got.at) > int(clock.now().timestamp()):
+    if int(got.at) > int(clock.now().timestamp()):
         return "stale", None
     age = Seconds(max(0, int(clock.now().timestamp()) - int(got.at)))
     return ("fresh" if age <= fresh_s else "stale"), age

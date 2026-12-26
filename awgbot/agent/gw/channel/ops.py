@@ -9,6 +9,7 @@ from awgbot.agent.gw.channel import server as server_mod
 from awgbot.agent.gw.channel._ctx import Ctx
 from awgbot.agent.gw.channel.model import QUEUE_PER_KIND, Broken, Delivery, Server, State, Traffic
 from awgbot.agent.gw.channel.snap import to_wire
+from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.kinds import Body, Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
@@ -111,6 +112,10 @@ class Channel:
 
     def retry_due(self, delivery: Delivery) -> bool:
         return retry.due(self._ctx, delivery)
+
+    def session_print(self) -> str:
+        sess = self._ctx.live.sess
+        return "" if sess is None else envelope.key_print(sess.key)
 
     # ── остановка подключений ────────────────────────────────────────────────
     def hold(self, on: bool) -> None:

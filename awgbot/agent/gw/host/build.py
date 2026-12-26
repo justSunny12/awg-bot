@@ -80,8 +80,8 @@ def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] 
     rs = Reasserter(rig=host, store=store, monotonic=monotonic, sleep=sleep)
     prober = Prober(rig=host, routes=host, ifaces=host, store=store, month=month, conf=base.conf, clock=base.clock,
                     reasserter=rs, monotonic=monotonic)
-    envlink = EnvLink(rig=host, routes=host, ifaces=host, reasserter=rs, prober=prober, facts=facts, clock=base.clock,
-                      monotonic=monotonic, sleep=sleep)
+    envlink = EnvLink(rig=host, routes=host, ifaces=host, reasserter=rs, prober=prober, facts=facts, store=store,
+                      clock=base.clock, monotonic=monotonic, sleep=sleep)
     follower = Follower(rig=host, ifaces=host, lock=rs.lock, names=net, clock=base.clock, prober=prober)
     ops = GwHost(rig=host, ifaces=host, clock=base.clock, facts=facts, prober=prober, reasserter=rs, envlink=envlink,
                  uplink=UplinkTxn(rig=host, ifaces=host, store=store, reasserter=rs, prober=prober, facts=facts,

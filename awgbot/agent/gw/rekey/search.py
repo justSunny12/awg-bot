@@ -76,12 +76,12 @@ def _step(ctx: Ctx, st: Rec, now: float) -> None:
         _back(ctx, st, now)
 
 
-def _displaced(ctx: Ctx, now: float, *, force: bool = False) -> bool:
+def _displaced(ctx: Ctx, *, force: bool = False) -> bool:
     """Переход вытеснен (см. шапку) — снят молча. Сверка — не чаще `DEAD_STEP_S`, кроме `force` (сейчас будет
     поставлен свой конфиг)."""
-    if not force and ctx.conf_at is not None and now - ctx.conf_at < DEAD_STEP_S:
+    if not force and ctx.conf_at is not None and ctx.monotonic() - ctx.conf_at < DEAD_STEP_S:
         return False
-    ctx.conf_at = now
+    ctx.conf_at = ctx.monotonic()
     if not link.displaced(ctx):
         return False
     log.info("смена ключей линка: линк поставлен заново (новое подключение) — прежняя смена снята")
@@ -91,16 +91,16 @@ def _displaced(ctx: Ctx, now: float, *, force: bool = False) -> bool:
 
 def _switched(ctx: Ctx, st: Rec, now: float) -> None:
     if st.get("pending"):
-        if now - _num(st, "go_at", now) > SWITCH_S:
+        if ctx.since(st, "go_at") > SWITCH_S:
             _late(ctx, st, now)
             return
-        if not _displaced(ctx, now, force=True):
+        if not _displaced(ctx, force=True):
             flow.settle(ctx, st)
         return
-    if now - _num(st, "switched_at", now) <= SWITCH_S:
-        _displaced(ctx, now)
+    if ctx.since(st, "switched_at") <= SWITCH_S:
+        _displaced(ctx)
         return
-    if _displaced(ctx, now, force=True):
+    if _displaced(ctx, force=True):
         return
     _return(ctx, st, now)
 
@@ -108,7 +108,7 @@ def _switched(ctx: Ctx, st: Rec, now: float) -> None:
 def _late(ctx: Ctx, st: Rec, now: float) -> None:
     """Постановка конфига перехода не завершилась за срок ответа сервера от `link_go` (см. шапку): новый заново не
     ставится."""
-    if _displaced(ctx, now, force=True):
+    if _displaced(ctx, force=True):
         return
     on_new = link.live_is_next(ctx)
     if on_new is False:
@@ -145,10 +145,10 @@ def _search(ctx: Ctx, st: Rec, current: str, now: float) -> None:
 
 
 def _back(ctx: Ctx, st: Rec, now: float) -> None:
-    if ctx.read_at is not None and now - ctx.read_at < DEAD_STEP_S:
+    if ctx.read_at is not None and ctx.monotonic() - ctx.read_at < DEAD_STEP_S:
         return                                             # замер — не чаще шага: два подряд не ближе его
-    ctx.read_at = now
-    if _displaced(ctx, now):
+    ctx.read_at = ctx.monotonic()
+    if _displaced(ctx):
         return
     alive = link.handshake(ctx)
     if alive is None:
@@ -161,11 +161,11 @@ def _back(ctx: Ctx, st: Rec, now: float) -> None:
     if "dead_at" not in st:
         st["dead_at"] = now                                # первый замер «мёртв»
         return
-    if now < _num(st, "next_try"):
+    if 0 < _num(st, "next_try") - now <= SEARCH_STEP_S[1]:     # дальше шага — часы перевели назад: срок не держит
         return
     other = "next" if st.get("current") == "prev" else "prev"
     interval = int(_num(st, "interval", SEARCH_STEP_S[0]))
-    if _displaced(ctx, now, force=True):
+    if _displaced(ctx, force=True):
         return
     got, _applied, detail = link.put(ctx, ctx.store.text(NEXT if other == "next" else PREV),
                                      st.get("auto") == "join")
@@ -183,8 +183,30 @@ def _back(ctx: Ctx, st: Rec, now: float) -> None:
 
 
 # ── ответ сервера в новой сессии ─────────────────────────────────────────────
+def _follow(ctx: Ctx, st: Rec, on_new: bool) -> None:
+    """Пока сессия открывалась, такт сменил стоящий конфиг: сервер ответил на одних ключах, а стоят другие. Закреплять
+    нечего — сервер мог уже убрать свои прежние ключи; линк — назад на те, на которых он ответил, и новая сессия.
+    Запись перехода и оба конфига целы: не встало сейчас — доведёт поиск."""
+    log.warning("смена ключей линка: сервер ответил на %s ключах, а стоят другие — возвращаю их",
+                "новых" if on_new else "прежних")
+    got, _applied, detail = link.put(ctx, ctx.store.text(NEXT if on_new else PREV), st.get("auto") == "join")
+    now = ctx.now()
+    if got == "ok" and on_new:
+        st.update(phase="switched", pending=False, switched_at=ctx.mark("switched_at"))
+    else:
+        if got == "failed":
+            log.warning("смена ключей линка: конфиг линка не встал: %s", detail)
+        # стоит не тот конфиг, на котором ответил сервер, — следующий шаг поиска сразу пробует второй
+        now_new = on_new if got == "ok" else not on_new
+        _search(ctx, st, "next" if now_new else "prev", now)
+        st["next_try"] = now
+    ctx.store.put(st)
+    link.reconnect(ctx)
+
+
 def answered(ctx: Ctx) -> None:
-    """Первое подписанное слово сервера в новой обычной сессии: выбор закреплён. Ответ сервера пришёл на новых
+    """Первое подписанное слово сервера в новой обычной сессии: выбор закреплён — по ключу самой сессии, а не по
+    стоящему конфигу (`_follow`). Ответ сервера пришёл на новых
     ключах — прежний конфиг не нужен, метка выпуска поднимается (файлы до смены несут прежние ключи), о переходе после
     кода сопряжения узнаёт порт `JoinSide.fixed()` в той же транзакции; на прежних — переход снят (о возврате человек
     уже знает со срока переключения). Итог — `link_done` серверу; человеку — «линк на новых ключах», если смена не
@@ -194,7 +216,13 @@ def answered(ctx: Ctx) -> None:
         phase = st.get("phase")
         if phase not in ("switched", "back"):
             return
-        on_new = link.live_is_next(ctx)
+        stands = link.live_is_next(ctx)
+        on_new = link.session_is_next(ctx)
+        if on_new is not None and stands is not None and on_new != stands:
+            _follow(ctx, st, on_new)
+            return
+        if on_new is None:
+            on_new = stands
         if on_new is None:                                 # конфиг не узнать — по записи перехода
             on_new = (phase == "switched" and not st.get("pending")) or st.get("current") == "next"
         rid = str(st.get("id") or "")

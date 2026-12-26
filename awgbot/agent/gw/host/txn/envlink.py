@@ -27,9 +27,10 @@
 конфиг линка, не вернувшийся в откате, ответ называет (`back`), а не только строка журнала: иначе отвечали бы как при
 исполненном откате, когда линк стоит на новом, не поднявшемся конфиге.
 
-Прежний конфиг линка на время транзакции живёт в памяти: после перезапуска агента посреди транзакции его никто не
-читает, а запись в базу посреди изменений на хосте (место на карте кончилось) оставила бы юнит с новыми строками
-при прежнем линке без отката.
+Прежний конфиг линка (и прежние строки юнита, если менялись) — журналом в базе (`linkback`, `store.link_txn`) до первой
+записи на хосте: не записался — `failed{store_write}`, ничего не тронуто. Перезапуск агента посреди пробы, неизвестный исход и прежний
+конфиг, не вернувшийся в откате, оставляли бы мёртвым линк, по которому пришла бы правка, — такт (`recover`) возвращает
+прежнее, пока оно не встанет. Исход известен (линк встал, прежний вернулся, скрипт не запускался) — журнал прочь.
 
 «Применено» — это ещё и «обвязка прошла по новым строкам», а судить «изменилось ли» можно только по файлам: после
 неизвестного исхода, `still_applying` или перезапуска агента посреди транзакции повтор того же документа увидел бы
@@ -64,7 +65,6 @@
 """
 from __future__ import annotations
 
-import dataclasses
 import logging
 from typing import Callable, Final, Literal, TypeVar
 
@@ -75,15 +75,16 @@ from awgbot.agent.gw.host.lock import Reasserter
 from awgbot.agent.gw.host.model import (APPLYING, LINK_PROBE_S, REASSERT_WAIT_S, UNIT_WAIT_S, UNSURE, Applied,
                                         ApplyBack, ApplyHow, ApplyWhy, Reasserted)
 from awgbot.agent.gw.host.probe import Prober, reads
-from awgbot.agent.gw.host.store import WriteFailed
+from awgbot.agent.gw.host.store import Store, WriteFailed
 from awgbot.agent.gw.host.txn import envmap
+from awgbot.agent.gw.host.txn.linkback import LINK_LOST, LinkBack, conf_print, stamped
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.wire.gwchan import prints, wgconf
-from awgbot.agent.wire.gwchan.doc import LINK_CONTRACT, EnvKey, EnvPut, LinkConf
+from awgbot.agent.wire.gwchan.doc import EnvKey, EnvPut, LinkConf
 from awgbot.core.link.model import Conf, GwEnv, GwEnvPut
 from awgbot.core.model import Ran
-from awgbot.proto.errors import HostRefusal
+from awgbot.proto.errors import ApiError, HostRefusal
 from awgbot.proto.types import Net4, sys_text
 
 log = logging.getLogger("awgbot.gateway")
@@ -100,26 +101,10 @@ _NOT_RUN: Final = frozenset({"invalid", "denied", "limit", "stale"})
 _NOT_RUN_FAILED: Final = frozenset({"read", "write", "spawn"})
 # `failed` записи строк юнита, при которых юнит не переписан: служба хоста не прочитала его до записи
 _ENV_UNWRITTEN: Final = frozenset({"read"})
-_LINK_LOST: Final = frozenset({"link_restore", "unit_link_restore"})     # откат не вернул прежний конфиг линка
 # транзакция не встала после запуска скрипта с её конфигом: без прежнего конфига линка новый мог остаться
 _LINK_LEFT: Final = frozenset({"link_refused", "no_handshake", "reassert"})
 
 Changed = tuple[EnvKey | Literal["link"], ...]
-
-
-def stamped(conf: Conf) -> Conf:
-    """Конфиг со штампом контракта линка: второй рубеж скрипта принимает только его (прежний мог стоять без)."""
-    return conf if conf.stamp else dataclasses.replace(conf, stamp=LINK_CONTRACT)
-
-
-def conf_print(text: str) -> str | None:
-    """Отпечаток раздела `link` конфига, каким его ставит транзакция (со штампом, строками службы хоста), — тем
-    же правилом, что обход считает по прочитанному с хоста: иначе отпечаток дребезжал бы между транзакцией и тактом.
-    Не разбирается — `None`."""
-    try:
-        return prints.link_print(wgconf.from_lines(stamped(wgconf.to_lines(text, "link"))))
-    except wgconf.WgConfError:
-        return None
 
 
 def why_of(r: HostRefusal) -> str:
@@ -142,8 +127,11 @@ def _put_unsure(r: HostRefusal) -> bool:
 
 class EnvLink:
     def __init__(self, *, rig: Rig, routes: Routes, ifaces: Ifaces, reasserter: Reasserter, prober: Prober,
-                 facts: Facts, clock: Clock, monotonic: Callable[[], float], sleep: Callable[[float], None]) -> None:
+                 facts: Facts, store: Store, clock: Clock, monotonic: Callable[[], float],
+                 sleep: Callable[[float], None]) -> None:
         self._rig: Final = rig
+        self._back: Final = LinkBack(rig=rig, ifaces=ifaces, store=store, reasserter=reasserter, prober=prober,
+                                     clock=clock, monotonic=monotonic)
         self._facts: Final = facts
         self._routes: Final = routes
         self._ifaces: Final = ifaces
@@ -152,6 +140,7 @@ class EnvLink:
         self._prober: Final = prober
         self._monotonic: Final = monotonic
         self._sleep: Final = sleep
+        self._stood: Conf | None = None         # стоящий конфиг линка, прочитанный сравнением под замком
         self._no_prev = False                   # прочитано под замком: конфига линка до транзакции не было
 
     # ── общее ───────────────────────────────────────────────────────────────
@@ -248,11 +237,13 @@ class EnvLink:
         увидел бы её строки и линк стоящими и ответил «применено», а она потом откатилась бы."""
         self._rs.lock.acquire()                             # идёт другое применение — ждём его конца
         try:
-            keys = envmap.changes(put, self._unit_now())
+            now = self._unit_now()
+            keys = envmap.changes(put, now)
             link_new = link is not None and bool(link.conf.strip()) and self._link_differs(link.conf)
             tail: tuple[Literal["link"], ...] = ("link",) if link_new else ()
             changed: Changed = keys + tail
             if not changed:
+                self._back.settled()                        # стоящее — то, что прислано, и сервер на связи
                 if not self._rs.owed():
                     return Applied("ok", (), "unchanged")
                 got = self._settle_owed()
@@ -262,15 +253,31 @@ class EnvLink:
                                              else None)
                 return got
             self._no_prev = False
-            got = self._apply_locked(put, link, keys, link_new, changed)
+            if link_new:
+                try:
+                    self._back.keep(self._stood, now, put, keys)
+                except WriteFailed as e:
+                    log.warning("gateway: прежний конфиг линка не записан — новый не ставлю: %s", e)
+                    return _failed(changed, None, "store_write", str(e))
+            try:
+                got = self._apply_locked(put, link, keys, link_new, changed)
+            except (HostRefused, ApiError):                 # отказ исключением — ничего не тронуто
+                self._back.settled()
+                raise
             self._printed(got, link)
+            if not (got.state == "retry" and got.why == "unknown") and got.back not in LINK_LOST:
+                self._back.settled()
             return got
         finally:
             self._rs.lock.release()
 
+    def recover(self) -> bool:
+        """Такт: постановка конфига линка без исхода — прежнее назад (`linkback`)."""
+        return self._back.recover(self.rollback, self.iface_nets, self._facts.link_printed)
+
     def _printed(self, got: Applied, link: LinkConf | None) -> None:
         """Отпечаток конфига линка в фактах такта по исходу транзакции (см. шапку)."""
-        lost = got.state == "failed" and (got.back in _LINK_LOST or (
+        lost = got.state == "failed" and (got.back in LINK_LOST or (
             "link" in got.changed and self._no_prev and got.why in _LINK_LEFT))
         if (got.state == "retry" and got.why == "unknown") or lost:
             self._facts.link_printed(None)
@@ -455,8 +462,9 @@ class EnvLink:
 
     def _link_differs(self, text: str) -> bool:
         try:
-            now = self._rig.gw_link_get("link")
+            now = self._stood = self._rig.gw_link_get("link")
         except HostRefused:
+            self._stood = None
             return True                                     # не прочитан — сравнивать не с чем: ставим
         return prints.link_print(text) != prints.link_print(wgconf.from_lines(now) if now is not None else "")
 

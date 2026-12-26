@@ -26,6 +26,7 @@ from awgbot.agent.gw.rekey.conf import priv_of
 from awgbot.agent.gw.rekey.ctx import Ctx, log
 from awgbot.agent.gw.rekey.store import NEXT, PREV, Rec
 from awgbot.agent.kernel.host import HostRefused, later
+from awgbot.agent.wire.envelope import channel_key, key_print
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, RekeyWhy, pack_reason
@@ -154,6 +155,22 @@ def live_is_next(ctx: Ctx) -> bool | None:
     return live == nxt
 
 
+def session_is_next(ctx: Ctx) -> bool | None:
+    """Живая сессия канала открыта новым ключом линка (`True`) или прежним (`False`); не узнать или ключ третий —
+    `None`."""
+    try:
+        seen = ctx.channel.session_print()
+    except (HostRefused, ApiError):
+        return None
+    if not seen:
+        return None
+    for name, on_new in ((NEXT, True), (PREV, False)):
+        priv = priv_of(ctx.store.text(name))
+        if priv and key_print(channel_key(priv)) == seen:
+            return on_new
+    return None
+
+
 def displaced(ctx: Ctx) -> bool:
     """Живой конфиг линка — ни прежний, ни новый: линк поставил кто-то другой (новое подключение командой поставило
     линк на ключах токена). Такой переход больше не о стоящем линке — поиск перекладывал бы свои конфиги поверх
@@ -166,4 +183,5 @@ def displaced(ctx: Ctx) -> bool:
 
 
 __all__ = ["Put", "decline", "displaced", "handshake", "live_is_next", "live_priv", "put", "reconnect", "reply",
+           "session_is_next",
            "transient", "why_of"]

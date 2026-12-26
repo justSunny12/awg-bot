@@ -136,6 +136,9 @@ class GwHost:
     def uplink_recover(self) -> Recovered | None:
         return self._uplink.recover()
 
+    def link_recover(self) -> bool:
+        return self._envlink.recover()
+
     def link_switch(self, conf: LinkConf, joining: bool = False) -> Applied:
         return self._switch.link_switch(conf, joining)
 

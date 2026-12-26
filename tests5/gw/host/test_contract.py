@@ -29,18 +29,18 @@ WANT = {
     "link_conf": Want("read", secret=True), "uplink_conf": Want("read", secret=True), "link_peer": Want("read"),
     "observed": Want("act"), "heal": Want("act"),
     "reassert": Want("act"),
-    "apply": Want("act"), "uplink_put": Want("act"), "uplink_keys_put": Want("act"), "uplink_recover": Want("act"),
+    "apply": Want("act"), "uplink_put": Want("act"), "uplink_keys_put": Want("act"), "uplink_recover": Want("act"), "link_recover": Want("act"),
     "link_switch": Want("act"), "uplink_follow": Want("act"),
     "quarantine_put": Want("act"), "install": Want("act"), "issued_raise": Want("act"), "month_merge": Want("act"),
 }
 # операции, что ходят к хосту скриптом или живым обходом, — класс «скрипт»; мгновенные — свои классы по умолчанию
 SCRIPT = {"probe", "env", "link_conf", "uplink_conf", "link_peer", "heal", "reassert", "apply",
-          "uplink_put", "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
+          "uplink_put", "uplink_keys_put", "uplink_recover", "link_recover", "link_switch", "uplink_follow",
           "quarantine_put", "install"}
 
 
-def test_there_are_27_operations_with_the_rules_named_by_the_contract():
-    assert len(WANT) == 27
+def test_there_are_28_operations_with_the_rules_named_by_the_contract():
+    assert len(WANT) == 28
     # общий помощник области «сеть» делит «модуль.операция» по первой точке — имя без точки даёт то же сравнение
     assert problems("gwhost", host_api.Api, WANT) == []
 
@@ -100,8 +100,9 @@ def test_the_state_record_names_the_secret_keys_and_nothing_goes_to_backup():
     """Журнал транзакции аплинка и прежний конфиг линка несут ключи: без пометки секрета они попали бы в журнал."""
     rec = tomllib.loads((ROOT / "awgbot" / "proto" / "owners.toml").read_text(encoding="utf-8"))["state"]["st_gw_host"]
     assert rec["owner"] == "agent.gw.host"
-    assert set(rec["keys"]) == {"seen", "conf_seen", "alive", "month", "month_got", "issued_at", "uplink_txn", "owed"}
-    assert set(rec["secret"]) == {"uplink_txn"}
+    assert set(rec["keys"]) == {"seen", "conf_seen", "alive", "month", "month_got", "issued_at", "uplink_txn",
+                                "link_txn", "owed"}
+    assert set(rec["secret"]) == {"uplink_txn", "link_txn"}
     assert rec["backup"] == "out"
 
 

@@ -24,7 +24,7 @@ def test_the_reads_are_for_the_admin_from_the_chat_and_the_terminal(op):
 
 
 @pytest.mark.parametrize("op", ["traffic", "send", "queue", "queue_drop", "snapshot_put", "retry_note", "retry_due",
-                                "hold", "reconnect"])
+                                "session_print", "hold", "reconnect"])
 def test_the_transport_operations_are_in_process_only(op):
     """С сервера и с провода слово в канал не положить: только модули шлюза в своём процессе."""
     r = rule_of(getattr(api.Api, op))
@@ -32,15 +32,15 @@ def test_the_transport_operations_are_in_process_only(op):
 
 
 def test_the_kinds_of_operations():
-    reads = {"state", "server", "traffic", "retry_due"}
+    reads = {"state", "server", "traffic", "retry_due", "session_print"}
     for op in api.SERVED["gateway"]:
         assert kind_of(getattr(api.Api, op)) == ("read" if op in reads else "act"), op
 
 
-def test_the_gateway_serves_exactly_eleven_operations():
+def test_the_gateway_serves_exactly_twelve_operations():
     assert api.SERVED == {"gateway": frozenset({"state", "server", "traffic", "send", "queue", "queue_drop",
-                                                "snapshot_put", "retry_note", "retry_due", "hold",
-                                                "reconnect"})}
+                                                "snapshot_put", "retry_note", "retry_due", "session_print",
+                                                "hold", "reconnect"})}
 
 
 def test_the_part_port_has_six_methods():

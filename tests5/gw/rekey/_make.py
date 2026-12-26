@@ -47,6 +47,7 @@ from awgbot.agent.gw.host import api as gw_host_api
 from awgbot.agent.gw.host.model import Applied, Link, LinkPeer
 from awgbot.agent.gw.rekey import needs as rekey_needs
 from awgbot.agent.kernel.wiring import Built
+from awgbot.agent.wire import envelope
 from awgbot.agent.wire import keys as wkeys
 from awgbot.agent.wire import sas
 from awgbot.agent.wire.gwchan import kinds, prints, reasons, wgconf
@@ -191,6 +192,8 @@ class Scene:
         c.answer_with("queue", lambda kind, body: None)
         c.answer_with("queue_drop", lambda: 0)
         c.answer_with("reconnect", lambda: None)
+        self.session: str | None = None                    # закрытый ключ, которым открыта сессия; `None` — стоящий
+        c.answer_with("session_print", self._session_print)
         self.join = fake(rekey_needs.JoinSide, "gw.rekey.JoinSide")
         self.join.answer_with("open", lambda box: None if self.join_conf is None else LinkConf(conf=self.join_conf))
         self.fixed_error: BaseException | None = None      # отказ записи исполнителя `JoinSide.fixed`
@@ -199,6 +202,11 @@ class Scene:
         self.at_fixed = threading.Event()                  # фиксация дошла до порта
         self.kernel: Any = None
         self.join.answer_with("fixed", self._fixed)
+
+    def _session_print(self) -> str:
+        text = self.live if self.session is None else None
+        priv = self.session if text is None else keys_of(text).priv
+        return "" if not priv else envelope.key_print(envelope.channel_key(priv))
 
     def _fixed(self) -> None:
         if self.join_lock is not None:
@@ -298,7 +306,8 @@ class Proc:
 
 
 def _deps(scene: Scene) -> dict[str, Any]:
-    return {"host": scene.gwhost, "channel": scene.channel, "join": bound(scene.join, "gw.rekey.JoinSide")}
+    return {"host": scene.gwhost, "channel": scene.channel, "join": bound(scene.join, "gw.rekey.JoinSide"),
+            "monotonic": scene.clock.monotonic}
 
 
 def rekey_stand(tmp_path: str | Path, scene: Scene | None = None, *,

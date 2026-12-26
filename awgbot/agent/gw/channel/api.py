@@ -102,6 +102,13 @@ class Api(Protocol):
         прошлой просьбы — память процесса, после перезапуска первая просьба может прийти сразу. Мгновенная."""
 
 
+    @read
+    @internal
+    def session_print(self) -> str:
+        """Каким ключом линка открыта живая сессия — отпечатком (`wire.envelope.key_print`); сессии нет — пусто.
+        Зовёт `gw.rekey`: стоящий конфиг за время открытия мог смениться, и на каких ключах ответил сервер, знает
+        только сессия. Мгновенная."""
+
     @act
     @internal
     def hold(self, on: bool) -> None:
@@ -122,5 +129,5 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"state", "server", "traffic", "send", "queue", "queue_drop", "snapshot_put",
-                         "retry_note", "retry_due", "hold", "reconnect"})
+                         "retry_note", "retry_due", "session_print", "hold", "reconnect"})
 SERVED: Final = {"gateway": _ALL}

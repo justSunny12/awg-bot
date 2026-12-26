@@ -106,6 +106,8 @@ class Scene:
         self.ready = True                              # ответ `revert_ready(to)`
         self.rolled: Rolled | None = None
         self.rk_busy = False
+        self.spawned = False                           # установщик принял ступень и вот-вот заменит процесс
+        self.gave_up = False                           # …а в первой половине отказал: процесс остаётся
         self.releases = [release_ref(v) for v in (STAND, TARGET_V, OTHER_LINE)]
         self.updates = fake(updates_api.Api, "updates.Api")
         u = self.updates
@@ -160,6 +162,11 @@ class Scene:
         if self.apply_error is not None:
             self._seen(None)
             raise self.apply_error
+        self.taken()
+
+    def taken(self) -> None:
+        """Установщик принял ступень: дальше процесс ждёт замены (`Waiter` стоит), если тот не отказал сам."""
+        self.spawned = not self.gave_up
         self._seen(None)
 
     def _revert(self, to: str = "") -> None:
@@ -200,8 +207,10 @@ class Waiter:
     """Шов ожидания долгой задачи (догадка 3): короткий срок проходит сразу (часы стенда сдвигаются), длинный — стоит
     до события тела или остановки задачи."""
 
-    def __init__(self, clock: FakeClock, stop: threading.Event, seen: Callable[[], None] | None = None) -> None:
+    def __init__(self, clock: FakeClock, stop: threading.Event, seen: Callable[[], None] | None = None,
+                 replaced: Callable[[], bool] = lambda: False) -> None:
         self.clock = clock
+        self.replaced = replaced                     # установщик вот-вот остановит процесс: время стоит до остановки
         self.stop = stop
         self.seen = seen                             # будит ждущих фактов стенда — после того, как ответ решён
         self.asked: list[float] = []
@@ -210,6 +219,9 @@ class Waiter:
     def __call__(self, event: threading.Event, timeout_s: float) -> bool:
         with self.lock:
             self.asked.append(float(timeout_s))
+        if self.replaced():
+            self.stop.wait(WAIT_S)
+            return self.stop.is_set()
         if timeout_s <= updates_model.BUSY_WAIT_S:
             if not event.is_set():
                 self.clock.shift(seconds=float(timeout_s))
@@ -285,7 +297,7 @@ def upd_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     scene = scene or Scene(clock)
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
-    waiter = Waiter(clock, stop, lambda: scene._seen(None))
+    waiter = Waiter(clock, stop, lambda: scene._seen(None), lambda: scene.spawned)
     st = stand(upd_build.build, NAME, tmp_path, role="gateway", clock=clock, **_deps(scene, waiter))
     return st, scene, Proc(st.built, scene, stop, waiter)
 
@@ -294,8 +306,9 @@ def restart(st: Stand, scene: Scene, old: Proc) -> Proc:
     """Перезапуск агента: прежняя задача остановлена, модуль собран заново над той же базой."""
     from awgbot.agent.gw.upd import build as upd_build
     old.halt()
+    scene.spawned = False
     stop = threading.Event()
-    waiter = Waiter(st.clock, stop, lambda: scene._seen(None))
+    waiter = Waiter(st.clock, stop, lambda: scene._seen(None), lambda: scene.spawned)
     made = upd_build.build(st.base, **_deps(scene, waiter))
     return Proc(made[0] if isinstance(made, tuple) else made, scene, stop, waiter)
 

@@ -51,9 +51,10 @@ def due(ctx: Ctx, delivery: Delivery) -> bool:
     broken = rec.get("broken")
     if not isinstance(broken, str) or broken not in BROKEN:
         return False
-    now = ctx.clock.now().timestamp()
-    if cast(Broken, broken) in BY_HAND and now - _since(ctx, rec.get("since")) < RETRY_AFTER_S:
+    # момент отказа позже часов (их перевели назад) просьбу не держит; прошлая просьба — монотонными часами
+    if cast(Broken, broken) in BY_HAND and 0 <= ctx.clock.now().timestamp() - _since(ctx, rec.get("since")) < RETRY_AFTER_S:
         return False
+    now = ctx.monotonic()
     with ctx.live.lock:
         asked = ctx.live.asked.get(delivery)
         if asked is not None and now - asked < RETRY_AFTER_S:

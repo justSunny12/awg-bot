@@ -157,6 +157,7 @@ class Scene:
         self._on(g, "gwhost", "uplink_put", self._uplink_put)
         self._on(g, "gwhost", "uplink_keys_put", self._keys_put)
         self._on(g, "gwhost", "uplink_recover", lambda: self.recovered)
+        self._on(g, "gwhost", "link_recover", lambda: False)
         self._on(g, "gwhost", "reassert", lambda why, throttled=False: Reasserted(state="done"))
         self._on(g, "gwhost", "owed", lambda: self.owed)
         g.answer_with("uplink_pending", lambda: self.txn_open)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+from dataclasses import replace
 
 import pytest
 
@@ -120,5 +121,8 @@ def test_an_unresolved_server_name_leaves_the_server_set_alone(tmp_path):
     _no_peer_addr(scene)
     scene.link_host = "vpn.example.org"
     st, scene, _ = gw_ssh_stand(tmp_path, scene, names=Names())
-    st.api.follow(scene.probe(table(ports=(22,))))
+    held = table(ports=(22,))
+    held = replace(held, sets=tuple(replace(s, items=("198.51.100.78",)) if s.name == "server4" else s
+                                    for s in held.sets))
+    st.api.follow(scene.probe(held))
     assert scene.set_puts("server4") == [], "молчащий DNS опустошил набор сервера"

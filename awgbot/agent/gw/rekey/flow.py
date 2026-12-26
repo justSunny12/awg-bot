@@ -163,7 +163,7 @@ def go(ctx: Ctx, body: Body) -> None:
         except WgConfError as e:
             fail(ctx, st, "conf", sys_text(f"{e.why} {e.where}"))
             return
-        st.update(phase="switched", go_at=ctx.now(), switched_at=ctx.now(), pending=True)
+        st.update(phase="switched", go_at=ctx.mark("go_at"), switched_at=ctx.mark("switched_at"), pending=True)
         with ctx.store.tx():
             ctx.store.put_text(PREV, standing.conf)
             ctx.store.put_text(NEXT, cf.text(merged))
@@ -209,7 +209,7 @@ def settle(ctx: Ctx, st: Rec, *, check_live: bool = True) -> bool:
 def _switched(ctx: Ctx, st: Rec) -> None:
     """Конфиг перехода стоит: отсчёт срока ответа сервера и переподключение. Срок — от конца применения: постановка
     могла ждать замка применения минуты."""
-    st.update(pending=False, switched_at=ctx.now())
+    st.update(pending=False, switched_at=ctx.mark("switched_at"))
     ctx.store.put(st)
     log.info("смена ключей линка: линк переключён на новые ключи — переподключаюсь, жду ответа сервера")
     link.reconnect(ctx)

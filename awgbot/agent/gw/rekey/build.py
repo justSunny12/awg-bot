@@ -20,6 +20,7 @@
   приглашение тем же номером), `reconnect()` — после переключения сессия на
   прежних ключах закрывается, новая попытка идёт сразу (остановку подключений не трогает); очередь ответов модуль
   не трогает;
+- `monotonic` — часы сроков смены в этом процессе (шаг часов хоста срока не сдвигает);
 - `join` — место порта `needs.JoinSide` (исполняет `gw/join/serves.py`): `open(box)` — конфиг новых ключей из ящика
   `link_next.box` сессии сопряжения; не поставлен или вернул `None` — отказ `link_ack declined{why: conf}`. Берётся
   при каждом приглашении, не при сборке; `fixed()` — переход после кода закреплён на новых ключах (в транзакции
@@ -60,7 +61,8 @@
 """
 from __future__ import annotations
 
-from typing import Final
+import time
+from typing import Callable, Final
 
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.host import api as gwhost_api
@@ -78,9 +80,10 @@ STEP_JOB: Final = "gw.rekey.step"
 RESUME: Final = "gw.rekey.resume"
 
 
-def build(base: Base, *, host: gwhost_api.Api, channel: channel_api.Api, join: Bind[JoinSide]) -> Built[Api]:
+def build(base: Base, *, host: gwhost_api.Api, channel: channel_api.Api, join: Bind[JoinSide],
+          monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), host=host, channel=channel,
-              join=join, clock=base.clock, events=base.events)
+              join=join, clock=base.clock, events=base.events, monotonic=monotonic)
     ops = GwRekey(ctx)
 
     def tick() -> None:

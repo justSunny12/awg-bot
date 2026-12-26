@@ -241,6 +241,14 @@ class Api(Protocol):
 
     @act(time="script")
     @internal
+    def link_recover(self) -> bool:
+        """Постановка конфига линка с сервера осталась без исхода (агент перезапустился посреди пробы, исход неизвестен,
+        прежний конфиг не вернулся), а линк мёртв дольше срока пробы — прежние строки юнита и прежний конфиг назад.
+        Линк жив или поставлен заново другими ключами — журнал прочь. Ответ — вернул ли этот вызов. Зовёт `gw.cfg`
+        тактом. Хост."""
+
+    @act(time="script")
+    @internal
     def link_switch(self, conf: LinkConf, joining: bool = False) -> Applied:
         """Поставить конфиг линка как есть (переход ключей, возврат прежних). `joining` — шлюз в сопряжении: юнита
         ещё нет, окружение проверки — из `AllowedIPs` самого конфига без /30 линка: первая подсеть — подсеть
@@ -290,6 +298,6 @@ class Api(Protocol):
 _ALL: Final = frozenset({"link", "uplink", "plumbing", "conf_seen", "issued", "owed", "uplink_pending", "probe", "unit",
                          "table", "env", "link_conf",
                          "uplink_conf", "link_peer", "observed", "heal", "reassert", "apply", "uplink_put",
-                         "uplink_keys_put", "uplink_recover", "link_switch", "uplink_follow",
+                         "uplink_keys_put", "uplink_recover", "link_recover", "link_switch", "uplink_follow",
                          "quarantine_put", "install", "issued_raise", "month_merge"})
 SERVED: Final = {"gateway": _ALL}
