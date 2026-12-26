@@ -15,7 +15,6 @@ KEEPALIVE: Final = "📡 Keepalive"
 PORT: Final = "🚚 Порт и подсеть"
 MODULE: Final = "🧩 Модуль AWG"
 SET_UP: Final = "настроить"
-CHANGE: Final = "сменить"
 NO_ADDRESS: Final = "⚠️ не задан"
 UNKNOWN: Final = "не определён"
 UNREAD: Final = "не определены"
@@ -78,6 +77,6 @@ def blocked(reason: str) -> str:
     return rich.para(f"🚚 Сменить порт или подсеть сейчас нельзя: {_e(reason)}")
 
 
-__all__ = ["ADDRESS", "ADDRESS_ASK", "ADDRESS_HINT", "CHANGE", "DNS", "DNS_ASK", "DNS_COUNT", "DNS_HINT", "IP_TYPO", "KEEPALIVE",
+__all__ = ["ADDRESS", "ADDRESS_ASK", "ADDRESS_HINT", "DNS", "DNS_ASK", "DNS_COUNT", "DNS_HINT", "IP_TYPO", "KEEPALIVE",
            "MODULE", "MTU", "MTU_ASK", "NAME", "NAME_ASK", "NAME_HINT", "NOTE", "NOT_HOST", "LONG_ADDRESS",
            "LONG_NAME", "OWN", "PORT", "PUBLIC", "SET_UP", "UNREAD", "WILL_BE_OWN", "address", "blocked", "keepalive", "module", "not_ip", "port", "port_differs"]

@@ -1,0 +1,308 @@
+### adm.set.email — e-mail: не подключён
+> press set:email:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<p>Ящик не подключён</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="set:email:do:setup:email">✉️ Подключить ящик</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.email.on — e-mail: подключён
+> press set:email:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.email.unchecked — e-mail: вход ещё не проверялся, аварийный выход выключен
+> press set:email:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟡 ещё не проверялся · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.email.poll.odd — e-mail: опрос, записанный руками не кратно минуте
+> press set:email:open::
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 90 с</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ (пустой ответ)
+
+### adm.set.email.check — проверка соединения
+> press set:email:do:check:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Вход по IMAP и SMTP прошёл
+
+### adm.set.email.test — тестовое письмо
+> press set:email:do:test:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Письмо ушло — проверь входящие
+
+### adm.set.email.forget — отключить почту?
+> press set:email:do:forget:
+= edit #1
+══ над слоем: Главная › Настройки › E-mail
+<p>🗑 <b>Отключить почту?</b></p>
+<p>Логин, пароль и серверы будут стёрты. Выход из паузы письмом перестанет работать, аварии и копии на e-mail уходить не будут</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:email:do:forget!:">🗑 Отключить</tg-button><tg-button type="callback_data" data="x:set_email:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.email.forget.yes — почта отключена
+> press set:email:do:forget!:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<p>Ящик не подключён</p>
+<tg-button-row><tg-button type="callback_data" style="primary" data="set:email:do:setup:email">✉️ Подключить ящик</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ ✅ Почта отключена
+
+### adm.set.email.toggle — e-mail: выход из паузы выключен касанием
+> press set:email:toggle:email.resume_enabled:off
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:on">включить</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Выход из паузы письмом: выкл
+
+### adm.set.email.resume_addr — адрес для кода: приглашение
+> press set:email:edit:email.resume_address:
+= edit #1
+══ над слоем: Главная › Настройки › E-mail
+<p>✏️ <b>Адрес для кода</b> · сейчас <code>admin@example.org</code></p>
+<p>Пришли адрес почты. Обычно это сам ящик или его второй адрес: письма с кодом бот читает из ящика</p>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:resume_self:">↩️ Сам ящик</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.email.resume_addr.done — адрес для кода: итог
+> text «codes@example.org»
+- delete #2
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><mark><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">codes@example.org</tg-button></mark></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+
+### adm.set.email.resume_addr.bad — адрес для кода: не адрес почты — переспрос
+> text «не адрес»
+- delete #2
+= edit #1
+══ над слоем: Главная › Настройки › E-mail
+<p>⚠️ Не похоже на адрес почты — нужен вида box@example.com</p>
+<p>✏️ <b>Адрес для кода</b> · сейчас <code>admin@example.org</code></p>
+<p>Пришли адрес почты. Обычно это сам ящик или его второй адрес: письма с кодом бот читает из ящика</p>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:resume_self:">↩️ Сам ящик</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">✖️ Отмена</tg-button></tg-button-row>
+
+### adm.set.email.resume_addr.self — адрес для кода: кнопка «Сам ящик» — алиас снят
+> press set:email:do:resume_self:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Адрес для кода — сам ящик
+
+### adm.set.email.resume_addr.self.same — адрес для кода: «Сам ящик», когда код и так идёт на ящик
+> press set:email:do:resume_self:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Код и так приходит на сам ящик
+
+### adm.set.email.poll — e-mail: опрос ящика — выбор
+> press set:email:pick:email.poll_interval_sec:
+= edit #1
+══ над слоем: Главная › Настройки › E-mail
+<p>⏱ <b>Опрос ящика</b> · сейчас раз в 1 мин</p>
+<tg-button-row><tg-button type="callback_data" data="set:email:pick:email.poll_interval_sec:60">1 мин</tg-button><tg-button type="callback_data" data="set:email:pick:email.poll_interval_sec:300">5 мин</tg-button><tg-button type="callback_data" data="set:email:pick:email.poll_interval_sec:900">15 мин</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.email.poll.done — e-mail: опрос ящика выбран
+> press set:email:pick:email.poll_interval_sec:300
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 5 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Опрос ящика: раз в 1 мин → раз в 5 мин
+
+### adm.set.email.code — e-mail: длина кода — выбор
+> press set:email:pick:email.resume_code_len:
+= edit #1
+══ над слоем: Главная › Настройки › E-mail
+<p>🔢 <b>Длина кода</b> · сейчас 8 символов</p>
+<tg-button-row><tg-button type="callback_data" data="set:email:pick:email.resume_code_len:6">6</tg-button><tg-button type="callback_data" data="set:email:pick:email.resume_code_len:8">8</tg-button><tg-button type="callback_data" data="set:email:pick:email.resume_code_len:12">12</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="x:set_email:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.set.email.code.done — e-mail: длина кода выбрана
+> press set:email:pick:email.resume_code_len:12
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🟢 проверен <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">12 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ Длина кода: 8 → 12
+
+### adm.set.email.check.fail — проверка соединения: отказ в шапке раздела
+> press set:email:do:check:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🔴 IMAP: [AUTHENTICATIONFAILED] Invalid · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~ ⚠️ Вход не прошёл: IMAP: [AUTHENTICATIONFAILED] Invalid
+
+### adm.set.email.test.fail — тестовое письмо: отказ первой строкой раздела
+> press set:email:do:test:
+= edit #1
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>E-mail</b></p>
+<table compact striped>
+<tr><td>✉️ Ящик</td><td align="right"><code>admin@example.org</code> · <tg-button type="callback_data" style="link" data="set:email:do:setup:email">сменить</tg-button></td></tr>
+<tr><td>⠀⠀вход</td><td align="right">🔴 SMTP 535 bad credentials · <tg-button type="callback_data" style="link" data="set:email:do:check:">проверить</tg-button></td></tr>
+<tr><td>⠀⠀IMAP</td><td align="right"><code>imap.example.org:993</code></td></tr>
+<tr><td>⠀⠀SMTP</td><td align="right"><code>smtp.example.org:465</code></td></tr>
+<tr><td>🆘 Выход из паузы</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:email:toggle:email.resume_enabled:off">выключить</tg-button></td></tr>
+<tr><td>⠀⠀адрес для кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:edit:email.resume_address:">admin@example.org</tg-button></td></tr>
+<tr><td>⠀⠀опрос ящика</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.poll_interval_sec:">раз в 1 мин</tg-button></td></tr>
+<tr><td>⠀⠀длина кода</td><td align="right"><tg-button type="callback_data" style="link" data="set:email:pick:email.resume_code_len:">8 символов</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="set:email:do:test:">📨 Тест-письмо</tg-button><tg-button type="callback_data" style="danger" data="set:email:do:forget:">🗑 Отключить</tg-button></tg-button-row>
+<blockquote expandable>С ящика уходят резервные копии и письма об авариях, когда Telegram недоступен. Портов на сервере бот не открывает — сам ходит на почтовый сервер.<br>Выход из паузы письмом: пользователь, оставшийся без Telegram, присылает на адрес для кода письмо с кодом — и доступ возвращается</blockquote>
+  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+~! Тест-письмо не ушло: SMTP 535 bad credentials

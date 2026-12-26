@@ -95,7 +95,7 @@ def _parts(s: Seen, gateways: bool) -> screens.Parts:
             (words.NAME, kb.value(SEC, SERVER_NAME, v.text(SERVER_NAME))),
             (words.DNS, kb.value(SEC, DNS1, ", ".join(_pair(s.users)))), (terms.WHOSE, _whose(s.users)),
             (words.MTU, kb.value(SEC, MTU, str(v.num(MTU)))), (words.KEEPALIVE, words.keepalive(v.text(KEEPALIVE))),
-            (words.PORT, port if reason else f"{port} · {kb.door(kb.MOVE, words.CHANGE)}"),
+            (words.PORT, port if reason else f"{port} · {kb.door(kb.MOVE, terms.CHANGE)}"),
             (words.MODULE, words.module("" if s.module is None else str(s.module.version),
                                         0 if s.generation is None else int(s.generation.applied)))]
     wrong = ""

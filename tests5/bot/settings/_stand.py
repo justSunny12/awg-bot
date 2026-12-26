@@ -19,6 +19,7 @@ from awgbot.agent.health.model import AwgModule
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import Generation, MigrationState
 from awgbot.agent.notify.mail import api as mail_api
+from awgbot.agent.notify.mail.model import Box, CheckMark, ResumeWhere
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
 from awgbot.agent.resolver import api as resolver_api
@@ -30,6 +31,7 @@ from awgbot.agent.subscription.model import Rules
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Bonus
 from awgbot.agent.updates import api as updates_api
+from awgbot.proto.types import Port
 from awgbot.bot import routers
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
@@ -41,6 +43,8 @@ from tests5.kit.tg import ok
 UID, MID = 7, 500
 PUBLIC = Users(dns1="1.1.1.1", dns2="1.0.0.1", own="10.8.1.1", mode="public", decision="none", installed=False, listen=[],
                active=None)
+MAILBOX = Box(login="admin@example.org", imap_host="imap.example.org", imap_port=Port(993), smtp_host="smtp.example.org",
+              smtp_port=Port(465))
 MAIN = Iface(name="awg0", role="main", subnet="10.8.1.0/24", port=43125, declared=None)
 
 
@@ -98,7 +102,9 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
                 "rules", Rules(pause_month_days=2, pause_total_days=28, grace_days=14)),
             "updates": make("updates", narrow(updates_api.Api, "installed", "state")),
             "firewall": make("firewall", narrow(firewall_api.Api, "filter")),
-            "notify.mail": make("notify.mail", narrow(mail_api.Api, "box")).answer("box", None),
+            "notify.mail": make("notify.mail", narrow(mail_api.Api, "box", "last_check", "resume_where", "check", "send_test",
+                                                      "forget")).answer("box", MAILBOX).answer(
+                "last_check", CheckMark("none", None, "")).answer("resume_where", ResumeWhere(False, "")),
             "backups": make("backups", narrow(backups_api.Api, "state")),
         }
         h = Held(s, None, mods["settings"], mods, dict(stored))
@@ -122,4 +128,4 @@ async def stand(sockdir: str, **stored: str) -> AsyncIterator[Held]:
         yield h
 
 
-__all__ = ["Held", "MAIN", "MID", "PUBLIC", "UID", "narrow", "stand"]
+__all__ = ["Held", "MAILBOX", "MAIN", "MID", "PUBLIC", "UID", "narrow", "stand"]

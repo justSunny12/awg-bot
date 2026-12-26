@@ -196,6 +196,12 @@ _CONF_WHY: Final = {
 
 # ── слова по коду ────────────────────────────────────────────────────────────
 
+def mail_failed(said: str, check: str = "") -> str:
+    """Почему вход в ящик не прошёл: ответ сервера как есть (простой текст), а сервер промолчал — слова по коду
+    причины (`CheckWhy`)."""
+    return said or _MAIL_WHY.get(check, "проверка не прошла")
+
+
 Data = Mapping[str, object]
 
 
@@ -304,7 +310,7 @@ WORDS: Final[Mapping[str, Callable[[Data], str]]] = {
     "standby_down": lambda d: standby_down_at_start(_gw_name(d), esc(_s(d, "active"))),
     # notify.mail
     "mail_resume_broken": _plain(lambda d: mail_resume_broken(
-        _s(d, "said") or _MAIL_WHY.get(_s(d, "check"), "проверка не прошла"))),
+        mail_failed(_s(d, "said"), _s(d, "check")))),
 }
 
 

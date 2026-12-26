@@ -22,7 +22,7 @@ import contextlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 
 import pytest
 
@@ -90,10 +90,12 @@ class Stand:
 
 @contextlib.asynccontextmanager
 async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sockdir: str, *,
-                model: ServerHost | None = None, zone: str = ZONE) -> AsyncIterator[Stand]:
-    """Роль сервера, слушатель, бот на нём и мир над тем же соединением."""
+                model: ServerHost | None = None, zone: str = ZONE,
+                nets: Mapping[str, Any] | None = None) -> AsyncIterator[Stand]:
+    """Роль сервера, слушатель, бот на нём и мир над тем же соединением; `nets` — сетевые порты сборок по имени модуля
+    (`kit/agent.up`): мир достаёт их из `agent.nets`."""
     clock = FakeClock()
-    agent = await up(tmp_path, monkeypatch, sockdir, clock=clock, model=model, zone=zone)
+    agent = await up(tmp_path, monkeypatch, sockdir, clock=clock, model=model, zone=zone, nets=nets)
     try:
         bot = await connect(agent.path, tmp_path, clock)
         try:

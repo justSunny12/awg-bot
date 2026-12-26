@@ -22,6 +22,7 @@ from awgbot.bot.inputs import parse_uint
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.settings import values
 from awgbot.proto.errors import RemoteError
+from awgbot.render.clock import Clock
 from awgbot.render.settings import terms
 
 Blocks = tuple[str, ...]
@@ -87,14 +88,24 @@ class Pick:
 @dataclass(frozen=True)
 class Section:
     """`sec` — раздел в данных кнопок, `kind` — вид реестра экранов; `seen` — чтения раздела, `parts` — экран по
-    прочитанному и признаку «шлюзы есть»."""
+    прочитанному и признаку «шлюзы есть», а у раздела с давностью (`dated`) — ещё и по часам показа события: «сколько
+    назад» считается от момента нажатия, а не от часов процесса."""
     sec: str
     kind: str
     seen: Callable[[Link], Awaitable[Any]]
-    parts: Callable[[Any, bool], screens.Parts]
+    parts: Callable[..., screens.Parts]
     toggles: tuple[Toggle, ...] = ()
     fields: tuple[Field, ...] = ()
     picks: tuple[Pick, ...] = ()
+    dated: bool = False
+
+
+def draw(s: Section, seen: Any, gateways: bool, clock: Clock | None) -> screens.Parts:
+    """Экран раздела по прочитанному; часы — из данных обновления (их кладёт вход)."""
+    if not s.dated:
+        return s.parts(seen, gateways)
+    assert clock is not None
+    return s.parts(seen, gateways, clock)
 
 
 _SECTIONS: Final[dict[str, Section]] = {}
@@ -105,8 +116,9 @@ def declare(s: Section) -> Section:
     if s.sec in _SECTIONS:
         raise ValueError(s.sec)
 
-    async def screen(_ref: int, *, link: Link, gateways: bool = False, **_: Any) -> screens.Parts:
-        return s.parts(await s.seen(link), gateways)
+    async def screen(_ref: int, *, link: Link, gateways: bool = False, clock: Clock | None = None,
+                     **_: Any) -> screens.Parts:
+        return draw(s, await s.seen(link), gateways, clock)
 
     screens.register(s.kind, screen, role=ADMIN)
     _SECTIONS[s.sec] = s
@@ -206,5 +218,5 @@ def word(s: Setting[str], row: str, what: str, ask: Callable[[Any], Blocks], ref
     return Field(s, row, ask, parse, _put(s), {LONG: long, **refused})
 
 
-__all__ = ["After", "Bad", "Blocks", "Field", "Marks", "Pick", "Refused", "Section", "Shut", "Toggle", "declare", "entry",
-           "hour", "known", "number", "of", "pick", "refusal", "stored", "toggle", "word"]
+__all__ = ["After", "Bad", "Blocks", "Field", "Marks", "Pick", "Refused", "Section", "Shut", "Toggle", "declare", "draw",
+           "entry", "hour", "known", "number", "of", "pick", "refusal", "stored", "toggle", "word"]

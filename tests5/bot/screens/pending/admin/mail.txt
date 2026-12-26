@@ -1,26 +1,3 @@
-### adm.set.email — e-mail: не подключён
-> press set:email:open::
-= edit #1
-✉️ <b>E-mail</b> ящик не подключён
-Почта нужна для аварийного выхода из паузы по коду в письме, резервных копий и алертов об авариях. Портов на сервере бот не открывает — сам ходит на почтовый сервер
-  [✉️ Подключить ящик | set:email:do:setup:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
-
-### adm.set.email.on — e-mail: подключён
-> press set:email:open::
-= edit #1
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
-
 ### adm.set.email.setup — мастер почты: адрес
 > press set:email:do:setup:
 = edit #1
@@ -55,114 +32,6 @@
 Пришли адрес нового ящика — после проверки входа он заменит текущий; до этого старый продолжает работать
   [✖️ Отмена | x:set_email:0]
 ~ (пустой ответ)
-
-### adm.set.email.check — проверка соединения
-> press set:email:do:check:
-~ Проверяю…
-= edit #1
-🟢 Вход по IMAP и SMTP прошёл
-
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.email.test — тестовое письмо
-> press set:email:do:test:
-~ Отправляю…
-= edit #1
-✅ Письмо ушло на <code>admin@example.org</code> — проверь входящие
-
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.email.forget — отключить почту?
-> press set:email:do:forget:
-= edit #1
-🗑 Отключить почту?
-Логин, пароль и серверы будут стёрты; аварийный выход из паузы перестанет работать
-  [⬅️ Отмена | set:email:open::] [🗑 Отключить | set:email:do:forget!: | красная]
-~ (пустой ответ)
-
-### adm.set.email.forget.yes — почта отключена
-> press set:email:do:forget!:
-= edit #1
-✉️ <b>E-mail</b> ящик не подключён
-Почта нужна для аварийного выхода из паузы по коду в письме, резервных копий и алертов об авариях. Портов на сервере бот не открывает — сам ходит на почтовый сервер
-  [✉️ Подключить ящик | set:email:do:setup:]
-  [⬅️ Назад | set:root:open::]
-~ ✅ Почта отключена
-
-### adm.set.email.resume_addr — адрес для кода: приглашение
-> press set:email:edit:email.resume_address:
-= edit #1
-✉️ <b>Адрес для писем с кодом</b> · сейчас <code>admin@example.org</code>
-
-Сюда пользователь на паузе, оставшийся без доступа к Telegram, присылает письмо с кодом. Обычно это сам ящик или его алиас.
-Пришли адрес или нажми «↩️ Сам ящик»
-  [↩️ Сам ящик | set:email:do:resume_self:] [✖️ Отмена | x:set_email:0]
-~ (пустой ответ)
-
-### adm.set.email.resume_addr.done — адрес для кода: итог
-> text «codes@example.org»
-- delete #1
-- delete #2
-+ send #3
-✅ Адрес для кода: <code>admin@example.org</code> → <code>codes@example.org</code>
-
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>codes@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.email.resume_addr.self — адрес для кода: кнопка «Сам ящик» — алиас снят
-> press set:email:do:resume_self:
-~ (пустой ответ)
-= edit #1
-✅ Адрес для кода: <code>codes@example.org</code> → <code>admin@example.org</code>
-
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.email.resume_addr.self.same — адрес для кода: «Сам ящик», когда код и так идёт на ящик
-> press set:email:do:resume_self:
-~ (пустой ответ)
-= edit #1
-ℹ️ Код и так приходит на сам ящик
-
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
 
 ### adm.set.email.saved — мастер почты: ящик подключён
 > text «DUMMY-app-password»
@@ -239,18 +108,6 @@ IMAP и SMTP отвечают, вход выполнен
   [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
   [⬅️ Назад | set:root:open::]
 
-### adm.set.email.unchecked — e-mail: вход ещё не проверялся, аварийный выход выключен
-> press set:email:open::
-= edit #1
-✉️ <b>E-mail</b> 🟡 ещё не проверялось
-<code>box@icloud.com</code> · IMAP <code>imap.mail.me.com:993</code> · SMTP <code>smtp.mail.me.com:587</code>
-🆘 Аварийный выход из паузы выключен
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [☑️ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [⬅️ Назад | set:root:open::]
-~ (пустой ответ)
-
 ### adm.set.email.bad_host — мастер почты: негодный порт в «сервер:порт» — переспрос
 > text «imap.corp.example:0»
 + send #5
@@ -263,64 +120,6 @@ IMAP и SMTP отвечают, вход выполнен
 
 Пришли порт IMAP (SSL/TLS) — обычно 993
   [✖️ Отмена | x:set_email:0]
-
-### adm.set.email.check.fail — проверка соединения: отказ в шапке раздела
-> press set:email:do:check:
-~ Проверяю…
-= edit #1
-✉️ <b>E-mail</b> 🔴 IMAP: &lt;auth&gt; отказ
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.email.test.fail — тестовое письмо: отказ первой строкой раздела
-> press set:email:do:test:
-~ Отправляю…
-= edit #1
-⚠️ Тест-письмо не ушло: SMTP 535 &lt;bad&gt;
-
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.email.cycle.poll — опрос ящика циклом: 1 → 5 мин
-> press set:email:cycle:email.poll_interval_sec:
-~ Опрос: 5 мин
-= edit #1
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 5 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 8 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
-
-### adm.set.email.cycle.code — длина кода циклом: 8 → 12
-> press set:email:cycle:email.resume_code_len:
-~ Код: 12 символов
-= edit #1
-✉️ <b>E-mail</b> 🟢 <i>10 мин назад</i>
-<code>admin@example.org</code> · IMAP <code>imap.example.org:993</code> · SMTP <code>smtp.example.org:465</code>
-🆘 Аварийный выход из паузы: код на <code>admin@example.org</code>
-  [🔍 Проверить | set:email:do:check:] [📨 Тест-письмо | set:email:do:test:]
-  [✏️ Сменить ящик | set:email:do:setup:] [🗑 Отключить | set:email:do:forget:]
-  [✅ Аварийный выход | set:email:toggle:email.resume_enabled:]
-  [✉️ Адрес для кода | set:email:edit:email.resume_address:] [⏱ Опрос: 1 мин | set:email:cycle:email.poll_interval_sec:]
-  [🔢 Код: 12 символов | set:email:cycle:email.resume_code_len:]
-  [⬅️ Назад | set:root:open::]
 
 ### adm.set.email.setup.icloud — мастер почты: iCloud — пароль приложения
 > text «box@icloud.com»
