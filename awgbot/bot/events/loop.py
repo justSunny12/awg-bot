@@ -417,7 +417,8 @@ class Loop:
         """Одна строка одному чату: класс исхода адреса и ответ Telegram (нет — до Telegram не дошло)."""
         place = Place(chat)
         if item.digest is not None:
-            summary = compose.digest(item.digest)
+            summary = compose.digest(item.digest, await reads.source(self._link, chat, item.digest),
+                                     compose.screen_href(self._username()))
             return self._cls(await tg.send(self._bot, place, summary.text, summary.markup, silent=summary.silent,
                                            pace=self._pace))
         event = item.event

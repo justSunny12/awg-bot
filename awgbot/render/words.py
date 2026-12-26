@@ -139,6 +139,14 @@ def gw_ref(name: str, label: str = "", *, slot: int = 0) -> str:
     return f"«{shown}»" + (f" ({esc_blank(label)})" if label else "")
 
 
+def said_by(slot: int, name: str = "", label: str = "", gone: bool = False) -> str:
+    """Первая строка события, которое сказал сам шлюз: какой (размеченный вид `render.events.from_gateway`). Имени не
+    узнать — номером и без ссылки: чей это номер сейчас, не известно; слот снят (`gone`) — номером с пометкой."""
+    if gone:
+        return f"Шлюз {int(slot)} (снят):\n"
+    return f"Шлюз {gw_ref(name, label, slot=slot)}:\n" if name else f"Шлюз {int(slot)}:\n"
+
+
 def t_me(bot_username: str = "", chats: dict[str, Any] | None = None) -> Callable[[str, int], str | None]:
     """Адреса меток ссылок по прежнему правилу: экраны бота сервера —
     `https://t.me/<бот>?start=<параметр>` (без имени бота — без ссылки); чаты ботов

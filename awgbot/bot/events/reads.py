@@ -12,6 +12,9 @@
   `https://t.me/<имя аккаунта>`, без имени — `tg://user?id=<номер>`; участника или привязки нет — метка
   остаётся текстом.
 
+- событие шлюза (`Event.slot`) — `slots.get` **от имени адресата**: первой строкой сообщения — какой шлюз его сказал
+  (`source`). В самих событиях шлюза его имени нет: имя даёт сервер.
+
 Файлы читаются по одному, адресные чтения — пачкой на шаг. Прочий отказ чтения (`failed`: файла уже нет) — ссылка остаётся текстом, у файлов копии — `Extras.lost` (адресу показать нечего). Агент не ответил —
 исключение наверх: строка остаётся «в пути» до следующего круга. Открытые дескрипторы файлов копии на любом
 пути отказа (следующий файл, `Denied`, исключение чтений) закрываются здесь: наверх уходят только в `Extras`.
@@ -21,22 +24,26 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import timezone
 from typing import Any, Final, Mapping
 
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Participant
-from awgbot.agent.notify.eventq.model import Event
+from awgbot.agent.notify.eventq.model import Digest, Event
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Person
 from awgbot.bot import copies
 from awgbot.bot.agent import SELF, Link, acting
 from awgbot.proto.errors import RemoteError
 from awgbot.render import events as templates
+from awgbot.render import moment, words
 
 log = logging.getLogger("awgbot.bot.events")
 
 DOCUMENTS: Final = frozenset({"evt_backup_done", "evt_backup_partial"})
 BATCH: Final = 64
+_UTC: Final = timezone.utc                # пояс момента, записанного без пояса
 _HANDLE: Final = re.compile(r"[A-Za-z0-9_]{3,64}")
 _SUBJECT: Final = re.compile(r"[0-9]{1,20}")
 
@@ -44,10 +51,11 @@ _SUBJECT: Final = re.compile(r"[0-9]{1,20}")
 @dataclass(frozen=True)
 class Extras:
     """Дочитанное для показа одному адресу: адреса меток (`(вид, номер) → адрес`), файлы копии, и `lost` —
-    файлы копии были, но открыть не удалось (показать нечего)."""
+    файлы копии были, но открыть не удалось (показать нечего); `source` — строка «какой шлюз сказал» (размеченная)."""
     links: Mapping[tuple[str, int], str] = field(default_factory=dict)
     files: tuple[int, ...] = ()
     lost: bool = False
+    source: str = ""
 
 
 @dataclass(frozen=True)
@@ -150,6 +158,25 @@ async def _files(link: Link, chat: int, names: list[str]) -> tuple[int, ...] | D
         raise
 
 
+async def source(link: Link, chat: int, said: Event | Digest) -> str:
+    """Какой шлюз сказал — строкой с меткой карточки; событие своей установки — пусто. Слот заведён позже события —
+    номер у другого шлюза: имя нынешнего не называем. Имени не узнать — номером: событие важнее имени."""
+    if said.slot is None:
+        return ""
+    slot = int(said.slot)
+    try:
+        with acting(f"telegram:{chat}"):
+            now = await link.of(slots_api.Api, "slots").get(slot)
+    except RemoteError as e:
+        if e.name == "failed":
+            return words.said_by(slot, gone=True)
+        log.warning("events: имя шлюза %d не узнать (%s) — номером", slot, e.name)
+        return words.said_by(slot)
+    if isinstance(said, Event) and moment.parse_iso(str(said.at), _UTC) < moment.parse_iso(str(now.created_at), _UTC):
+        return words.said_by(slot)
+    return words.said_by(slot, str(now.name), str(now.label))
+
+
 async def extras(link: Link, event: Event, marked: str, chat: int, fields: Mapping[str, Any] | None = None
                  ) -> Extras | Denied:
     """Что дочитать для показа строки адресу `chat`. `marked` — текст шаблона с метками; `fields` — поля
@@ -165,10 +192,11 @@ async def extras(link: Link, event: Event, marked: str, chat: int, fields: Mappi
         files, lost = (got, False) if got is not None else ((), True)
     try:
         people = await _people(link, refs)
+        who = await source(link, chat, event)
     except BaseException:
         copies.close(files)
         raise
-    return Extras(links=people, files=files, lost=lost)
+    return Extras(links=people, files=files, lost=lost, source=who)
 
 
-__all__ = ["BATCH", "DOCUMENTS", "Denied", "Extras", "bot_url", "documents", "extras", "marks", "person_url"]
+__all__ = ["BATCH", "DOCUMENTS", "Denied", "Extras", "bot_url", "documents", "extras", "marks", "person_url", "source"]

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
+from datetime import timezone
 from pathlib import Path
 
 import pytest
@@ -13,14 +15,19 @@ from awgbot.agent.channels.telegram.model import AdapterInfo
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.identity.model import Binding, Participant
+from awgbot.agent.notify.eventq.model import Digest, Group
+from awgbot.agent.slots import api as slots_api
+from awgbot.agent.slots.model import Slot
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Person
 from awgbot.bot import copies
 from awgbot.bot.agent import Link
 from awgbot.bot.api import UiPort
 from awgbot.bot.store import open_store
-from awgbot.bot.events import reads
+from awgbot.bot.events import compose, reads
 from awgbot.proto.errors import RemoteError
+from awgbot.proto.eventq import To
+from awgbot.render import words
 from awgbot.render.events import ref
 from awgbot.bot.events.reads import Extras
 from tests5.bot._agent import Agent, sockdir  # noqa: F401 — фикстура
@@ -60,6 +67,7 @@ class Rig:
         self.users = self.agent.module("users", _narrow(users_api.Api, "person"))
         self.identity = self.agent.module("identity", _narrow(identity_api.Api, "get"))
         self.backups = self.agent.module("backups", _narrow(backups_api.Api, "open"))
+        self.slots = self.agent.module("slots", _narrow(slots_api.Api, "get"))
         self.path = path
         self.link: Link | None = None
 
@@ -207,3 +215,56 @@ async def test_opened_files_go_up_open_when_everything_was_read(rig, closed, tmp
         got = await reads.extras(rig.link, event("evt_backup_done"), "", CHAT, fields)
     assert isinstance(got, Extras) and len(got.files) == 1 and closed == [] and not _gone(got.files[0])
     os.close(got.files[0])
+
+
+# ── какой шлюз сказал ────────────────────────────────────────────────────────
+def _slot(created: str = "2026-01-01T00:00:00+05:00") -> Slot:
+    return Slot(id=4, device=9, name="A<b", label="L&b", link="gw-s2", lan_mode=False, lan_subnets=[], replacing=False,
+                usable=True, created_at=created)
+
+
+def _said(slot: int | None = 4):
+    return dataclasses.replace(event("evt_gateway_plumbing_broken"), slot=slot)
+
+
+async def _text(rig, row) -> str:
+    async with rig:
+        got = await reads.extras(rig.link, row, "", CHAT)
+    assert isinstance(got, Extras)
+    note = compose.note(row, tz=timezone.utc, href=compose.screen_href("alpha_bot"), extras=got)
+    assert isinstance(note, compose.Note)
+    return note.text
+
+
+async def test_an_event_of_a_gateway_starts_with_its_name_leading_to_its_card(rig):
+    rig.slots.answer("get", _slot())
+    head = (await _text(rig, _said())).split("\n", 1)[0]
+    assert "start=gw-4-n" in head and "A&lt;b" in head and "L&amp;b" in head
+    assert rig.by("slots.get") == [ME]
+
+
+async def test_an_event_of_the_server_itself_has_no_such_line_and_no_read(rig):
+    plain = compose.note(_said(None), tz=timezone.utc, href=compose.screen_href("alpha_bot"), extras=Extras())
+    assert await _text(rig, _said(None)) == plain.text and rig.by("slots.get") == []
+
+
+@pytest.mark.parametrize("refusal, gone", [("failed", True), ("denied", False), ("internal", False)])
+async def test_a_gateway_without_a_name_is_told_by_its_number_and_the_event_still_goes(rig, refusal, gone):
+    rig.slots.refuse("get", refusal, {"why": "no_slot"})
+    assert (await _text(rig, _said())).startswith(words.said_by(4, gone=gone))
+
+
+async def test_a_slot_made_after_the_event_does_not_lend_its_name(rig):
+    # номер достался другому шлюзу: сказал это не он
+    rig.slots.answer("get", _slot("2030-01-01T00:00:00+05:00"))
+    text = await _text(rig, _said())
+    assert "A&lt;b" not in text and text.startswith(words.said_by(4))
+
+
+async def test_the_digest_of_a_gateway_names_it_too(rig):
+    rig.slots.answer("get", _slot())
+    d = Digest(to=To(role="admin"), groups=(Group("health", 3),), seqs=(1, 2, 3), slot=4)
+    async with rig:
+        line = await reads.source(rig.link, CHAT, d)
+    text = compose.digest(d, line, compose.screen_href("alpha_bot")).text
+    assert "start=gw-4-n" in text.split("\n", 1)[0] and text.endswith(compose.digest(d).text)

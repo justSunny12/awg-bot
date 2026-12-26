@@ -130,7 +130,8 @@ def note(event: Event, *, tz: tzinfo, href: Href, extras: Extras, more: str = ""
         return Lost(_name(event))
     fields = fields_of(event)
     marked = _text(event, fields, tz)
-    text = resolve(marked, href, extras, more) if marked is not None else templates.fallback(_name(event))
+    text = (resolve(extras.source, href, extras)
+            + (resolve(marked, href, extras, more) if marked is not None else templates.fallback(_name(event))))
     markup = keyboard(event, fields)
     if extras.files:
         return Note(text, markup, event.quiet, "documents", tuple(extras.files))
@@ -142,13 +143,13 @@ def fallback(event: Event) -> Note:
     return Note(templates.fallback(_name(event)), keyboard(event, fields_of(event)), event.quiet)
 
 
-def digest(d: Digest) -> Note:
-    """Сводка одному адресату: группы и число, «Скрыть»; строка с командой терминала — администратору (роль —
-    адресата сводки)."""
+def digest(d: Digest, source: str = "", href: Href | None = None) -> Note:
+    """Сводка одному адресату: группы и число, «Скрыть»; `source` — какой шлюз накопил (у сводки своей установки пусто)."""
     groups: dict[str, int] = {}
     for g in d.groups:
         groups[g.name] = groups.get(g.name, 0) + int(g.count)
-    return Note(digest_words.marked(groups, int(d.mailed)), actions.hide_only(), d.quiet)
+    head = resolve(source, href or (lambda kind, ident: None), Extras())
+    return Note(head + digest_words.marked(groups, int(d.mailed)), actions.hide_only(), d.quiet)
 
 
 __all__ = ["Href", "Lost", "Note", "SCREENS", "digest", "fallback", "fields_of", "keyboard", "note", "resolve",
