@@ -176,3 +176,8 @@
 <tr><td><code>bad02..ru</code></td><td align="right">недопустимые символы в имени</td></tr>
 </table>
   [•🏠 | fr:refresh:0] [📱 Устройства | fr:list:0]
+
+### gst.hide — «Скрыть» на уведомлении
+> press hd
+- delete #1
+~ (пустой ответ)

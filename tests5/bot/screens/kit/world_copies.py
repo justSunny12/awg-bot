@@ -21,6 +21,7 @@ from .world import World
 
 DONE = "restore-done.json"                       # `backups/starts.py`: маркер удачного восстановления
 DONE_STEP = "backups.restore_done"
+FAILED = "restore-failed.json"                   # маркер отказа восстановления
 
 
 @dataclass
@@ -51,15 +52,27 @@ def _start(w: World, name: str) -> None:
     raise AssertionError(f"шага старта {name} у роли нет")
 
 
-async def restored(w: World, created_at: str, lost: list[dict[str, Any]], line: str = "same") -> None:
-    """Восстановление прошло: маркер итога слияния (`lost` — не вставшие устройства: `device`, `profile`, `address`,
-    `profile_id`) и шаг старта, который его читает и говорит отчёт."""
-    merge = {"line": line, "empty": False, "created_at": created_at, "slots": [], "lost": lost}
+def _marker(w: World, name: str, body: dict[str, Any]) -> None:
     data = w.agent.rig.site.data_dir
     assert data is not None, "у роли стенда нет каталога данных"
-    path = data / DONE
-    path.write_text(json.dumps({"created_at": created_at, "merge": merge}), encoding="utf-8")
+    (data / name).write_text(json.dumps(body), encoding="utf-8")
+
+
+async def restored(w: World, created_at: str, lost: list[dict[str, Any]], line: str = "same",
+                   slots: list[dict[str, Any]] | None = None) -> None:
+    """Восстановление прошло: маркер итога слияния (`lost` — не вставшие устройства: `device`, `profile`, `address`,
+    `profile_id`; `slots` — шлюзы плана: `slot`, `case`, `name`, `label`, `link_if`) и шаг старта, который его
+    читает и говорит отчёт."""
+    merge = {"line": line, "empty": False, "created_at": created_at, "slots": slots or [], "lost": lost}
+    _marker(w, DONE, {"created_at": created_at, "merge": merge})
     await asyncio.to_thread(_start, w, DONE_STEP)
 
 
-__all__ = ["DONE", "DONE_STEP", "Sent", "copy", "restored"]
+async def failed(w: World, code: str, detail: str = "") -> None:
+    """Восстановление не прошло: маркер отказа, как его кладёт сценарий восстановления (`code` — `RestoreCode`), и
+    тот же шаг старта."""
+    _marker(w, FAILED, {"code": code, "detail": detail})
+    await asyncio.to_thread(_start, w, DONE_STEP)
+
+
+__all__ = ["DONE", "DONE_STEP", "FAILED", "Sent", "copy", "failed", "restored"]

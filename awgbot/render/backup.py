@@ -17,6 +17,7 @@ from awgbot.proto import events as ev
 from awgbot.render import moment as _moment
 from awgbot.render.moment import fmt_dt_ui, iso_dt
 from awgbot.render.events import Shown, plain, template
+from awgbot.render.gateways import terms as gw_terms
 from awgbot.render.textfmt.atoms import _u16
 from awgbot.render.units import plural_ru
 from awgbot.render.words import entity, esc_blank as esc, gw_ref, items, lines, now, nth, os_line, text
@@ -155,8 +156,8 @@ def gateway_not_back(ref: str, *, empty: bool) -> str:
     if empty:
         # пустой сервер после восстановления: путь — «🔁 Настроить заново»
         return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления. Если на шлюзе "
-                "ключи линка новее резервной копии — подключи его заново: карточка шлюза → «✏️ Изменить» → "
-                "«🔁 Заменить» → «🔁 Настроить заново»")
+                f"ключи линка новее резервной копии — подключи его заново: карточка шлюза → «{gw_terms.SETUP}» → "
+                f"«{gw_terms.REPLACE}»")
     return (f"⚠️ {ref} не вышел на связь за {RESTORE_WAIT_MIN} минут после восстановления — связь с ним не "
             "менялась, проверь шлюз: <code>sudo awg-bot status</code>")
 

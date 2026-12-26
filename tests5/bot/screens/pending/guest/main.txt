@@ -9,8 +9,3 @@
   [🔗 Ссылка | fr:gen_link:0] [🔳 QR | fr:gen_qr:0] [📄 Файл | fr:gen_file:0]
   [📱 Устройства | fr:list:0]
   [❓ Как подключить | fr:help:0]
-
-### gst.hide — «Скрыть» на уведомлении
-> press hd
-- delete #1
-~ (пустой ответ)
