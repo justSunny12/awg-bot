@@ -169,10 +169,9 @@ def test_dead_standbys_follow_on_their_own_line_without_a_period():
 def test_a_rebooted_gateway_says_its_agent_is_back_not_a_bot():
     got = _shown(ev.evt_health_host_rebooted, "gateway", {"host": "pi<1>"})
     server_said = _shown(ev.evt_health_host_rebooted, "server", {"host": "awg-srv"})
-    assert "pi&lt;1&gt;" in got and got != server_said
+    assert "pi" not in got and got != server_said, "имя машины рядом с именем шлюза"
     assert "бот" not in got.replace("работ", "")
-    assert got == health.host_rebooted("pi<1>", "агента")
-    assert "  " not in health.host_rebooted("", "агента")
+    assert got == health.host_rebooted("агента")
 
 
 def test_every_settings_group_and_reason_has_words():

@@ -1,5 +1,5 @@
 """Сторож каталога для приёма событий шлюза сервером (`kernel/events/adopt.fit` с модулями шлюза, которые называет
-сборка сервера — модули роли шлюза, у которых там есть события):
+сборка сервера — модули роли шлюза, у которых там есть события, и ядро):
 
 1. всё, что модули роли шлюза выпускают администратору шлюза и что не помечено `side = "server"`, годно приёму —
    модуль из модулей шлюза, без полей-ссылок, администратор среди адресатов, поля образца по схеме;
@@ -18,8 +18,10 @@
 """
 from __future__ import annotations
 
+from awgbot.agent.kernel.events import KERNEL
 from awgbot.agent.kernel.events.adopt import fit
 from awgbot.agent.roles import defs
+from awgbot.agent.roles.server import voices
 from awgbot.proto import events_load
 
 
@@ -36,11 +38,14 @@ SERVER_ONLY = {
 
 
 def _owners() -> tuple[str, ...]:
-    return tuple(d.name for d in defs("gateway") if d.events is not None)
+    return voices()
 
 
 def _emitted() -> set[str]:
-    return {kind for d in defs("gateway") for kind in getattr(d.events, "EMITS", ()) if kind.startswith("evt_")}
+    """Выпуски модулей роли шлюза и ядра (замечания при запуске: `kernel/starts.py`, модуля-владельца у них нет)."""
+    kernel = {kind for kind, r in events_load.catalog().items() if r.owner == f"agent.{KERNEL}"}
+    assert kernel, "записей ядра в каталоге нет — утверждение о них пусто"
+    return kernel | {kind for d in defs("gateway") for kind in getattr(d.events, "EMITS", ()) if kind.startswith("evt_")}
 
 
 def _fit_pairs() -> list[tuple[str, str, events_load.Resolved]]:

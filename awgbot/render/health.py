@@ -14,7 +14,7 @@ from typing import Callable, Iterable
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
-from awgbot.render.words import esc_q, items, num, text
+from awgbot.render.words import items, num
 
 LABELS: dict[str, tuple[str, str]] = {"cpu": ("CPU", "🖥"), "ram": ("RAM", "🧠"), "disk": ("Диск", "💽")}
 
@@ -56,13 +56,13 @@ def gateway_resource_recovered(label: str) -> str:
     return f"✅ {label} шлюза снова в норме"
 
 
-def host_rebooted(hostname: str, who: str) -> str:
-    """«Шлюз pi перезагрузился — агент шлюза снова на связи» — после всех проверок
+def host_rebooted(who: str) -> str:
+    """«Шлюз перезагрузился — агент шлюза снова на связи» — после всех проверок
     старта; who — «бота» (сервер AWG) / «агента» (шлюз). Бота на шлюзе нет: на
-    связь после загрузки выходит его агент. Имени хоста нет — шлюз без имени."""
+    связь после загрузки выходит его агент. Какой шлюз — сказано первой строкой события (`words.said_by`): имя машины
+    рядом с ней было бы вторым именем."""
     if who == "агента":
-        name = f" {esc_q(hostname)}" if hostname.strip() else ""
-        return f"⚠️ Шлюз{name} перезагрузился — агент шлюза снова на связи"
+        return "⚠️ Шлюз перезагрузился — агент шлюза снова на связи"
     return "⚠️ Сервер AWG перезагрузился — бот снова на связи"
 
 
@@ -131,9 +131,9 @@ def _overheat_back(s: Shown) -> str:
 
 @template(ev.evt_health_host_rebooted, variants=["server"])
 def _rebooted_server(s: Shown) -> str:
-    return host_rebooted(text(s, "host"), "бота")
+    return host_rebooted("бота")
 
 
 @template(ev.evt_health_host_rebooted, variants=["gateway"])
 def _rebooted_gateway(s: Shown) -> str:
-    return host_rebooted(text(s, "host"), "агента")
+    return host_rebooted("агента")

@@ -21,6 +21,7 @@ from awgbot.agent.backups import build as backups_build, starts as backups_start
 from awgbot.agent.channels.telegram import build as telegram_build
 from awgbot.agent.channels.telegram import serves as telegram_serves
 from awgbot.agent.kernel import starts
+from awgbot.agent.kernel.events import KERNEL, adopt
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import Job, module_of
 from awgbot.agent.kernel.schedrun import Scheduler
@@ -29,6 +30,8 @@ from awgbot.agent.roles import server as server_role
 from awgbot.agent.settings import model as settings_model
 from awgbot.agent.slots import build as slots_build
 from awgbot.agent.updates._host.marks import ROLLED
+from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
 from awgbot.proto.ops import ops_of
 from awgbot.render.mail import WORDS
@@ -152,7 +155,11 @@ def test_the_server_queue_takes_the_records_of_the_gateway_modules_with_events_a
     только с чужим кодом), слоты кладут их в собранную очередь сервера."""
     voiced = {d.name for d in roles.defs("gateway") if d.events is not None}
     assert voiced < {d.name for d in roles.defs("gateway")}, "у всех модулей шлюза есть события — проверка пуста"
-    assert set(rig.calls["notify.eventq"]["foreign"]) == voiced
+    foreign = rig.calls["notify.eventq"]["foreign"]
+    assert set(foreign) == voiced | {KERNEL}
+    remarks = {"remarks": [{"code": "gateway_autostart", "rank": 1, "data": "{}"}]}
+    got, flaw, why = adopt.fit(events_load.catalog(), ev.evt_health_startup_remarks, "", remarks, foreign)
+    assert got is not None and not flaw, f"замечания шлюза при запуске легли бы запасным шаблоном: {why}"
     api = {m.name: m.api for m in rig.assembled.modules}
     assert rig.calls["slots"]["eventq"] is api["notify.eventq"], "слотам передана не очередь сервера"
 

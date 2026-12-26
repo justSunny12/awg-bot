@@ -18,6 +18,7 @@ from awgbot.agent.health import build as health_build
 from awgbot.agent.health._host import core as health_core
 from awgbot.agent.identity import build as identity_build, needs as identity_needs, serves as identity_serves
 from awgbot.agent.kernel import schema as kschema
+from awgbot.agent.kernel.events import KERNEL
 from awgbot.agent.kernel.host import HostClient
 from awgbot.agent.kernel.wiring import AssemblyError, Base, Bind, Built, Plug, Solo, Writes
 from awgbot.agent.migration import build as migration_build, serves as migration_serves
@@ -52,6 +53,12 @@ from awgbot.agent.updates._host import core as updates_core
 from awgbot.agent.updates._net import GitHub
 from awgbot.agent.users import build as users_build, needs as users_needs, serves as users_serves
 from awgbot.render.mail import WORDS as mail_words
+
+
+def voices() -> tuple[str, ...]:
+    """Чьи записи шлюз вправе прислать серверу: модули его роли, у которых есть события, и ядро — оно выпускает
+    замечания при запуске."""
+    return (KERNEL, *(d.name for d in defs("gateway") if d.events is not None))
 
 
 def server(base: Base, host: HostClient, site: Site) -> Assembled:
@@ -89,8 +96,7 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
     sources: Bind[eventq_needs.Sources] = Bind("notify.eventq.sources")
     eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, mailer=mailer, dialog=dialog,
                                 identity=identity.api, sources=sources,
-                                # чьи записи шлюз вправе прислать: модули его роли, у которых есть события
-                                foreign=tuple(d.name for d in defs("gateway") if d.events is not None))
+                                foreign=voices())
     mail = mail_build.build(of("notify.mail"), net=Smtp(), words=mail_words, copies=copies)
     ui: Plug[telegram_api.Ui] = Plug(telegram_serves.NoUi())
     telegram = telegram_build.build(of(telegram_build.NAME), host=telegram_core.Core(host), ui=ui, ui_dir=data / telegram_build.UI_WAIT)
@@ -194,4 +200,4 @@ def server(base: Base, host: HostClient, site: Site) -> Assembled:
                      access_build.guard(access))
 
 
-__all__ = ["server"]
+__all__ = ["server", "voices"]

@@ -176,8 +176,8 @@ def test_every_code_is_drawn_in_words_with_its_data(code):
 def test_data_is_escaped_and_ticks_become_monospace():
     line = _lines(_render(_remark("conf_unreadable", 130, {"iface": "awg0", "why": "<b>DUMMY</b>"})))[0]
     assert "<b>" not in line and "&lt;b&gt;DUMMY" in line
-    (host,) = _lines(_render(_remark("no_server_host", 5, {})))
-    assert "`" not in host and "<code>" in host
+    (ufw,) = _lines(_render(_remark("rival_ufw", 5, {})))
+    assert "`" not in ufw and "<code>" in ufw
 
 
 def test_mail_says_the_server_reply_and_escapes_it():

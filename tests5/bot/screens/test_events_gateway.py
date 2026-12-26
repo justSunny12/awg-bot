@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import json
-import socket
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -28,7 +27,6 @@ from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
 from tests5.bot.screens.kit import world_pair as WP
 from tests5.bot.screens.kit import world_people as P
-from tests5.bot.screens.kit.host_gw import HOST as GW_HOST
 from tests5.bot.screens.kit.pair import Pair, pair
 from tests5.bot.screens.kit.shots import Shot, WorldFn, call, stand, start, take
 from tests5.bot.screens.kit.world import ADMIN, World
@@ -214,11 +212,5 @@ async def test_a_gateway_notice_needing_the_slot_is_what_the_admin_sees(case, tm
                     block = await take(shot, p.server)
         finally:
             _P.pop()
-    # имя хоста в «перезагрузился» шаг старта берёт у системы, а не у имени роли стенда: на месте имени машины
-    # прогона в эталоне — имя хоста шлюза стенда
-    here = socket.gethostname()
-    if shot.id == "adm.ev.gw_rebooted":
-        assert here in block, "перезагрузка шлюза не назвала хост"
-        block = block.replace(here, GW_HOST)
     catalog.check(shot.role, {shot.id: block})
 
