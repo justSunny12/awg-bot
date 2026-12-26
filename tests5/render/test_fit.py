@@ -112,6 +112,12 @@ def test_the_last_name_gives_way_when_nothing_else_is_left_to_fold():
     assert len(names(HOME, ROOT, who, tail="сентябрь" * 4)[-1]) == fit.NAME_MIN
 
 
+def test_a_name_is_not_cut_for_the_count_or_for_the_words_of_the_page():
+    who = Step("и" * fit.NAME_MAX, subject=True)
+    tail = fit.fold_tail((HOME, ROOT, who), "61", "стр. 2 из 7")
+    assert tail == "2/7" and names(HOME, ROOT, who, tail=tail)[-1] == who.label
+
+
 def test_the_fold_mark_is_not_a_link():
     got = rich.path(HOME, ROOT, SUBJ, MENU, LAST)
     assert got.count("<tg-button ") == 2 and got.count(rich.MORE) == 2

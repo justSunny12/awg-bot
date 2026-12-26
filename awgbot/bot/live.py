@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import logging
+import time
 import weakref
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -56,11 +57,16 @@ _builders: dict[str, Builder] = {}
 # ключи, закрытые в этом процессе, помнятся, чтобы поздний `bind` обработчика не завёл запись закрытого хода;
 # столько же помнится ключей, названных ответом действия
 _ENDED_CAP: Final = 200
+# ожидание после неизвестного исхода никто не снимает: дольше этого действие уже не идёт, и чужой ход в старое сообщение
+# глубоко в чате ложиться не должен
+WAIT_S: Final = 600.0
+clock: Callable[[], float] = time.monotonic
 
 
 @dataclass
 class _Mem:
-    waits: dict[tuple[int, str], int] = field(default_factory=dict)          # (чат, вид) → ждущее сообщение
+    # (чат, вид) → ждущее сообщение и до какого момента процесса оно ждёт
+    waits: dict[tuple[int, str], tuple[int, float]] = field(default_factory=dict)
     # ключ → чат, чьё действие назвало его ответом: ожидание другого чата этому ключу не отдаётся
     claimed: OrderedDict[str, int] = field(default_factory=OrderedDict)
     ended: OrderedDict[tuple[str, int], None] = field(default_factory=OrderedDict)
@@ -99,12 +105,19 @@ def expect(db: Db, chat: int, message: int, prefix: str) -> None:
     снимается, иначе ответ нового её увидел бы и записи не завёл, а исход ушёл бы новым сообщением."""
     mem = _of(db)
     mem.ended.pop((prefix, chat), None)
-    mem.waits[(chat, prefix)] = message
+    mem.waits[(chat, prefix)] = (message, clock() + WAIT_S)
 
 
-def cancel(db: Db, chat: int, prefix: str) -> None:
-    """Действие отказало — ожидание снято."""
-    _of(db).waits.pop((chat, prefix), None)
+def _taken(mem: _Mem, chat: int, prefix: str) -> int | None:
+    """Сообщение, которое ждало; срок вышел или ждать некому — `None`."""
+    got = mem.waits.pop((chat, prefix), None)
+    return None if got is None or got[1] < clock() else got[0]
+
+
+def cancel(db: Db, chat: int, prefix: str) -> bool:
+    """Действие отказало — ожидание снято. `False` — сообщение уже занято: пока действие шло, в него легла строка того же
+    вида, начатая другим человеком; отказ говорится отдельно, а не поверх чужого хода."""
+    return _taken(_of(db), chat, prefix) is not None
 
 
 async def bind(db: Db, key: str, chat: int, message: int, *, at: str) -> None:
@@ -165,7 +178,7 @@ async def deliver(link: Link, bot: Bot, db: Db, place: Place, event: Event, note
     stored = held is not None
     waited = False
     if held is None and mem.claimed.get(key, chat) == chat:
-        held = mem.waits.pop((chat, prefix), None)
+        held = _taken(mem, chat, prefix)
         waited = held is not None
     sent = await _put(bot, place, held, shown, note.silent, pace)
     if sent.outcome == "markup":
@@ -180,7 +193,7 @@ async def deliver(link: Link, bot: Bot, db: Db, place: Place, event: Event, note
         # ожидание возвращается, только если ответ действия не пришёл, пока шла правка: иначе оно уже снято
         if waited and held is not None and (key, chat) not in mem.ended \
                 and await db.run(records.of, key, chat) is None:
-            mem.waits.setdefault((chat, prefix), held)
+            mem.waits.setdefault((chat, prefix), (held, clock() + WAIT_S))
         return sent
     message = held if held is not None else sent.message
     if event.live_end:
@@ -217,4 +230,4 @@ async def reports(bot: Bot, db: Db, chat: int, message: int | None, *, at: str, 
         await _strip(bot, chat, stale, pace)
 
 
-__all__ = ["Builder", "UNEDITED", "bind", "cancel", "deliver", "expect", "kind_of", "register", "reports"]
+__all__ = ["Builder", "UNEDITED", "WAIT_S", "bind", "cancel", "deliver", "expect", "kind_of", "register", "reports"]

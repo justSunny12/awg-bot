@@ -185,7 +185,15 @@ class Tape:
         numbers = iter(fresh)
         given = {i: [next(numbers) for _ in range(n)] for i, n in takes.items()}
         lines: list[Call] = []
+        shown: dict[tuple[int, int], tuple[str, Any]] = {}
         for i, (name, method) in enumerate(batch):
+            if name == "editMessageText" and outcomes[i] is None:
+                # второй раз тот же вид тому же сообщению в одном шаге: Telegram отвечает «не изменено», человек не видит
+                # ничего, а сколько таких правок пришло, решает не экран, а число строк хода
+                key, view = (int(method.chat_id), int(method.message_id)), (_html_of(method), method.reply_markup)
+                if shown.get(key) == view:
+                    continue
+                shown[key] = view
             lines += self._lines(name, method, outcomes[i], given.get(i, []))
         self._fails = self._fail_snapshot()
         self._last = lines

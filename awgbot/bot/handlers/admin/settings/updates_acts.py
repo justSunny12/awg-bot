@@ -100,8 +100,8 @@ async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, A
     try:
         run = await start()
     except RemoteError as e:
-        if errors.unsure(e) is None:
-            live.cancel(db, place.chat, running.PREFIX)
+        if errors.unsure(e) is None and not live.cancel(db, place.chat, running.PREFIX):
+            note = None                                   # в него легла строка хода, начатого другим администратором
         text = _refused(e)
         if not early:
             await cb.answer()
@@ -109,8 +109,8 @@ async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, A
             await tg.persist(bot, place, text, hide_only(), pace=pace)
         return
     if run is None:
-        live.cancel(db, place.chat, running.PREFIX)
-        if note is not None:
+        free = live.cancel(db, place.chat, running.PREFIX)
+        if note is not None and free:
             await tidy.delete_many(bot, place.chat, [note])
         await _shown(cb, db, state, ctx, anew, words.AGAIN)
         return

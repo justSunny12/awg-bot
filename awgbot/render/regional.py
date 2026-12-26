@@ -68,7 +68,9 @@ def effect_line() -> str:
 
 
 def standby_also_down(links: Sequence[str]) -> str:
-    return f"Резервный {', '.join(links)} тоже не отвечает"
+    # безымянный назван «Шлюз N» — здесь он посреди фразы
+    named = [f"шлюз{x[4:]}" if x.startswith("Шлюз") else x for x in links]
+    return f"Резервный {', '.join(named)} тоже не отвечает"
 
 
 def _unavailable(verdict: str, link: str | None, also: Sequence[str]) -> str:

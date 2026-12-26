@@ -41,6 +41,8 @@ def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen
         return f"{_away(seen)}, обновится позже"
     if state == "stayed":
         return f"{_away(seen)}, остался на {_v(prev)}"
+    if state == "lost_back":
+        return f"🟡 пропал посреди обновления, вернётся на {_v(prev)}, когда подключится"
     if state == "absent":
         return f"{_away(seen)}, вернётся на {_v(prev)}, когда подключится"
     if state == "reverting":
@@ -59,7 +61,8 @@ def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen
 
 
 def server(state: str, *, tag: str, prev: str, reason: str = "", wait: str = "") -> str:
-    """Что с сервером AWG — значением его строки: `tag` — цель хода, `prev` — версия до него."""
+    """Что с сервером AWG — значением его строки: `tag` — цель хода (у ждущего своей очереди вернуться — выпуск, на
+    котором он стоит), `prev` — версия до хода."""
     if state == "done":
         return f"✅ {_v(tag)}"
     if state == "wait":
@@ -94,6 +97,11 @@ def returned(many: bool) -> str:
     return "вернулись" if many else "вернулся"
 
 
+def prior(version: str, many: bool) -> str:
+    """Куда вернулись: выпуск; у каждого свой (`version` пусто) — без него."""
+    return _v(version) if version else "прежние версии" if many else "прежнюю версию"
+
+
 def wait_outside(names: Sequence[str]) -> str:
     """Ход ждёт шлюз, занятый командой вне хода; `names` — готовый HTML имён, пусто — имени нет."""
     return f"{names[0] if names else 'шлюз'} выполняет другую команду"
@@ -106,5 +114,5 @@ def wait_back(names: Sequence[str]) -> str:
     return f"{', '.join(names)} — ещё не на связи"
 
 
-__all__ = ["LOST", "OUTSIDE", "QUEUE", "SERVER", "UPDATING", "WAIT_BACK", "WAIT_RELEASES", "gateway", "returned", "server",
+__all__ = ["LOST", "OUTSIDE", "QUEUE", "SERVER", "UPDATING", "WAIT_BACK", "WAIT_RELEASES", "gateway", "prior", "returned", "server",
            "wait_back", "wait_outside", "who"]

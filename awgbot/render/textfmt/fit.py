@@ -82,7 +82,7 @@ def fold_tail(steps: Sequence[Step], count: str, page: str) -> str:
     """Хвост пути: счётчик и страница через « · »; вместе в строку не встают — одна страница: счётчик есть и там,
     откуда пришли, а без номера страницы листают вслепую. Не встаёт и она — одними числами: «2/7»."""
     def stands(tail: str) -> bool:
-        return _line_width(fold_path(steps, tail), tail) <= PATH_MAX
+        return _line_width(_folded(steps, tail), tail) <= PATH_MAX      # имя ради счётчика не режется
 
     both = " · ".join(filter(None, (count, page)))
     if not page or stands(both):
@@ -90,10 +90,10 @@ def fold_tail(steps: Sequence[Step], count: str, page: str) -> str:
     return page if stands(page) else "/".join(re.findall(r"\d+", page))
 
 
-def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
+def _folded(steps: Sequence[Step], tail: str) -> list[Step | None]:
     """Шаги, которые встают в строку вместе с `tail`. Не встают — уходит корень раздела (он отмечен в панели), за ним
     прочие меню от начала; главная, ближайший предмет и последний шаг остаются всегда. Убранное подряд — один
-    `None` («…»). Имена предметов — уже укороченные; всё равно не встаёт — имя последнего шага режется под остаток."""
+    `None` («…»). Имена предметов — уже укороченные."""
     shown = [Step(shorten(s.label), s.data, True) if s.subject else s for s in steps]
     last = len(shown) - 1
     near = max((i for i in range(1, last) if shown[i].subject), default=0)
@@ -107,11 +107,16 @@ def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
             break
         if i != near:
             gone.add(i)
-    over = _line_width(line(), tail) - PATH_MAX
-    if over > 0 and shown[last].subject:
-        s = shown[last]
-        shown[last] = Step(shorten(s.label, max(NAME_MIN, len(s.label) - over)), s.data, True)
     return line()
+
+
+def fold_path(steps: Sequence[Step], tail: str = "") -> list[Step | None]:
+    """`_folded`; всё равно не встаёт — имя последнего шага режется под остаток."""
+    line = _folded(steps, tail)
+    here, over = line[-1], _line_width(line, tail) - PATH_MAX
+    if over > 0 and here is not None and here.subject:
+        line[-1] = Step(shorten(here.label, max(NAME_MIN, len(here.label) - over)), here.data, True)
+    return line
 
 
 __all__ = ["NAME_MAX", "NAME_MIN", "PATH_MAX", "Step", "fits", "fold_path", "fold_tail", "label_fit", "label_width", "shorten", "split_row"]

@@ -32,6 +32,7 @@ from awgbot.bot.store import live as records
 from awgbot.bot.store import report as windows
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.proto import events as ev
+from awgbot.proto.errors import ApiError
 from awgbot.render import chat
 from awgbot.render.settings import updates_acts as words
 from awgbot.render.textfmt.atoms import fail, toast_cap
@@ -149,6 +150,27 @@ async def test_a_line_before_the_answer_lands_in_the_same_message(sockdir):
         await pressed
         note = await _note(h)
         assert _edits(h, note) == ["tpl-started"] and _sent(h) == [words.STARTING]
+
+
+@pytest.mark.parametrize("press, op", [(BEGIN, "fleet_start"), (RETRY, "fleet_retry")])
+async def test_a_refusal_does_not_overwrite_the_run_another_admin_has_begun(sockdir, press, op):
+    """Строка чужого хода легла в «запускаю» раньше отказа: ход остаётся в нём, отказ — отдельным сообщением."""
+    entered, release = threading.Event(), threading.Event()
+
+    def refused(tag: str = "") -> str:
+        entered.set()
+        release.wait(5)
+        raise ApiError("busy", {"why": "running"})
+    async with _on(sockdir) as h:
+        _upd(h).reset(op).answer_with(op, refused)
+        pressed = asyncio.create_task(h.press(press))
+        await until(entered.is_set)
+        await _line(h)
+        release.set()
+        await pressed
+        note = await _note(h)
+        assert note is not None and _edits(h, note) == ["tpl-started"]
+        assert any(words.RUNNING in text for text in _sent(h)[1:])
 
 
 async def test_a_second_tap_while_the_first_runs_brings_no_second_run_and_no_second_message(sockdir):

@@ -29,7 +29,6 @@ from awgbot.bot.events import compose
 from awgbot.bot.events.compose import Note
 from awgbot.bot.fleet import hosts
 from awgbot.common.clock import show_zone
-from awgbot.proto.errors import RemoteError
 from awgbot.render import hosts as words
 from awgbot.render import moment
 from awgbot.render import running as page
@@ -102,9 +101,15 @@ class _Shown:
 
     def server(self) -> page.Host:
         st = hosts.server(self.run, self.plan)
-        value = words.server(st.state, tag=str(self.run.tag), prev=str(self.run.prev), reason=_why(st.reason),
+        # ступеней у сервера бывает несколько: до возврата он стоит на последней вставшей, а не на выпуске хода
+        at = self.plan.server if st.state in ("next", "last", "turn") else self.run.tag
+        value = words.server(st.state, tag=str(at), prev=str(self.run.prev), reason=_why(st.reason),
                              wait=self.wait())
         return page.Host(words.SERVER, value, str(st.reason.detail) if st.reason is not None else "")
+
+    def prior(self, many: bool) -> str:
+        """Куда возвращаются — готовым HTML: у всех один прежний выпуск или у каждого свой."""
+        return words.prior(hosts.back_to(self.run, self.fleet.values()), many)
 
     def table(self) -> list[page.Host]:
         made = [self.gateway(row) for row in self.rows]
@@ -119,7 +124,7 @@ def _done(v: _Shown, body: str, repo: str) -> str:
     run = v.run
     stepped = [int(s.slot) for s in run.steps if s.slot is not None]
     names = [v.door(n) for n in dict.fromkeys(stepped)]
-    later = [page.gw_label(int(r.id), str(r.name), str(r.label)) for r in v.rows if v.state(r).state == "offline"]
+    later = [page.gw_label(int(r.id), str(r.name), str(r.label)) for r in v.rows if v.state(r).state in ("offline", "lost")]
     server = any(s.slot is None for s in run.steps)
     return page.done(str(run.tag), server, names, later, body, repo)
 
@@ -129,7 +134,7 @@ def _failed_back(v: _Shown) -> str:
     stayed: list[page.Stay] = []
     if run.revert_failed_main:
         r = run.reason_main
-        stayed.append(page.Stay("", str(run.tag), _why(r), str(r.detail) if r is not None else ""))
+        stayed.append(page.Stay("", str(v.plan.server or run.tag), _why(r), str(r.detail) if r is not None else ""))
     out: list[int] = []
     for n in run.revert_failed:
         g = v.fleet.get(int(n))
@@ -142,7 +147,7 @@ def _failed_back(v: _Shown) -> str:
     absent = [int(r.id) for r in v.rows if v.state(r).state == "absent"]
     main, many = hosts.touched(run, [*out, *absent], main=not run.revert_failed_main)
     back = words.who(main, many)[0] if main or many else ""
-    return page.failed_back(stayed, back, str(run.prev), [v.door(n) for n in absent], str(run.tag))
+    return page.failed_back(stayed, back, v.prior(main and many > 0 or many > 1), [v.door(n) for n in absent], str(run.tag))
 
 
 def _text(v: _Shown, body: str, repo: str) -> str:
@@ -152,9 +157,11 @@ def _text(v: _Shown, body: str, repo: str) -> str:
     if run.state == "rollback_failed":
         return _failed_back(v)
     if run.state == "rolled_back":
-        return page.cancelled(str(run.tag), str(run.prev), _who(run), v.table())
+        who, several = _who(run)
+        return page.cancelled(str(run.tag), v.prior(several), (who, several), v.table())
     if run.state == "rolling_back":
-        return page.undoing(str(run.tag), str(run.prev), _who(run)[0], v.table())
+        who, several = _who(run)
+        return page.undoing(str(run.tag), v.prior(several), who, v.table())
     return page.going(str(run.tag), v.table())
 
 

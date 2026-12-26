@@ -108,13 +108,13 @@ def going(tag: str, hosts: Sequence[Host]) -> str:
 
 
 def undoing(tag: str, prev: str, who: str, hosts: Sequence[Host]) -> str:
-    """Ход не удался и возвращает `who` (в середине фразы) на `prev`."""
-    return _with_table(f"⏳ <b>Обновление до {_v(tag)} не удалось — возвращаю {who} на {_v(prev)}</b>", hosts)
+    """Ход не удался и возвращает `who` (в середине фразы) на `prev` (готовый HTML)."""
+    return _with_table(f"⏳ <b>Обновление до {_v(tag)} не удалось — возвращаю {who} на {prev}</b>", hosts)
 
 
 def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host]) -> str:
-    """Итог: ход отменён, откат прошёл. `who` — кто вернулся и их ли несколько (`render/hosts.who`)."""
-    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b> — {who[0]} {returned(who[1])} на {_v(prev)}",
+    """Итог: ход отменён, откат прошёл; `prev` — куда вернулись (готовый HTML). `who` — кто вернулся и их ли несколько (`render/hosts.who`)."""
+    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b> — {who[0]} {returned(who[1])} на {prev}",
                        hosts)
 
 
@@ -146,11 +146,11 @@ def _stay(s: Stay, details: bool, *, inner: bool) -> list[str]:
 
 def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[str], tag: str) -> str:
     """Итог: откат не удался. `stayed` — кто не вернулся, сервер AWG первым; `back` — кто вернулся (в середине фразы,
-    пусто — никто); `absent` — двери шлюзов, пропустивших откат без связи: остались на `tag`. Журнал — у сервера AWG,
+    пусто — никто), `prev` — на что (готовый HTML); `absent` — двери шлюзов, пропустивших откат без связи: остались на `tag`. Журнал — у сервера AWG,
     когда остался он, иначе — у шлюза."""
     head = "⚠️ <b>Откат не удался</b>"
     where = "хоста" if any(not s.who for s in stayed) else "шлюза"
-    returned_line = f"{back[:1].upper()}{back[1:]} — {_v(prev)}. " if back else ""
+    returned_line = f"{back[:1].upper()}{back[1:]} — {prev}. " if back else ""
     tail = (f"{returned_line}Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал {where}: "
             f"{AGENT_JOURNAL}")
     gone = [f"🟡 {name} был не на связи — остался на {_v(tag)}" for name in absent]

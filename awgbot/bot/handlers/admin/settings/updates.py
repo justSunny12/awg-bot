@@ -2,7 +2,7 @@
 
 Открытие проверяет выпуски, но GitHub не ждёт: сразу рисуется то, что агент знает сам, со строкой «последняя» —
 «проверяю…», затем проверка, и экран перечитан на том же месте, если человек за это время ничего не нажал. Не вышло —
-«проверить не удалось», остальное — по памяти. Идёт ход — не проверяем. Тумблер, срок, возврат по «отмене», ссылка и
+«проверить не удалось», остальное — по памяти. Идёт ход или проверено только что — не проверяем. Тумблер, срок, возврат по «отмене», ссылка и
 дверь — из памяти. Кнопка уведомления приводит экран новым меню ниже, у уведомления кнопки гаснут.
 
 Кнопка на экране одна: «🔁 Повторить» — у отменённого хода с той же целью, неудавшегося отката и, когда обновляться не на
@@ -55,6 +55,7 @@ from awgbot.render.textfmt.atoms import Toast
 log = logging.getLogger(__name__)
 HERE: Final = (sections.kind(kb.SEC), 0)       # экран раздела: цель исходов
 CHECK_S: Final = 12.0          # проверка: запрос агента к GitHub держится до 10 с — ответу агента нужно чуть больше
+FRESH_S: Final = 60            # проверенное только что второй раз не проверяется: у GitHub предел запросов на адрес
 SHOWN: Final = 10              # шлюзов строками; прочие — счётом
 _AGAIN: Final = frozenset({"given_up", "retry", "rfailed"})     # шлюз вне хода, которому нужен повтор
 
@@ -115,7 +116,7 @@ def _lead(s: Seen, st: str) -> str:
         who, many = host_words.who(*hosts.touched(run))
         r = run.reason
         why = "" if r is None else fleet_words.why_words(r.why, r.code, r.key, int(r.n))
-        line = words.back(str(run.tag), who, host_words.returned(many), str(s.installed.version), why,
+        line = words.back(str(run.tag), who, host_words.returned(many), host_words.prior(hosts.back_to(run, s.fleet), many), why,
                           _want(s) if st == "back_newer" else "")
     else:
         line = words.available(_want(s)) if st == "avail" else words.OK
@@ -149,10 +150,11 @@ def _gateways(s: Seen, aim: str, clock: Clock) -> tuple[list[tuple[str, str]], l
             rows.append((label, gw_words.OTHER_LINE))
             continue
         st = hosts.gateway(g, run, fleet_want)
-        again = again or (run is None and st.state in _AGAIN)
+        # «не вернулся» в записи хода — итог того хода: повторить его нечем, шлюз ведут дальше сами
+        again = again or (run is None and st.state in _AGAIN and g.step is not None and not g.step.run)
         late = g.release and hosts.behind(str(g.version), aim)
         offline = offline or (late and not g.online)
-        if not g.release:
+        if not g.release and s.state.checked is not None:      # выпуски ещё не проверялись — из выпуска ли сборка, не узнать
             others.append(words.other_build(name, str(slot.label), str(g.version)))
         said = _gw_said(g, st, s, clock)
         value = words.arrow(str(g.version), aim) if late else words.version(str(g.version))
@@ -160,6 +162,14 @@ def _gateways(s: Seen, aim: str, clock: Clock) -> tuple[list[tuple[str, str]], l
     if len(rows) > SHOWN:
         rows = [*rows[:SHOWN], (words.MORE, words.more(len(rows) - SHOWN))]
     return rows, others, offline, again
+
+
+def _retries(st: str, plan: Plan | None, again: bool) -> bool:
+    """Есть ли что повторить: отменённому ходу нужна та же цель под потолком, неудавшемуся откату — нет (сервер мог на
+    ней и остаться). Не узнать цели — кнопки нет: агент ответил бы отказом."""
+    if st == "running" or plan is None:
+        return False
+    return st == "rbfail" or st == "back" and plan.blocked is None or again
 
 
 def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
@@ -180,7 +190,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
     start = (not going and st in ("avail", "back_newer") and plan is not None and bool(plan.tag)
              and plan.blocked is None)
     button = fleet.start(words.start(str(plan.tag)), str(plan.tag)) if start and plan is not None else (
-        fleet.retry() if not going and (again or st in ("back", "rbfail")) else "")
+        fleet.retry() if _retries(st, plan, again) else "")
     if start and any(g.release for g in s.fleet):
         button = rich.quote(words.order(offline), more=True) + button
     tail = rich.para(*lines) if lines else ""
@@ -203,8 +213,10 @@ async def _open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gatewa
                 new: bool) -> None:
     s, clock, place = section.of(kb.SEC), data.get("clock"), show.origin(cb)[1]
     seen = await _seen(link)
-    going = hosts.active(seen.run) is not None
-    first = section.draw(s, replace(seen, checking=not going), gateways, clock, place)
+    assert clock is not None
+    at = seen.state.checked
+    known = hosts.active(seen.run) is not None or at is not None and 0 <= clock.elapsed(at) < FRESH_S
+    first = section.draw(s, replace(seen, checking=not known), gateways, clock, place)
     await state.clear()
     if new:
         async def shown() -> screens.Parts:
@@ -213,7 +225,7 @@ async def _open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gatewa
     else:
         await show.edit_nav(cb, db, *first)
         await cb.answer()
-    if going:
+    if known:
         return
     got = await tried(link.of(updates_api.Api, "updates").check(), limit=CHECK_S)
     if isinstance(got, RemoteError):

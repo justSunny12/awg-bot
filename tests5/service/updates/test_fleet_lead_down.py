@@ -213,3 +213,13 @@ def test_busy_again_and_again_is_told_after_the_last_retry(make):
     u.st.tick(JOB)
     ids = [b["id"] for _s, b in _reverts(u)]
     assert len(set(ids)) == RETRY_MAX + 2, "повтор возврата не новым номером"
+
+
+def test_the_common_retry_sends_the_revert_again_too(make):
+    """«🔁 Повторить» экрана «⬆️ Обновления» — общий: шлюз, не вернувшийся за сервером, он тоже берёт, иначе «попробую ещё
+    раз» было бы неправдой."""
+    u, body = _led(make)
+    upd_ack(u.st, 1, body, "revert_failed", version=NEWER, why={"c": "revert"})
+    assert u.api.fleet_retry() is None
+    u.st.tick(JOB)
+    assert len(_reverts(u)) == 2

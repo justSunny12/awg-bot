@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Container
+from collections.abc import Container, Iterable
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -19,10 +19,10 @@ from awgbot.proto.types import Moment
 
 # done — на выпуске хода; updating — обновляется; queue — ждёт очереди; lost — пропал посреди обновления; outside — ведёт
 # команду вне хода, ход ждёт её; offline — не на связи, обновится позже; stayed — не на связи, ход отменён: на прежней;
-# absent — не на связи, но обновиться успел: вернётся, когда подключится; reverting, reverted — откат; failed — не
+# absent — откат его не застал: обновиться успел и ещё на новой; lost_back — пропал посреди обновления, а ход отменён; reverting, reverted — откат; failed — не
 # обновился и вернул прежнюю; rfailed — не вернулся; retry — не обновился вне хода, повтор назначен (`next_at`); given_up —
 # то же, повторов больше нет; old — ход его не тронул, на прежней
-GwState = Literal["", "done", "updating", "queue", "lost", "outside", "offline", "stayed", "absent", "reverting", "reverted",
+GwState = Literal["", "done", "updating", "queue", "lost", "lost_back", "outside", "offline", "stayed", "absent", "reverting", "reverted",
                   "failed", "rfailed", "retry", "given_up", "old"]
 # next, last, turn — сервер ещё на новой версии и вернётся следующим, последним, в свою очередь; wait — ход стоит
 # (`Plan.wait`)
@@ -94,11 +94,13 @@ def _step(g: FleetGw, st: GwStep, run: Run) -> Gw | None:
     if st.state == "reverted":
         return Gw("reverted", tag, prev)
     if st.state == "done":
-        return Gw("absent" if run.state in _UNDOING and not g.online else "done", tag, prev)
+        # после неудавшегося отката команд нет: пропустивший свой шаг остаётся на новой, даже вернувшись на связь
+        missed = run.state == "rollback_failed" and st.hold or run.state in _UNDOING and not g.online
+        return Gw("absent" if missed else "done", tag, prev)
     if st.state in _GOING:
         return Gw("updating", tag, prev)
     if st.state == "lost":
-        return Gw("lost", tag, prev)
+        return Gw("lost_back" if run.state in _UNDOING else "lost", tag, prev)
     return None
 
 
@@ -188,4 +190,17 @@ def touched(run: Run, without: Container[int] = (), *, main: bool = True) -> tup
     return server_too, len(slots)
 
 
-__all__ = ["Gw", "GwState", "Server", "ServerState", "active", "behind", "gateway", "same", "server", "touched"]
+def back_to(run: Run, fleet: Iterable[FleetGw]) -> str:
+    """На какой выпуск вернулись те, кого ход обновлял: у шлюза прежний — свой (парк мог стоять вразнобой); выпуски
+    разные — пусто."""
+    server_too, _ = touched(run)
+    slots = {int(s.slot) for s in run.steps if s.slot is not None} | ({int(run.failed_slot)} if run.failed_slot is not None
+                                                                     else set())
+    was = [str(run.prev)] if server_too or not slots else []
+    was += [str(g.step.prev) for g in fleet
+            if int(g.slot) in slots and g.step is not None and g.step.run == run.id and g.step.prev]
+    was = was or [str(run.prev)]
+    return was[0] if all(same(v, was[0]) for v in was) else ""
+
+
+__all__ = ["Gw", "GwState", "Server", "ServerState", "active", "back_to", "behind", "gateway", "same", "server", "touched"]

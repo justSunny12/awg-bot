@@ -17,8 +17,8 @@ WHY = Reason(why="gateway", code="busy")
 AT = Moment("2026-12-26T12:00:00+05:00")
 
 
-def step(state, *, run=RUN, why="fleet", target=NEW, prev=OLD, error=None, next_at=None, final=False):
-    return GwStep(run=run, target=target, prev=prev, state=state, step="", error=error, why=why, hold=False, tries=0,
+def step(state, *, hold=False, run=RUN, why="fleet", target=NEW, prev=OLD, error=None, next_at=None, final=False):
+    return GwStep(run=run, target=target, prev=prev, state=state, step="", error=error, why=why, hold=hold, tries=0,
                   next_at=next_at, final=final)
 
 
@@ -61,6 +61,9 @@ def plan(server=OLD, *, settled=True, wait=None):
     ("rolling_back", gw(step("failed", error=WHY)), "failed"),
     ("rolling_back", gw(), "old"),                                          # очереди больше нет
     ("rolling_back", gw(online=False), "stayed"),
+    ("rolling_back", gw(step("lost"), online=False), "lost_back"),          # на связи его вернут, а не доведут
+    ("rolled_back", gw(step("done", hold=True), version=NEW), "done"),
+    ("rollback_failed", gw(step("done", hold=True), version=NEW), "absent"),    # откат пропустил, хоть и вернулся на связь
     ("rolled_back", gw(step("rolled_back", error=WHY)), "failed"),
     ("rolled_back", gw(step("refused", error=WHY)), "failed"),
     ("rolled_back", gw(online=False), "stayed"),
@@ -136,6 +139,15 @@ def test_who_was_touched_counts_the_gateway_the_run_broke_on_and_drops_the_named
     assert hosts.touched(run(steps=[], failed_slot=2)) == (False, 1)
     assert hosts.touched(run(steps=[1, 2, None]), without={2}, main=False) == (False, 1)
     assert hosts.touched(run(steps=[1], failed_main=True)) == (True, 1)
+
+
+def test_where_they_returned_is_named_only_when_it_is_one_release():
+    r = run("rolled_back", steps=[1, None])
+    assert hosts.back_to(r, [gw(step("reverted"))]) == OLD
+    assert hosts.back_to(r, [gw(step("reverted", prev="v4.9.0"))]) == ""
+    # ход сломался на первом же шлюзе: сервер ни при чём, и прежняя версия — шлюза
+    assert hosts.back_to(run("rolled_back", failed_slot=1), [gw(step("failed", prev="v4.9.0"))]) == "v4.9.0"
+    assert words.prior("", True) != words.prior("", False) and OLD in words.prior(OLD, True)
 
 
 def test_every_state_has_words_and_the_empty_one_has_none():

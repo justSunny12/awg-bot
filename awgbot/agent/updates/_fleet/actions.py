@@ -84,6 +84,16 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
     return rid
 
 
+def _stands(c: Ctx) -> Release | None:
+    """Цель повтора, когда выше сервера ничего нет: откат не удался, и сервер остался на выпуске хода — вернувшиеся шлюзы
+    догоняют его ходом. Иначе — `None`: парк стоял бы вразнобой до следующего выпуска, а команд без повтора нет."""
+    r = run(c)
+    tag = str(r.get("tag") or "")
+    if r.get("state") != ROLLBACK_FAILED or plan.behind(own_release.VERSION, parse_version(tag) or ()):
+        return None
+    return aim.release_of(c, tag)
+
+
 def fleet_retry(c: Ctx) -> RunId | None:
     _installing(c)
     with c.mem.lock:
@@ -92,7 +102,7 @@ def fleet_retry(c: Ctx) -> RunId | None:
         if rolled:
             _links(c)                                    # до сброса догонов: отказ ничего не трогает
             # поколение — до первой записи: его отказ не закрывает откатившийся ход и не сбрасывает догоны
-            tgt = aim.target(c, aim.ceiling(c))
+            tgt = aim.target(c, aim.ceiling(c)) or _stands(c)
         r = rollback.retry_reset(c)
         if not rolled:
             kick(c)                                      # хода нет: сброшенные догоны ведёт такт, не их срок

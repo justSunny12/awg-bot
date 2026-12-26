@@ -234,3 +234,22 @@ def test_a_gateway_failure_only_records_the_rollback_until_the_tick(make):
     assert r["state"] == "rolling_back"
     assert "server" not in r, "слово шлюза отметило шаг сервера вне такта"
     assert all(store.gw(s).get("state") != "reverting" for s in store.gw_slots()), "откат шлюза начат вне такта"
+
+
+def test_the_retry_leads_the_gateways_to_the_server_that_stayed_on_the_release(make):
+    """Откатывать сервер некуда: он на выпуске хода, и новее ничего нет. Без хода к этому же выпуску парк стоял бы
+    вразнобой до следующего: до «🔁 Повторить» команд шлюзам нет."""
+    u, c2 = _to_server_revert(make)
+    u.p.host.answer("update.revert_ready", False)
+    _fail_second(u, c2)
+    s1 = next(s for s, _ in u.p.fleet.words("upd_revert"))
+    upd_ack(u.st, s1, u.p.fleet.words("upd_revert")[-1][1], "reverted", version=VERSION)
+    u.p.fleet.gws[s1].version = VERSION
+    u.st.tick(JOB)
+    old = u.api.run()
+    assert old.state == "rollback_failed" and old.revert_failed_main and not u.api.plan().tag
+    before = len(u.p.fleet.words("upd"))
+    again = u.api.fleet_retry()
+    assert again and again != old.id, "повтор не открыл хода"
+    u.st.tick(JOB)
+    assert len(u.p.fleet.words("upd")) == before + 1 and u.p.fleet.words("upd")[-1][1]["target"].endswith(NEWER)

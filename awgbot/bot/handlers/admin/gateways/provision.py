@@ -63,8 +63,8 @@ async def _provision(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, c
     try:
         await link.of(routing_api.Api, "routing").provision()
     except RemoteError as e:
-        if errors.unsure(e) is None:
-            live.cancel(db, place.chat, KEY)
+        if errors.unsure(e) is None and not live.cancel(db, place.chat, KEY):
+            mid = None                                    # в него лёг исход развёртывания, начатого другим администратором
         text = _refused(e)
         if mid is None or not (await tg.edit(bot, place.chat, mid, text, hide_only(), pace=pace)).done:
             await tg.persist(bot, place, text, hide_only(), pace=pace)

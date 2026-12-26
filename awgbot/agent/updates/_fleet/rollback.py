@@ -161,6 +161,11 @@ def revert_answered(c: Ctx, r: Rec, slot: int, state: str) -> None:
     run_set(c, r)
 
 
+def _not_followed(st: Rec) -> bool:
+    """Шлюз не вернулся вслед за сервером: запись вне хода с итогом «не вернулся»."""
+    return st.get("why") == "back" and st.get("state") == "revert_failed" and not st.get("run")
+
+
 def gw_retry(c: Ctx, slot: int) -> str:
     """Догон одного шлюза — ближайшим тактом; шлюз, не вернувшийся вслед за сервером, — возврат снова (запись без
     итога такт возьмёт, если шлюз всё ещё новее выпуска набора). Пусто — сброшено; «running» — идёт ход; «nothing» —
@@ -169,7 +174,7 @@ def gw_retry(c: Ctx, slot: int) -> str:
         if run(c).get("state") in ACTIVE_RUN:
             return "running"
         st = gw(c, slot)
-        if st.get("why") == "back" and st.get("state") == "revert_failed" and not st.get("run"):
+        if _not_followed(st):
             st.update(state="", tries=0, next_at="", final=False)
             gw_set(c, slot, st)
             return ""
@@ -181,10 +186,13 @@ def gw_retry(c: Ctx, slot: int) -> str:
 
 
 def retry_reset(c: Ctx) -> Rec:
-    """Догоны, исчерпавшие повторы, — заново; ответ — ход."""
+    """Догоны, исчерпавшие повторы, и шлюзы, не вернувшиеся вслед за сервером, — заново; ответ — ход."""
     for slot in c.store.gw_slots():
         st = gw(c, slot)
-        if not st.get("run") and st.get("state") in FAILURES:
+        if _not_followed(st):
+            st.update(state="", tries=0, next_at="", final=False)
+            gw_set(c, slot, st)
+        elif not st.get("run") and st.get("state") in FAILURES:
             st["tries"], st["next_at"], st["final"] = 0, "", False
             gw_set(c, slot, st)
     return run(c)

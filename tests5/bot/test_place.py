@@ -155,7 +155,7 @@ async def test_the_delivery_sends_text_and_files_to_the_tab():
 async def test_the_first_line_of_a_live_key_goes_to_the_tab_and_the_next_edits_it(db):
     tg = Tg().on("sendMessage", ok(_live.msg(500))).on("editMessageText", ok(_live.msg(500)))
     for seq in (1, 2):
-        await live.deliver(None, _live.bot(tg), db, Place(CH, TAB), _live.line("fleet:5", seq),  # type: ignore[arg-type]
+        await live.deliver(None, _live.bot(tg), db, Place(CH, TAB), _live.line("tkey:5:1", seq),  # type: ignore[arg-type]
                            Note(f"s{seq}", None, False), pace=_live.pace())
     assert tg.names() == ["sendMessage", "editMessageText"]
     assert tg.sent[0].message_thread_id == TAB and tg.sent[1].message_id == 500

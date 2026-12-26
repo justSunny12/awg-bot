@@ -147,7 +147,23 @@ async def test_an_answer_before_the_line_binds_and_the_line_edits(db):
 async def test_a_cancelled_wait_leaves_the_line_to_a_new_message(db):
     tg = _tg(500)
     live.expect(db, 77, 300, "fleet")
-    live.cancel(db, 77, "fleet")
+    assert live.cancel(db, 77, "fleet") is True
+    await _go(tg, db, line("fleet:5", 1))
+    assert tg.names() == ["sendMessage"]
+
+
+async def test_a_wait_taken_by_a_line_is_not_ours_to_cancel(db):
+    # строка хода, начатого другим администратором, легла в ждущее сообщение: отказ поверх неё затёр бы чужой ход
+    live.expect(db, 77, 300, "fleet")
+    await _go(_tg(999), db, line("fleet:5", 1))
+    assert live.cancel(db, 77, "fleet") is False
+
+
+async def test_a_wait_nobody_cancelled_does_not_last_for_days(db, monkeypatch):
+    tg, at = _tg(500), [0.0]
+    monkeypatch.setattr(live, "clock", lambda: at[0])
+    live.expect(db, 77, 300, "fleet")
+    at[0] = live.WAIT_S + 1
     await _go(tg, db, line("fleet:5", 1))
     assert tg.names() == ["sendMessage"]
 
