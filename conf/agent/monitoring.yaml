@@ -1,5 +1,6 @@
-# agent/monitoring.yaml — мониторинг co-located хоста: метрики железа (CPU/RAM/диск)
-# бот читает сам (/proc + statvfs) каждый тик монитора; сюда — пороги/поведение алертов.
+# agent/monitoring.yaml — мониторинг хоста: метрики CPU/RAM/диска агент берёт у
+# службы хоста каждый такт монитора; сюда — поведение алертов (пороги — в
+# resource_alerts.yaml). alert_streak сервер AWG передаёт и шлюзам.
 monitoring:
   alert_streak: 5                  # замеров подряд для срабатывания/отбоя ресурс-алерта
   service_failure_alert_loud: true # громкий алерт при устойчивом простое awg
