@@ -28,6 +28,13 @@ from tests5.kit.tg import Tg, bad, ok
 NOTE = Note("шаг", None, False)
 
 
+@pytest.fixture(autouse=True)
+def _bare_fleet(monkeypatch):
+    """Ключи `fleet:` здесь — образец ключа без построителя; построитель хода набора, если его модуль уже загружен в
+    процессе, читал бы через связь с агентом, которой у этих тестов нет."""
+    monkeypatch.setattr(live, "_builders", {k: b for k, b in live._builders.items() if k != "fleet"})
+
+
 def _during(action, then):
     """Ответ Telegram, пока идёт запрос, успевает случиться `action` (ответ действия, строка закрытия)."""
     async def reply(tg, bot_, method):
