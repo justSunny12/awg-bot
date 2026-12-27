@@ -24,7 +24,7 @@ from awgbot.bot import screens, show
 from awgbot.bot.callbacks import HideCB, HideKeepCB
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, nav
-from awgbot.render.textfmt.atoms import toast_cap
+from awgbot.render.textfmt.atoms import toast as fit, toast_cap
 
 log = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
         await show.edit(cb, db, trace, None)
     else:
         await show.mute(bot, db, place.chat, mid)
-    await cb.answer(toast_cap(fail) if fail else toast or None, show_alert=alert or bool(fail))
+    await cb.answer(toast_cap(fail) if fail else fit(toast) if toast else None, show_alert=alert or bool(fail))
 
 
 def _stays(markup: InlineKeyboardMarkup | None) -> InlineKeyboardMarkup | None:
@@ -95,7 +95,7 @@ async def done_anew(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
     else:
         if not note:
             await show.mute(bot, db, place.chat, mid)
-        await cb.answer(toast or None, show_alert=alert)
+        await cb.answer(fit(toast) if toast else None, show_alert=alert)
     if note:
         await show.dim(bot, place.chat, mid, _stays(getattr(cb.message, "reply_markup", None)))
 

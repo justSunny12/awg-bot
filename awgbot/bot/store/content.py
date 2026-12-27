@@ -60,6 +60,13 @@ def remove(db: Db, chat: int, message: int) -> None:
         cur.execute("DELETE FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message))
 
 
+def asked(db: Db, place: Place, message: int) -> bool:
+    """Сообщение на учёте как приглашение к вводу (служебное, не выданное)."""
+    with db.read() as cur:
+        return cur.execute("SELECT 1 FROM ui_content WHERE chat_id = ? AND message_id = ? AND issued = 0",
+                           (place.chat, message)).fetchone() is not None
+
+
 def take_keys(db: Db, place: Place, upto: int) -> list[int]:
     """Забыть выданное не позже сообщения `upto`, вместе с ним, и вернуть номера — одной транзакцией: выданное,
     пришедшее между чтением и снятием, не остаётся в чате мимо учёта. Выданного нет — без записи. Номера

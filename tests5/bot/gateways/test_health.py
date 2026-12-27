@@ -312,3 +312,19 @@ async def test_an_unknown_end_of_a_repair_closes_the_question(sockdir):
         assert h.answers[-1] == (errors.toast("timeout"), True)
         await h.press(YES)
         assert len(_mon(h).calls_of("repair")) == 1
+
+
+async def test_a_late_measure_does_not_cover_the_screen_the_person_went_to(sockdir):
+    """Замер идёт до полутора минут; человек ушёл и начал ввод — «Здоровье» не ложится поверх и ввода не закрывает."""
+    async with _on(sockdir) as h:
+        began, go, answer = _slow(FINE)
+        _mon(h).reset("state").answer_with("state", answer)
+        late = asyncio.create_task(h.press(OPEN))
+        await until(began.is_set)
+        ctx = h.dp.fsm.get_context(bot=h.s.bot, chat_id=UID, user_id=UID)
+        await h.say("привет")                             # человек написал другое
+        await ctx.set_state("probe:value")
+        go.set()
+        await late
+        assert await h.waiting(), "поздний экран закрыл ввод"
+        assert words.head(HOST) not in "".join(_card.bodies(h.s))

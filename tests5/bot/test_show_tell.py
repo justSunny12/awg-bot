@@ -26,7 +26,7 @@ from awgbot.bot.store import content, nav
 from awgbot.bot.tg import answers
 from awgbot.render import chat as words
 from awgbot.render.textfmt import rich
-from awgbot.render.textfmt.atoms import fail, toast_cap
+from awgbot.render.textfmt.atoms import TOAST_MAX, fail, toast_cap
 from tests5.bot._chat import BOT_ID
 from tests5.bot._msgs import CHAT, MENU, Rig
 
@@ -274,3 +274,14 @@ def test_marked_lights_the_value_of_the_named_row_only():
     assert rich.marked(body, "нет такой") == body == rich.marked(body, "")
     once = rich.marked(body, LIMIT)
     assert rich.marked(once, LIMIT) == once
+
+
+async def test_a_long_toast_of_success_fits_the_answer(rig):
+    """Домен до 253 знаков в словах «убран»: Telegram длинный ответ на нажатие отвергает, и об удавшемся действии человек
+    прочёл бы «внутренняя ошибка»."""
+    mid = await menu(rig)
+    for call in (outcome.done_here, outcome.done_anew):
+        cb = rig.tg.press(CHAT, mid)
+        with answers.track(cb):
+            await rig.run(call(cb, rig.db, ("main", 0), {}, toast="🗑 " + "a" * 253))
+    assert len(rig.tg.toasts) == 2 and all(len(t) <= TOAST_MAX for t in rig.tg.toasts)

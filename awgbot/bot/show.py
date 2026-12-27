@@ -37,7 +37,7 @@ from awgbot.bot.tg.body import NO_PREVIEW
 from awgbot.render import bar as bar_words
 from awgbot.render import chat as chat_words
 from awgbot.render.textfmt import rich
-from awgbot.render.textfmt.atoms import fail as fail_line, toast_cap
+from awgbot.render.textfmt.atoms import fail as fail_line, toast as fit, toast_cap
 
 log = logging.getLogger(__name__)
 # слово роли гостя: экраны и главная у него свои
@@ -311,6 +311,22 @@ def _refusal(words: str, again: tuple[str, ...], back: CancelCB) -> tuple[str, .
     return warn, rich.row(rich.button(chat_words.CLOSE, back.pack()))
 
 
+async def close_input(bot: Bot | None, db: Db, place: Place, state: FSMContext, data: Mapping[str, Any]) -> None:
+    """Диалог закрывается не из меню, а в живом меню висит его приглашение: на его место — экран-контекст, как у
+    «Отмены». Иначе присланное в него ушло бы не туда или осталось без ответа. Приглашения нет — только диалог."""
+    memo = await state.get_data()
+    await state.clear()
+    live = await db.run(nav.live, place)
+    if bot is None or live is None or not await db.run(content.asked, place, live):
+        return
+    parts = await screens.render(str(memo.get("ctx_kind") or "main"), int(memo.get("ctx_ref") or 0), data, place=place,
+                                 state=state, db=db)
+    if parts is None:
+        parts = await screens.render("main", 0, data, place=place, db=db)
+    if parts is not None:
+        await _on_live(bot, db, place, live, str(parts[0]), cast("InlineKeyboardMarkup | None", parts[1]))
+
+
 async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, toast: str = "", alert: bool = False,
                mark: str | tuple[str, ...] = "", fail: str = "", again: tuple[str, ...] = (), back: tuple[str, int] = ("main", 0),
                new: bool = False) -> bool:
@@ -338,7 +354,7 @@ async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, 
     else:
         await edit(press, db, text, markup)
     if said and press is not None:
-        await press.answer(toast_cap(fail) if fail else toast or None, show_alert=alert or bool(fail))
+        await press.answer(toast_cap(fail) if fail else fit(toast) if toast else None, show_alert=alert or bool(fail))
     elif fail and not layer:
         if press is not None:
             await answers.late(origin(press)[0], press.id, toast_cap(fail))
@@ -373,29 +389,31 @@ async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new:
     return True
 
 
+async def _on_live(bot: Bot, db: Db, place: Place, live: int, text: str, markup: InlineKeyboardMarkup | None) -> bool:
+    """Экран на месте живого меню `live`; не правится — `False`."""
+    try:
+        await body.edit(bot, place.chat, live, await _folds(db, place.chat, live, text, ""), markup)
+    except TelegramBadRequest as e:
+        # «без изменений» — экран уже такой (две ссылки за секунду): второе меню не нужно
+        if not _not_modified(e):
+            return False
+    except Exception:                                      # noqa: BLE001 — сообщение старое или удалено
+        return False
+    # приглашение к вводу было служебным, теперь это экран — уборка его не снесёт, а выданное над ним
+    # уходит; запись — одним заходом вне попытки правки: её сбой не повод слать второе меню поверх правленого
+    keys = await db.run(content.leave, place, live)
+    if keys:
+        await tidy.delete_many(bot, place.chat, keys)
+    return True
+
+
 async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
                      new: bool = False) -> None:
     """Готовый экран на месте живого меню или, с new, новым сообщением."""
     bot, place = _bot(message), Place.of(message)
-    chat = place.chat
     live = None if new else await db.run(nav.live, place)
-    if live is not None:
-        try:
-            await body.edit(bot, chat, live, await _folds(db, chat, live, text, ""), markup)
-            edited = True
-        except TelegramBadRequest as e:
-            # «без изменений» — экран уже такой (две ссылки за секунду): второе меню не нужно
-            edited = _not_modified(e)
-        except Exception:                                  # noqa: BLE001 — сообщение старое или удалено
-            edited = False
-        if edited:
-            # приглашение к вводу было служебным, теперь это экран — уборка его не снесёт, а выданное над ним
-            # уходит; запись — одним заходом вне попытки правки: её сбой не повод слать второе меню поверх правленого
-            keys = await db.run(content.leave, place, live)
-            if keys:
-                await tidy.delete_many(bot, chat, keys)
-            return
-    await _send_menu(bot, db, place, text, markup)
+    if live is None or not await _on_live(bot, db, place, live, text, markup):
+        await _send_menu(bot, db, place, text, markup)
 
 
 async def drop_pressed(cb: CallbackQuery, db: Db) -> None:
@@ -435,7 +453,7 @@ async def below(bot: Bot, db: Db, place: Place, *texts: tuple[str, InlineKeyboar
         await db.run(content.add, place, one.message_id, issued=0 if n else _moment(one))
 
 
-__all__ = ["NO_PREVIEW", "ask_over", "ask_typed", "back_to_context", "below", "content_out",
+__all__ = ["NO_PREVIEW", "ask_over", "ask_typed", "back_to_context", "below", "close_input", "content_out",
            "dim", "drop", "drop_pressed", "edit", "edit_nav", "gone", "keep_input",
            "leave", "mute", "origin", "over", "over_new", "over_typed", "send_menu", "send_menu_to", "show_parts",
            "show_screen", "sweep_keys", "tell"]

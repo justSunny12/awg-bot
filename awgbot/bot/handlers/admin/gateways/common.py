@@ -14,6 +14,7 @@ from awgbot.bot.keyboards.bar import bar
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.store import Db
+from awgbot.bot.tg import answers
 from awgbot.proto.errors import RemoteError
 from awgbot.render.textfmt.atoms import Toast
 
@@ -73,11 +74,16 @@ async def lost_typed(message: Message, db: Db, state: FSMContext, ctx: Mapping[s
 
 async def opened(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str, Any],
                  build: Callable[[], Awaitable[screens.Parts]]) -> None:
-    """Экран шлюза на месте нажатого; открытый ввод закрывается после чтений: отказ его не трогает."""
+    """Экран шлюза на месте нажатого; открытый ввод закрывается после чтений: отказ его не трогает. Пока шло чтение
+    (живой замер — до полутора минут), человек нажал или написал другое — экран, с которого он ушёл, не рисуется и ввода
+    не закрывает."""
     try:
         parts = await build()
     except RemoteError as e:
         await lost(cb, db, e, state, data)
+        return
+    if not answers.latest(cb):
+        await cb.answer()
         return
     await state.clear()
     await show.edit_nav(cb, db, *parts)

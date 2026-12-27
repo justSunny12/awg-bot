@@ -25,6 +25,7 @@ from awgbot.bot.handlers.admin.gateways import joining as handler
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
+from awgbot.bot.store import content, nav
 from awgbot.bot.store import live as records
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.proto import events as ev
@@ -305,3 +306,36 @@ async def test_a_silent_host_on_redraw_is_said_and_the_message_stays(sockdir, he
         h.modules["slots"].reset("join_command").refuse("join_command", "unavailable", {"via": "core", "code": "failed"})
         await h.press(GwJoinCB(action="cancel_no", slot=2, jid=JID), mid=NOTE_MID)
         assert _on(h) == before and h.answers[-1][1] is True
+
+
+async def test_an_unknown_outcome_leaves_the_command_and_the_buttons(sockdir, held):
+    """Агент не ответил в срок: заявка открыта, и ввести код или отменить её больше негде — кнопки остаются."""
+    async with stand(sockdir, served=SERVED) as h:
+        await _asked(h, held)
+        h.modules["slots"].refuse("join_code", "timeout", {})
+        await _typed(h, "AAAAAA")
+        assert chat.TIMED_OUT in _on(h)[-1] and CMD in _on(h)[-1]
+        assert GwJoinCB(action="code", slot=2, jid=JID).pack() in _on(h)[-1]
+
+
+async def test_a_join_not_read_before_the_code_keeps_the_input(sockdir, held):
+    """Не прочитана сама заявка: о коде агент не слышал — ввод жив, а не «исход неизвестен»."""
+    async with stand(sockdir, served=SERVED) as h:
+        await _asked(h, held)
+        h.modules["slots"].reset("join").refuse("join", "timeout", {})
+        await _typed(h, "AAAAAA")
+        assert await h.waiting() and h.modules["slots"].calls_of("join_code") == []
+
+
+async def test_the_code_button_takes_the_prompt_of_the_menu_away(sockdir, held):
+    """В меню открыт свой ввод (подпись, порт): присланное после «Ввести код» ушло бы агенту кодом, а не туда."""
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, held)
+        held["join"] = _join("connected", hosts=1)
+        ctx = h.dp.fsm.get_context(bot=h.s.bot, chat_id=UID, user_id=UID)
+        await ctx.update_data(ctx_kind=kb.LIST_KIND, ctx_ref=0)
+        nav.set_live(h.s.db, Place(UID), 4100)
+        content.add(h.s.db, Place(UID), 4100)
+        await h.press(GwJoinCB(action="code", slot=2, jid=JID), mid=NOTE_MID)
+        assert "probe-list" in _on(h, 4100)[-1] and not content.asked(h.s.db, Place(UID), 4100)
+        assert await h.waiting()

@@ -63,8 +63,8 @@ async def _layered(link: Link, join: Join, clock: Clock, *layer: str) -> str | N
     return None if said is None else joining.drawn(join, said, line)
 
 
-async def on_code(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext, link: Link, clock: Clock,
-                  **_: Any) -> None:
+async def on_code(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext, link: Link, clock: Clock, db: Db,
+                  **data: Any) -> None:
     slot, jid = callback_data.slot, callback_data.jid
     join = await _mine(link, slot, jid)
     if join is None:
@@ -77,7 +77,7 @@ async def on_code(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext,
     if text is None:
         await _gone(cb)
         return
-    await state.clear()
+    await show.close_input(cb.bot, db, show.origin(cb)[1], state, data)     # ввод в меню закрыт — и вид его тоже
     await state.set_state(GatewayJoinCode.value)
     await dialog.opened(state, CODE_KIND, slot)
     await state.update_data({SLOT: slot, JID: jid, MID: _mid(cb)})
@@ -108,6 +108,19 @@ async def _over(message: Message, link: Link, clock: Clock, join: Join, mid: int
 async def _end(message: Message, state: FSMContext, mid: int, text: str) -> None:
     await state.clear()
     await joining.put(message.bot, message.chat.id, mid, text)
+
+
+async def _unknown(link: Link, join: Join, clock: Clock, said: str) -> str:
+    """Исход кода неизвестен: заявка перечитана, и команда с кнопками остаётся на сообщении — ввести код или отменить
+    больше негде. Не перечиталась — кнопки без команды; заявки уже нет или код принят — одна строка: итог скажет ход."""
+    slot = int(join.slot)
+    try:
+        now = await _mine(link, slot, join.id)
+        text = None if now is None else await _layered(link, now, clock)
+        return rich.para(said) if text is None else rich.para(said) + text
+    except RemoteError as e:
+        errors.note(e, errors.kind_of(e))
+        return joining.brief(join, said) + kb.main(slot, join.id, joining.replacing(join))
 
 
 def _closed(verdict: JoinVerdict, join: Join) -> str:
@@ -142,11 +155,11 @@ async def on_typed(message: Message, state: FSMContext, db: Db, link: Link, cloc
     except RemoteError as e:
         unsure = errors.unsure(e)
         said = None if unsure is not None else _refusal(e)
-        if unsure is not None:
+        if unsure is not None and join is not None:
             errors.note(e, unsure)
-            await _end(message, state, mid, rich.para(errors.line(unsure)))
+            await _end(message, state, mid, await _unknown(link, join, clock, errors.line(unsure)))
             return
-        if said is None or join is None:
+        if said is None or join is None:                   # заявка не прочитана: о коде агент ещё не слышал
             await dialog.reopen(state, taken, CODE_KIND, slot)
             raise
         await dialog.reopen(state, taken, CODE_KIND, slot)
@@ -171,8 +184,8 @@ async def _verdict(message: Message, state: FSMContext, taken: dict[str, Any], l
     await _over(message, link, clock, verdict.join or join, mid, said)
 
 
-async def on_cancel(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext, link: Link, clock: Clock,
-                    **_: Any) -> None:
+async def on_cancel(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext, link: Link, clock: Clock, db: Db,
+                    **data: Any) -> None:
     slot, jid = callback_data.slot, callback_data.jid
     join = await _mine(link, slot, jid)
     if join is None:
@@ -185,7 +198,7 @@ async def on_cancel(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContex
     if text is None:
         await _gone(cb)
         return
-    await state.clear()
+    await show.close_input(cb.bot, db, show.origin(cb)[1], state, data)
     await dialog.opened(state, ASK_KIND, slot)
     await state.update_data({SLOT: slot, JID: jid})
     await joining.put(cb.bot, show.origin(cb)[1].chat, _mid(cb), text)
@@ -195,12 +208,12 @@ async def on_cancel(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContex
 async def on_cancel_yes(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext, link: Link, **_: Any) -> None:
     slot = callback_data.slot
     taken = await dialog.claim(state, ASK_KIND, slot)
-    join = await _mine(link, slot, callback_data.jid)
-    if join is None:
-        await state.clear()
-        await _gone(cb)
-        return
     try:
+        join = await _mine(link, slot, callback_data.jid)
+        if join is None:
+            await state.clear()
+            await _gone(cb)
+            return
         await _cancel(cb, link, join)
     except BaseException:
         await dialog.reopen(state, taken, ASK_KIND, slot)

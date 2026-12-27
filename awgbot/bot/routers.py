@@ -28,7 +28,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.bot import errors, paging, roles
 from awgbot.bot.agent import Link
-from awgbot.bot.handlers import cancel, door, guide, hide, home, rfaccess, stale
+from awgbot.bot.handlers import cancel, door, guide, hide, home, lost_input, rfaccess, stale
 from awgbot.bot.handlers.admin import broadcast, devices, gateways, overview, profiles, settings
 from awgbot.bot.handlers.client import devices as own_devices
 from awgbot.bot.handlers.client import subscriptions
@@ -52,7 +52,7 @@ def routers_for(word: str, show_main: stale.ShowMain | None = None) -> list[Rout
     main = show_main if show_main is not None else home.show_main
     return [paging.make_router(), lists_router.make_router(), hide.make_router(), cancel.make_router(),
             door.make_router(),
-            *_sections(),
+            *_sections(), lost_input.make_router(),
             stale.make_router(main)]
 
 
