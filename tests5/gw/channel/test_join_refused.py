@@ -30,10 +30,11 @@ def _over(ch, srv) -> None:
     assert ch.scene.entries("opened") == [] and ch.api.state().online is False, "отказ открыл сессию"
 
 
-@pytest.mark.parametrize("why", kinds.JOIN_WHY)
+@pytest.mark.parametrize("why", [*kinds.JOIN_WHY, "a_later_reason"])
 def test_a_refusal_as_the_first_word_reaches_the_pairing_part_with_its_reason(ch, why):
+    """И с причиной, которой этот шлюз ещё не знает: её назвал сервер новее."""
     srv = _asked(ch)
-    srv.say("join_refused", {"nonce": envelope.nonce_b64(srv.nonce), "why": why})
+    srv.raw_word("join_refused", {"nonce": envelope.nonce_b64(srv.nonce), "why": why})
     _over(ch, srv)
     got = ch.scene.words(PART)
     assert [(kind, body["why"]) for kind, body in got] == [("join_refused", why)], got

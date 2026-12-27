@@ -44,7 +44,7 @@ class Inbound:
             self._damaged(str(raw.get("t") or "")[:24], "first")
             return False
         if first.kind == "join_refused":
-            self._refused(raw, joining, table)
+            self._refused(first, joining, table)
             return False
         if first.kind == "need_release" or first.line != own_release.LINE:
             self._need(first, raw)
@@ -70,17 +70,14 @@ class Inbound:
     def _damaged(kind: str, why: str) -> None:
         log.warning("канал линка: первое слово сервера «%s» не по форме (%s)", kind, why)
 
-    def _refused(self, raw: dict[str, Json], joining: bool, table: parts_mod.Table) -> None:
-        log.info("канал линка: сервер отказал в сопряжении")
+    def _refused(self, first: First, joining: bool, table: parts_mod.Table) -> None:
+        """Отказ — по постоянной части слова, без разбора остального: код причины сервера новее этому шлюзу может быть
+        незнаком, а не узнать об отказе нельзя — команда подключения ждала бы своего срока."""
+        log.info("канал линка: сервер отказал в сопряжении (%s)", first.why)
         handler = table.handlers.get("join_refused")
         if not joining or handler is None:
             return
-        try:
-            msg = kinds.parse("server", raw)
-        except kinds.WordError as e:
-            log.warning("канал линка: отказ сопряжения не по форме (%s)", e.field or e.why)
-            return
-        handle(msg.kind, handler, msg.body)
+        handle(first.kind, handler, {"why": first.why})
 
     def _need(self, first: First, raw: dict[str, Json]) -> None:
         live = self._ctx.live
