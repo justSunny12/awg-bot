@@ -44,6 +44,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.store import meta, open_store
 from awgbot.proto.fdio import read_fd as read
 from awgbot.proto.errors import RemoteError
+from awgbot.bot.tg import pace as tg_pace
 from awgbot.bot.tg.alive import Alive
 from tests5.bot._agent import Agent, sockdir, until  # noqa: F401 — фикстура
 from awgbot.bot.store import sent as sent_journal
@@ -462,11 +463,15 @@ async def test_a_stop_with_a_429_retry_waiting_ends_within_the_step_and_takes_it
     async with stand(sockdir, _tg()) as s:
         s.run(step_s=0.2)
         await until(lambda: s.polls() >= 1 and "spawn" in caught)
+        # темп стендов не спит (`conftest`), а повтор здесь обязан ждать: иначе он кончится сам раньше остановки
+        monkeypatch.setattr(tg_pace.of(caught["bot"]), "sleep", asyncio.sleep)
         caught["spawn"](heal._retry_later(caught["bot"], caught["db"], 5550001, 101, heal.RETRY_MAX_S,
                                           now=datetime.now(timezone.utc), tz=timezone.utc, aged="keep"))
         await until(lambda: _retries() != [])
         retry = _retries()[0]
         loop = asyncio.get_running_loop()
+        await asyncio.sleep(0.05)
+        assert not retry.done()
         t0 = loop.time()
         s.stop.set()
         assert await s.code() == 0
