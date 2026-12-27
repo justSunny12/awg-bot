@@ -403,12 +403,12 @@
   [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
 
 ### cl.help.below — ❓ Как подключить из-под ключа — ниже него, ключ без кнопок
-> press h:below
+> press g:root:0:1:link
 + send #2
 <p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Как подключить</b></p>
 <p>❓ <b>Как подключить</b> — какое у тебя устройство?</p>
-<tg-button-row><tg-button type="callback_data" data="h:apple">🍎 iPhone / iPad</tg-button><tg-button type="callback_data" data="h:android">🤖 Android</tg-button></tg-button-row>
-<tg-button-row><tg-button type="callback_data" data="h:windows">🪟 Windows</tg-button><tg-button type="callback_data" data="h:mac">🍏 Mac</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="g:apple:0:1:link">🍎 iPhone / iPad</tg-button><tg-button type="callback_data" data="g:android:0:1:link">🤖 Android</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="g:windows:0:1:link">🪟 Windows</tg-button><tg-button type="callback_data" data="g:mac:0:1:link">🍏 Mac</tg-button></tg-button-row>
   [•🏠 | m:main] [💳 Подписка | m:info] [📱 | m:devices]
 - markup off #1
 ~ (пустой ответ)
@@ -426,3 +426,32 @@
 </table>
 <tg-button-row><tg-button type="callback_data" data="m:gen_link">🔗 Ссылка</tg-button><tg-button type="callback_data" data="m:gen_qr">🔳 QR</tg-button><tg-button type="callback_data" data="m:gen_file">📄 Файл</tg-button></tg-button-row>
   [•🏠 | m:here] [💳 Подписка | m:info] [📱 | m:devices]
+
+### cl.help.below.end — гайд из-под ключа: установил — сразу «Подключаемся», устройство не спрашивается
+> press g:android:99:1:link
+= edit #1
+📶 <b>Подключаемся</b>
+
+1. Скопируй ссылку выше и вставь её в AmneziaVPN.
+2. Нажми большую кнопку подключения в приложении.
+3. Проверь: открой любой заблокированный сайт.
+
+Работает — значит всё готово! 🎉
+  [⬅️ Назад | g:android:0:1:link]
+  [🏠 Главная | m:main]
+~ (пустой ответ)
+
+### cl.help.below.end.apple — гайд из-под ключа, iPhone: «Подключаемся» со шторкой
+> press g:apple:99:1:link
+= edit #1
+📶 <b>Подключаемся</b>
+
+1. Скопируй ссылку выше и вставь её в AmneziaVPN.
+2. Нажми большую кнопку подключения в приложении.
+3. Проверь: открой любой заблокированный сайт.
+
+Работает — значит всё готово! 🎉
+  [⬅️ Назад | g:apple:5:1:link]
+  [🎛 VPN в шторку | g:toggle:0:0:]
+  [🏠 Главная | m:main]
+~ (пустой ответ)

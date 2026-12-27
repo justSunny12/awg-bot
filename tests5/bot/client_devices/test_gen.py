@@ -10,8 +10,7 @@ import dataclasses
 import pytest
 
 from awgbot.agent.blocks.model import DeviceClosure
-from awgbot.bot.callbacks import DeviceCB, FriendCB, HelpCB, Menu
-from awgbot.bot.keyboards.issue import BELOW
+from awgbot.bot.callbacks import DeviceCB, FriendCB, GuideCB, Menu
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.render import device_label
 from awgbot.render import issue as words
@@ -58,7 +57,8 @@ async def test_under_the_key_there_are_the_guide_below_it_and_the_main_of_the_ro
             dp, _ = await section(s, [device(3)] if own else [], held=held)
             await press(s, dp, "m:gen_link" if own else "fr:gen_link:0")
             markup = sent(s, "sendMessage")[-1].reply_markup
-            assert [b.callback_data for r in markup.inline_keyboard for b in r] == [HelpCB(platform=BELOW).pack(), home.pack()]
+            guide = GuideCB(guide="root", dev=3 if own else int(held[0].device.id), kind="link")
+            assert [b.callback_data for r in markup.inline_keyboard for b in r] == [guide.pack(), home.pack()]
 
 
 @pytest.mark.parametrize("action", ["gen_link", "gen_qr", "gen_file"])

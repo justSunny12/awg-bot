@@ -179,8 +179,7 @@ class ReassignCB(CallbackData, prefix="ra"):
 
 
 class HelpCB(CallbackData, prefix="h"):
-    """Меню помощи с настройкой. platform: apple|android|windows|mac|skip|root;
-    below — то же, что root, но новым сообщением под нажатым: над гайдом остаётся ключ.
+    """Меню помощи с настройкой. platform: apple|android|windows|mac|skip|root.
     У гостя те же кнопки: роутер гайдов принимает обе роли."""
     platform: str
 
@@ -193,11 +192,11 @@ class DelDeviceCB(CallbackData, prefix="dd"):
 
 
 class GuideCB(CallbackData, prefix="g"):
-    """Навигация по визарду-гайду. guide: apple|android|windows|mac|connect|
+    """Навигация по визарду-гайду. guide: root (выбор платформы)|apple|android|windows|mac|connect|
     connect_apple|toggle.
     step — номер шага (с 0). Состояние в callback, не в FSM — переживает рестарт.
-    Для шага подключения (connect): dev — id выбранного устройства, kind — способ
-    выдачи (link|qr|file); пусто вне этого шага."""
+    dev — устройство: выбранное (connect) или то, у которого открыт гайд (во всех его кнопках);
+    kind — способ выдачи (link|qr|file): у connect — какой выдать, у прочих — каким уже выдан."""
     guide: str
     step: int = 0
     dev: int = 0
@@ -287,10 +286,12 @@ class GwJoinCB(CallbackData, prefix="gwj"):
 
 class GwFormerCB(CallbackData, prefix="gwf"):
     """Прежнее устройство после замены шлюза — вопрос в итоге сообщения подключения: drop («🗑 Удалить»), keep
-    («Оставить»). device — это устройство, slot — слот замены."""
+    («Оставить»). device — это устройство, slot — слот замены, sign — отпечаток имени: после восстановления из чужой
+    копии под этим номером может стоять другое."""
     action: str
     device: int
     slot: int
+    sign: str
 
 
 class GwMarkCB(CallbackData, prefix="gwm"):

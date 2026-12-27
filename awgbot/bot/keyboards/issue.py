@@ -10,11 +10,11 @@ from typing import Final
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import DeviceCB, HelpCB, Menu
+from awgbot.bot.callbacks import DeviceCB, Menu
+from awgbot.bot.keyboards.guide import route
 from awgbot.render import issue as words
 from awgbot.render.panel.client import HELP
 
-BELOW: Final = "below"                                      # гайд новым сообщением: ключ над ним остаётся
 SCREEN: Final = "pick"                                      # имя списка выбора у листания
 ACTIONS: Final = ("gen_link", "gen_qr", "gen_file")         # действия кнопок выдачи, по порядку ряда
 _LABELS: Final = dict(zip(ACTIONS, (words.LINK, words.QR, words.FILE)))
@@ -37,9 +37,10 @@ def device_row(device: int) -> list[tuple[str, ui.Cb]]:
     return [(_LABELS[a], DeviceCB(action=a, device_id=device)) for a in ACTIONS]
 
 
-def finisher(menu: ui.Cb, *, guide: bool) -> InlineKeyboardMarkup:
-    """Выход под выданным содержимым — на главную `menu`; `guide` — у кого есть гайд: он откроется ниже ключа."""
-    return ui.rows((HELP, HelpCB(platform=BELOW)) if guide else None, ui.home(menu))
+def finisher(menu: ui.Cb, device: int = 0, kind: str = "") -> InlineKeyboardMarkup:
+    """Выход под выданным содержимым — на главную `menu`; у кого есть гайд — и он: откроется ниже ключа и будет знать, чьё
+    это устройство и чем выдан код."""
+    return ui.rows((HELP, route.root(device, kind)) if device else None, ui.home(menu))
 
 
-__all__ = ["ACTIONS", "BELOW", "SCREEN", "device_row", "finisher", "kind", "menu_pairs"]
+__all__ = ["ACTIONS", "SCREEN", "device_row", "finisher", "kind", "menu_pairs"]

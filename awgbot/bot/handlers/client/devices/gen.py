@@ -54,7 +54,7 @@ def way(cb: CallbackQuery, link: Link, clock: Clock, who: Who) -> issue.Way:
         """Своё, пока не отдано другу, или переданное смотрящему: ключ отданного — у того, кто им пользуется."""
         return d.holder == who.holder if d.holder is not None else True
     return issue.Way(menu=home, mine=mine, nothing=terms.NOTHING_HELD if common.guest(who) else Toast.add_device_first, pick=pick,
-                     keyless=keyless, finisher=issue_kb.finisher(home, guide=True))
+                     keyless=keyless, finisher=lambda device, kind: issue_kb.finisher(home, device, kind))
 
 
 async def on_menu(cb: CallbackQuery, callback_data: Menu, state: FSMContext, db: Db, link: Link, who: Who,

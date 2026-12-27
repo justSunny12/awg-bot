@@ -146,10 +146,10 @@
 > press fr:gen_link:0
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXtbtowFH0VlL-jlCSkdEj9wQpSTCWUFnWsJVVkEpdGJE4WG0pBSH2VvcKkvUf3RvMXTid3UjtC4ptzjk98net4Z8UFpjDFqCJWrzHbWfBxwYKdNYpZY1nNhjXKU1zHcHOIJ7aOHB25OuocIl_rfK3ztc7XOqB1QOuA1oFa5x2iDBIasQTuUz5maxfiBvuFbOwhuw-t0GpqiCXxBgg3BjixTcgxIdeEOgbkm16-6eWbXr7pBUwvYHoB0wu84eUZEMyy4hElUVoSzs0kLrl2SxzHba2XeK_HIYncaac4SxGmIJGP-HSCO3kAk7gzcMnN7dK73Eyug84CdK9GmzUqnx66wyuXboLp6dmr4UgTNhrpYrdbpy275ZiKskrX0RI9SV217S7c_te1_Xm6OV19Gy4HA6-spvltvNzejNPpdb51xt_ti-58-MbTytW8tvrfgYtylBYzgCmq7mGM7sIQ95OkQoQ0zhqHbI5dh-GD8YRjLXE0WcAn22ZEwFKDFF2gJ8Z_KLMQj2LWh7es7g8R3MhoYqvWUa2r2o5sfcX7ivcV7yseKB4oHigeHHhPtuw_CxCqePLBap6lsUylfzn88s7zTEwDIg-wQonqvQDn7zx5776saxDwideF3GyI2g3xECdlkWLKyB6_D9iHMCWUVcMFQiXM0jVilOMduR7PqH7PDwWhY5gjYyHldKVq1u2evMJL7cxqDJWR8JZKaf9KWlSUM-0aIcu6Mj80A7UrQdUaVX8X-YdeBVvpe_7Z5cPj39u2uKkKWsRFFq15foXYKRxOkNUcIxpBWfUcVmUvutEKYsKNImHA6VVSWntG6R2JgzDHaJvCI7YtOdb-jtEJuoerjJ7_UyU0JK7SkqrxvPx4-fX7-eUnvzZsIcBE7DZq1SnIkZBYfxw6vGOx3-z_AAlU_r0</code>
+<code>vpn://AAAHLHjanVXrbpswGH0VxO80CdC0VaT-YGlUnN5YI7VaQ4UccFoaYih2bo0i7VX2CpP2Ht0bzTecTu6kdiHgj3OOD_7MZ7yxkwJTmGFUEbtrjTY2XD6wYGMPEtbYdsOyB7MM72K4quOhoyNXR56O9uso0LpA6wKtC7QOaB3QOqB1YKfr1FEOCY1ZApOMj9neRNhiv4iNPWL3kR3ZDQ2xJN4B4coAh44JuSbkmdC-AQWmV2B6BaZXYHoB0wuYXsD0Au94dQwI5nmxRGmclYRzI4lLrt0UR6ut9RLvdjkkkXvtlOQZwhSk8hGHL6DXu_uG_enTXd-nnefw9iY_HBxdn1a3F7feuN2CneJ0Qf3V9PjNcKQJG410cdrNo6bTdE1FWWWLeIrWUuder73Hk0n__PL8-ekmcdPZwDm4asPwZO6TPri6WKfFOV628t57Tyvn453V_w5clKO0GAFMUTWBCbqPIuynaYUIsY6tOpuW5zL85HLIsaY4Gizgk-0wImSpQYrO0Jrxn8oswoOE9eEtq_s6gisZDR3Vuqr1VLsv20DxgeIDxQeKB4oHigeKBzXfkS37j0KEKp58OB_nWSJT8b_2v3zwPBbTgMgjrFCqej-A3gdP3tuXdQ1CPvG6kBuWqN0I93FaFhmmjOzy-5B9CDNCWTWcIVTCPFsgPvmdPa_DM9q958eC0Es4Q8ZCmtG5qlnv8OANXmpnVmOojIW3qlph_0ZaVJQz7R1CprvK_NQM7FwJqhao-rvIP_Uq2Erf8s8uHx7_3rbFTVXQIinyeMHzK8RO4XKCzMcY0RjKquewKnvRjVYQE24UCwNOz9PS3jJK70gchDOMXjK4x7Yl197eMzpFEzjPae-fKqEhSZWVVI3n9cfrr9_fX3_yq-UIASZit1GrTkGuhMT641D9jsV-s_0D9Df9tw</code>
 
 ☝️ Ссылка для устройства «Телефон Артёма» — скопируй и вставь в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:link]
   [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
@@ -182,7 +182,7 @@
 - delete #1
 + animation #2
 🔳 QR для устройства «Ноутбук Артёма» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:2:qr]
   [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
@@ -194,10 +194,10 @@
 > press fr:gen_link:1
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXrTtswGH2VKr9LaZJeWCV-FOhkgygZVSemBlUmMZCROpnt9KpKe5W9wqS9B3uj-VaXyUyCNU385ZzjE3_O53jjJQXhKCOYMq9Xm2w8tHgQwcY7T0TjefWadz7LyD5Gy1088m0U2Ci0UWsXAasDVgesDlgdtDpoddDq4F7X3kU5YnwqErjP5Ji9TUxq4heLscfiPvZir24hkcQrIFo64Mh3ocCFQhdqORBwvYDrBVwv4HpB1wu6XtD1gq94tR0I5XmxwOk0K5nkJhrXXLOhjsOm1Wu815OQRm6tU5JnmHCY6kd0O3icVKw7-wxb46JaDXh7cdX5Orxp084HdDlaDsATzcKjm8XD8YvhaBMxGu3iNxtHDb8RuIqSZvPpE15pXVaB5NuX6xDgcP3xGnSH3VE0PorQxapz1Yf9wUl5Nr8E5KpYj195Wlnd7a3-d-CqHLXFBBKO6T1K8G0ck36aUsxY7bi2y-YwDAR-NhxJrKGOugjkZPuCiERqiOMLvBL8uzKLyXki-shW1P0uQksdjXzTBqYNTdvSLTA8MDwwPDA8NDw0PDQ83PFt3Yr_JMKYyuSj6i7PEp1K_9Pg5I3nsZoGzB4Rxanp_QBP33jK3n1d1zCSE28LuV5TtRuTAUnLIiNckD15H4kPYca4qIYLjEuUZ3MsqKB9ELZlRvv3_FgwPkQz7CykGa9MzYbdzgu8tM6ixnA5Vd5aqe1fSAvKJdPcI-xpX5nvmoG9K8N0junfRf6uVyFW-lZ-duXw5Pe2qW5owYukyKdzmV-hdopAEqy6I5hPka56CZuyV904RYRJo6kykHSVlt5WUHZHkiCaEbzO0IHYlgJveyvoFN-jKuen_1QpDUtoVnIznucfz79-f3_-Ka81XwkIU7uNWXUGCjSk1p-Edu9Y7TfbP_xK_h0</code>
+<code>vpn://AAAHLHjanVXtTtswFH2VKH9XSpO2DCrxowRETBGEdQhQgyqTuCEjdULstIWq0l5lrzBp78HeaP6Kw2QmwZomvjnn-MTXuY7XdpRjClOMSmIPrMnahsuEBWv7JGKNbbcs-2Se4iaGqzoeOzpyddTVUa-OfK3ztc7XOl_rgNYBrQNaBxpdv44ySOiUJTBL-ZjtdYgt9gvZ2EN2H9qh3dIQS-INEK4McOyYkGtCXRPqGZBvevmml296-aYXML2A6QVML_CGV9-AYJblSxRP04JwbiJxyXXa4tjuaL3EBwMOSeRWO0VZijAFsXzE1-OrM_xYjc6TfJhfLw4-fZuNR8dXl73KLfbmO49kNj9f3lx6Oz7ZfzUcacJGI12cTnu37bRdU1GU6WL6gJ6kLohI4IHnFShwnFz0T71zb7l3vZsk6U305fLwykejh5skWXmnR288rajuGqv_HbgoR2kxAZiicgYjdBuGeBjHJSLE2rfqbLa7LsMPz8Yca4ujxQI-2Q4jApYapGiEnhj_ocxCfBKxPrxldV9HcCWjsaNaV7Vd1fZk6yveV7yveF_xQPFA8UDxoOb7smX_SYBQyZMPqrssjWQqw4ujg3ee-2IaELmHJYpV7wR47zx576GsaxDwideF3LJE7Yb4CMdFnmLKyAG_D9iHMCWUVcMIoQJm6QIxyu1vdfs8o-Y93-eEnsE5MhbSnFaqZrufd17hhXZmNYaKqfCWSmn_SpqXlDOdBiEPTWV-aAYaV4LKBSr_LvIPvQq20jf8s8uHx7-3HXFT5jSP8my64PnlYqdwOUGqO4zoFMqq57Aqe9GNlhATbjQVBpyu4sLeMErvSByEc4yeU7jFtiXX3twyOkYzWGXU-6dKaEhUpgVV43n58fLr9_eXn_xqOUKAidht1KpTkCshsf44VL9jsd9s_gCJhQBQ</code>
 
 ☝️ Ссылка для устройства «Телефон Артёма» — скопируй и вставь в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:link]
   [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 
@@ -206,7 +206,7 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон Артёма» — открой его в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:file]
   [🏠 Главная | fr:refresh:0]
 ~ (пустой ответ)
 

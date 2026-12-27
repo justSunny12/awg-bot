@@ -57,7 +57,7 @@ class Way:
     pick: Callable[[read.Stock, str], Awaitable[screens.Parts]] | None = None    # выбор под действие; None — не с главной
     keyless: Callable[[Device], Awaitable[screens.Parts]] | None = None          # вместо выдачи устройству без ключа
     held: bool = True                                   # под выдачу идут и переданные человеку
-    finisher: InlineKeyboardMarkup | None = None        # выход под выданным; None — дальше ведёт раздел
+    finisher: Callable[[int, str], InlineKeyboardMarkup] | None = None   # выход под выданным (устройство, вид); None — дальше ведёт раздел
     mine: Callable[[Device], bool] | None = None        # чьи устройства выдаёт экран (`one`); None — решает агент
 
 
@@ -99,7 +99,9 @@ async def _give(cb: CallbackQuery, db: Db, link: Link, d: Device, action: str, w
         await cb.answer(chat_words.STALE_MENU)
         return None
     try:
-        await issue.send(target, db, cfg, title(d), kb.kind(action), finisher=way.finisher, gone=gone)
+        kind = kb.kind(action)
+        await issue.send(target, db, cfg, title(d), kind, gone=gone,
+                         finisher=None if way.finisher is None else way.finisher(int(d.id), kind))
     except Exception as e:                                 # noqa: BLE001 — нажатого уже нет: без меню не оставить
         bot, place, _mid = show.origin(cb)
         if gone is not None:

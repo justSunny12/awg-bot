@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from awgbot.bot.callbacks import DeviceCB, GraceCB, HelpCB, HideCB, NoteCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import DeviceCB, GraceCB, GuideCB, HideCB, NoteCB, SetCB, UpdateCB
 from awgbot.bot.events import actions
 from awgbot.proto import events_load as el
 from awgbot.render import chat, notice
@@ -73,7 +73,7 @@ def test_device_added_gives_the_issue_row_and_help():
     m = actions.markup(("open:device",), {"device": {"id": 9, "name": "D"}})
     assert [DeviceCB.unpack(x) for x in _data(m)[0]] == [DeviceCB(action=a, device_id=9)
                                                          for a in ("gen_link", "gen_qr", "gen_file")]
-    assert _data(m)[1] == [HelpCB(platform="root").pack()] and _layout(m)[2] == [chat.HIDE]
+    assert _data(m)[1] == [GuideCB(guide="root", dev=9).pack()] and _layout(m)[2] == [chat.HIDE]
 
 
 def test_the_restore_report_gets_no_list_button():

@@ -44,7 +44,7 @@ async def _card(d: Any) -> Any:
 
 
 def _way(**kw: Any) -> issue.Way:
-    return issue.Way(**{"menu": MENU, "nothing": NOTHING, "pick": _pick, "keyless": _card, "finisher": FINISHER, **kw})
+    return issue.Way(**{"menu": MENU, "nothing": NOTHING, "pick": _pick, "keyless": _card, "finisher": lambda _device, _kind: FINISHER, **kw})
 
 
 @pytest.fixture

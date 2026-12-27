@@ -30,7 +30,7 @@ async def on_device(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContex
     async def keyless(d: Device) -> screens.Parts:
         return card.parts(clock, await card.seen(link, who, int(d.id)), arrows=arrows)
     await issue.one(cb, db, state, link, callback_data.device_id, callback_data.action,
-                    issue.Way(menu=MAIN, keyless=keyless, finisher=issue_kb.finisher(MAIN, guide=False)))
+                    issue.Way(menu=MAIN, keyless=keyless, finisher=lambda _d, _k: issue_kb.finisher(MAIN)))
 
 
 def make_router() -> Router:

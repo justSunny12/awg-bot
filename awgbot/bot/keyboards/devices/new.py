@@ -5,8 +5,9 @@ from __future__ import annotations
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import ClientCB, DeviceCB, HelpCB, Menu
+from awgbot.bot.callbacks import ClientCB, DeviceCB, Menu
 from awgbot.bot.keyboards import issue
+from awgbot.bot.keyboards.guide import route
 from awgbot.bot.keyboards.profiles.terms import cancel
 from awgbot.render.devices import new as words
 from awgbot.render.panel import client as panel
@@ -19,7 +20,7 @@ def whom(*, friend: bool) -> str:
 
 
 def created_kb(device: int) -> InlineKeyboardMarkup:
-    return ui.rows(issue.device_row(device), (panel.HELP, HelpCB(platform="root")), ui.home(Menu(action="main")))
+    return ui.rows(issue.device_row(device), (panel.HELP, route.root(device)), ui.home(Menu(action="main")))
 
 
 def admin_created_kb(device: int) -> InlineKeyboardMarkup:

@@ -71,10 +71,10 @@
 > press d:gen_link:1
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXtbtowFH0VlL-jlCRlbEj9AV27GKY2E1unilTIJKakBCe1HaBFSHuVvcKkvUf3RvNXnE7upHaExDfnHJ_4OtfxzolzzGCKEaFOrzHZOXBzw4OdM4x54zjNhjNcpbiO4baKx66JPBP5JjqqosDoAqMLjC4wOmB0wOiA0YFa16miDFI25QnMUzFmZxfhBv9FfOwRv4-cyGkaiCfxDAi3Fjh2bcizId-GjiwosL0C2yuwvQLbC9hewPYCthd4xqtjQTDL8g1KpmlBBTdRuOLaLXkcto1e4b2egBRybZziLEWYgUQ94g249L9Q4l6NB6MNejjcMG94Fi5zNOjcDkaD_JJc0vJ0-2l9dnX8ZDjKhI9Gubjt1ruW2_JsRUHS9XSJ7pVulSyDm_48HOJRt3uR-WUcfhwR9-4C5IOHb-_TbXY3v50tut3F12eeVpSz2up_By7LUVlMAGaIzGGMrqMI95OEIEobx40qm0Pf4_iH87HAWvJo8kBMtsuJkKcGGRqhe86_KrMID2PeR7S87qsIblU0dnXr6dbX7ZFqA80Hmg80H2geaB5oHmgeVHxHtfw_CREiIvmwnGVprFLpfz4dvPA8ltOA6AISlOjeN-Dkhafo3Vd1DUIx8aaQmw1ZuxE-xUmRp5hxsifuQ_4hTCnj1TBCqIBZukac8joHfkdkVL_nRU7ZOVwhayGtWKlr1u--fYIXxpnXGCqm0lsplf0TaU6YYNo1Qpd1Zb5qBmpXisgakb-L_FWvgq_0vfjsiuGJ721b3pCc5XGeTdciv1zuFJ4gaDnDiE2hqnoB67KX3RiBmAqjqTQQdJkUzp5TZkcSIFxh9JDCA74tec7-mtMJmsMyYyf_VEkNjUlaMD2exx-Pv35_f_wprg1XCjCVu41edRryFCTXn4Cqdyz3m_0fFMQABg</code>
+<code>vpn://AAAHLHjanVXtbpswFH0VxO80CZCsVaT-SNJuOOlHuqzSplAhB5zGKjEMm7RdFGmvsleYtPfo3mj-wnRyJ7ULAV_OOT74mmu8c5OcMIgJKqk7cBY7F97f8mDnThLeuG7LcScbTJoYPtTx3DORb6LARL06Co0uNLrQ6EKjA0YHjA4YHWh0_TrKIGUxT2CFxZjdXUQc_ov42CN-H7mR2zIQT-IFED5Y4NyzId-GAhvqWVBoe4W2V2h7hbYXsL2A7QVsL_CCV9-CYJbl9yiNcUEFt1C44rpteXS6Rq_wwUBACrkxTkmGEWEgVY8AuAvW42rVPyrPUCdA26zH0sm8c5iNQXB7PZ0gXF3PvLDwzo-fDUeZ8NEoF6_bPmp7bd9WFCXexnfoUenmo_dXnvdldDYZfv6At71JXj6O1uBs-vFkSVKQroKTrxt4_umSJS88raiWjdX_DlyWo7JYAMJQuYIJuokiMkzTElHqHDt1Np3A5_jJxVxgbXm0eCAm2-PEjKcGGZqiR86_KbOITBLeR7S87usIPqho7unW122g255qQ82Hmg81H2oeaB5oHmge1Hxftfy_mCFUiuRn1TLDiUpleHU6euV5LKcB0TUsUap734LxK0_Re6jqGszExJtCbjmydiNyStIix4RxciDuZ_xDiCnj1TBFqIAZ3iJO-f2DoC8yat7zOqfsAm6QtZA2rNI1Gxy-e4YXxpnXGCpi6a2Uyv6ZNC-ZYLoNQu-aynzTDDSuFJVbVP5d5G96FXyl78VnVwxPfG-78qbMWZ7kWbwV-eVyp_AFQaslQSyGquoFrMtedmMlJFQYxdJA0FVauHtOmR1JgHBD0DcMD_i25Lv7G06naAWrjI3_qZIampS4YHo8Tz-efv3-_vRTXB1PCgiVu41edRryFSTXn4Dqdyz3m_0fVTf84Q</code>
 
 ☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:link]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -361,10 +361,10 @@
 > press d:gen_link:1
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXtbtowFH2VKL8phJC0G1J_sJYuDl1Lx1SmkioyiYGM4ESxoR8Iaa-yV5i09-jeaP6K6eROakdIfHPO8Ymvcx1v7aTAFGYYVcTuWpOtDe_mLNjaYcIa225YdrjK8D6G93U8auvI1VFHR14dBVoXaF2gdYHWAa0DWge0Dux1fh3lkNCYJTDL-JjtbYQt9ovY2CN2H9mR3dAQS-IFEN4b4KhtQq4JdUzIM6DA9ApMr8D0CkwvYHoB0wuYXuAFL9-AYJ4XdyiNs5JwbiJxyTlNcbQcrZd4t8shidxqpyTPEKYglY8o38-Dy2U57n_zzgf98AbhFC5ddA1v6MfHsXd2fbo4T04H0-nZ8vjZcKQJG410aTvNd8120zUVZZVt4iV6kLqv0Cvmbto6mn0i4XLkOVfT3sVn_7Ba9PEXFyLfcc9HYdgaj70Xnlaup3ur_x24KEdpMQGYomoGE3QbRbiXphUixDq26mxaHZfhpxcjjjXF0WABn-w2I4YsNUjRAD0w_k2ZRThMWB_esrqvI3gvo1Fbta5qO6r1ZBsoPlB8oPhA8UDxQPFA8aDmfdmy_2SIUMWTH66neZbIVHpX_Q-vPI_FNCCygBVKVe85OHnlyXv3ZF2DIZ94XcgNS9RuhPs4LYsMU0Z2-f2QfQgzQlk1DBAqYZ5tEKNc_6Dj84z273lREHoBV8hYSCu6VjXbOTp8hpfamdUYKmPhLZXS_pm0qChnnD1ClvvKfNMM7F0Jqjao-rvI3_Qq2Erf8c8uHx7_3jripipokRR5vOH5FWKncDlB1lOMaAxl1XNYlb3oRiuICTeKhQGn12lp7xildyQOwhVGjxk8YNuSa-9uGZ2iGVzn9OSfKqEhSZWVVI3n6cfTr9_fn37yq9UWAkzEbqNWnYJcCYn1x6H6HYv9ZvcHt1n8MQ</code>
+<code>vpn://AAAHLHjanVXtbtowFH2VKH9HIQllRUj9Qb-woWpBrFMrUiE3cSFq4mSxQwsIaa-yV5i09-jeaP7CMLmT2hES35xzfOLrXMdrN8oJQwnBJXU7zmTtoucZD9ZuP-KN69Yct58lZBejl2089k0UmKhposNtBIwOGB0wOmB00Oig0UGjgztdaxuliLIpT-AxEWN21yFx-C_kYw_5feiGbs1APIk3QPRigWPfhgIbatrQoQUB2wvYXsD2ArYXtL2g7QVtL_iGV8uCUJrmzzieJgUV3EThivPq8mh4Rq_wTkdACrk3TlGaYMJgrB7RXn1bNr7k_WHvdj7_en40avfalyNW4KyH2nfZ6PLoJvCyxt2Zd3O8NxxlwkejXHyv3q779cBWFGWymD7hpX5ar3ymFc0G3YtGvDq57qL2pwSA26dgNveW3grcNC4HFxiAweyNpxXVw57Vfw5clqOymEDCcPmIInwfhqQbxyWm1Dl2ttk0mgHHz67GAqvLo8YDMdk-J4Y8NcTwAC85_6HMQtKPeB_R8rrfRuhFRWNft4Fum7o9VC3QPNA80DzQPNQ81DzUPNzyLdXy_2SIcSmSH1YPaRKpVLqj85N3nsdyGjCdoxLHuvcMnr7zFL27qq7hUEy8KeSaI2s3JOckLvKEME52xP2QfwgTyng1DDAuUJosMKeC1kGzJTLaved5TtkVyrC1kDJW6ZptHn3ewwvjzGsMF1PprZTKfk-al0ww3g6hT7vK_NAM7FwpLhe4_LvIP_Qq-ErfiM-uGJ743nrypsxZHuXpdCHyy-VOEQiCVg8EsylSVS9gXfayGysRocJoKg0EXcWFu-GU2ZEEiDKCVwk64NtS4G7uOR3jR1Sl7PSfKqmhUZkUTI_n9cfrr9_fX3-Kq-NLAaFyt9GrTkOBguT6E9D2Hcv9ZvMHbPL8VQ</code>
 
 ☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:link]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -373,7 +373,7 @@
 - delete #1
 + animation #2
 🔳 QR для устройства «Телефон» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:qr]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -382,7 +382,7 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:file]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -390,10 +390,10 @@
 > press d:gen_link:5
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXrbtowGH2VKH9HgYQyNqT-4NbZRauCmLR1pIpM4pa0wYlsc-kQ0l5lrzBp79G90XzDdHIntSMk_nLO8Yk_53O889OScJQTTJnf9WY7H21uRbDzL1LR-H7N8y-WOTnGaHuIp4GNQhu1bHR6iIDVAasDVgesDlodtDpodfCoax-iAjGeiARucjlmfxcTT_xiMfZY3Md-7NcsJJJ4BkRbB5wGLhS6UMuFTh0IuF7A9QKuF3C9oOsFXS_oesFnvNoOhIqi3OAsySsmuZnGNdesq6PRtHqNd7sS0si1dUqLHBMOM_2IER316bgzfkP5AgyuGn06_8CiNeBkuIToftLo3UVLdk57o6uzJ8PRJmI02iVo1t_Vg_pbV1HRfJ3c4wetGweNbHBeDkg0Hm5B58vnMe28D6eTq0UJJuHlmw7-NPz4dXvX32yeeVq1mh-t_nfgqhy1xQwSjukNSvF1HJNellHMmHfmHbJptEKBDy-nEquroyYCOdmBICKRGuJ4jB8E_6rMYnKRij6yFXV_iNBWR9PAtKFpW6Y91S0wPDA8MDwwPDQ8NDw0PDzwbd2K_yzCmMrko9W8yFOdSm8y6r_wPFPTgNkCUZyZ3rdw8MJT9u7puoaRnHhbyDVP1W5MRiSrypxwQXblfSQ-hDnjohrGGFeoyNdYUGH7pNWWGR3f86Jk_BItsbOQlnxlarbVeVqvlXUWNYarRHlrpbZ_Ii0pl0zziLD7Y2W-agaOrgzTNaZ_F_mrXoVY6Xv52ZXDk9_bprqhJS_TskjWMr9S7RShJNhqTjBPkK56CZuyV904RYRJo0QZSHqVVf5eUHZHkiBaEvwtRydiWwr9_bWgM3yDVgUf_FOlNCylecXNeB5_PP76_f3xp7x6gRIQpnYbs-oMFGpIrT8JHd6x2m_2fwBCQP0x</code>
+<code>vpn://AAAHLHjanVXtTtswFH2VKn8ppUmajVbiRwNsMTBW2lFtNCgyiQuB1IlipwWqSnuVvcKkvQd7o_krDpOZBGua-Oac4xNf5zpeW3GOKUwxKok1aM3WFlxds2BtHcWssax2yzpapLiJ4X0dT2wdOTpyddSro0DrAq0LtC7QOqB1QOuA1oFG59VRBgmNWALzlI_ZWoe4xX4hG3vI7kMrtNoaYkm8AMJ7A5zYJuSYkGtCPQMKTK_A9ApMr8D0AqYXML2A6QVe8PIMCGZZvkJJlBaEczOJS67bEcdOV-slPhhwSCKX2inOUoQpSOQjlhOw8nrOIdi6tYf7_tkt8dFZfkKnff8CfRr6jza86_dH9pdFvPdsONKEjUa62N3ObsfuvDMVRZkuozv0IHVwPj2YjqersTP2c3srPvl44FUXY7qLPxf-1oeTaXCedm_dc_j12wtPK6qrxup_By7KUVrMAKaonMMYXYYhHiZJiQhp7bXqbHZch-EHpxOOdcTRZgGfbJsRI5YapOgYPTD-TZmF-ChmfXjL6r6O4L2MJrZqHdW6qu3JNlB8oPhA8YHigeKB4oHiQc17smX_2Qihkic_qq6yNJapDM8O_Veee2IaELmBJUpU72uw_8qT9x7KugYjPvG6kNstUbshPsRJkaeYMnLA70fsQ5gSyqrhGKECZukSMcrxtl2PZ9S855uc0FO4QMZCWtBK1az7_nm9FtqZ1RgqIuEtldL-mTQvKWe6DULumsp80ww0rgSVS1T-XeRvehVspW_4Z5cPj39vu-KmzGke51m05PnlYqdwOEGqK4xoBGXVc1iVvehGS4gJN4qEAaerpLA2jNI7EgfhAqPHFG6zbcmxNpeMTtAcVhnd_6dKaEhcpgVV43n68fTr9_enn_zasoUAE7HbqFWnIEdCYv1xqH7HYr_Z_AEmDPtR</code>
 
 ☝️ Ссылка для устройства «Телефон Пети» — скопируй и вставь в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:5:link]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -414,10 +414,10 @@
 > press m:gen_link
 - delete #1
 + send #2
-<code>vpn://AAAHLHjanVXtbpswFH0VxN-maSAh6SL1B00r4WTKMiXqNIUKOeA0tMQgbGi6KNJeZa8wae_RvdH8hdPJndQuBHw55_jga67x3o5zTGGKUUnsobXc2_DxjgV7exyzxrZblj3epvgYw10Tzx0duTrq6qjXRIHWBVoXaF2gdUDrgNYBrQNHnddEGSQ0YgmsUz5mex9ii_1CNvaQ3Yd2aLc0xJJ4BYQ7A5w7JuSaUNeEegYUmF6B6RWYXoHpBUwvYHoB0wu84uUZEMyy_BElUVoQzi0lLrlOWxxnHa2X-HDIIYncaqc4SxGmIJGPmO5Wk34-G33q5_5ZMcgn_dHYPxks_O3jZe3Sol54YNDx77eXvYsXw5EmbDTSxem0z9tO2zUVRZnW0QN6krob56qb3Z_cIOzGCO3Ahyk6Lz72F5u4Ov8Ck3xDFuvk68KrY_-VpxXV6mj1vwMX5SgtlgBTVK5hjG7DEPtJUiJCrAuryeas6zL8ajrnWFscLRbwyXYYMWOpQYom6Inx78osxOOY9eEtq_smgjsZzR3VuqrtqrYn20DxgeIDxQeKB4oHigeKBw3vyZb9lzOESp78rFplaSxT8T9fX77xvBDTgMgGlihRve_A6I0n7-3LugYzPvG6kFuWqN0QX-OkyFNMGTnk9zP2IUwJZdUwQaiAWVojRrneadfjGR3f8yYndAq3yFhIW1qpmu0O-i_wQjuzGkNFJLylUtq_kOYl5UzniJCHY2W-awaOrgSVNSr_LvJ3vQq20g_8s8uHx7-3HXFT5jSP8yyqeX652ClcTpBqhRGNoKx6DquyF91oCTHhRpEw4HSVFPaBUXpH4iDcYvQthadsW3Ltwy2jE7SGVUZH_1QJDYnLtKBqPM8_nn_9_v78k18tRwgwEbuNWnUKciUk1h-Hmncs9pvDHyb9_O0</code>
+<code>vpn://AAAHLHjanVXrTtswGH2VKn9X2lxaYJX4AeViA6rKuqFqDYrcxEAgdULstLCq0l5lrzBp78HeaL7FYTKTYE0Tfznn-MSf8zleO3FOGEoJLqkzaM3WDlrd8GDtnMa8cZx2yzldpKSJ0WMdTzwT-SYKTNSrI2B0wOiA0QGjg0YHjQ4aHWx0_TrKEGURT-A6FWN21iFp8V_Ixx7y-9AJnbaBeBKvgOjRAieeDfk2FNhQz4KA7QVsL2B7AdsL2l7Q9oK2F3zFq29BKMvyFU6itKCCmylccW5HHl3X6BU-GAhIIVfGKc5STBhM1CM-dIMzdHCcgOprt1j1hrtwOx-54OR8OZ2y8-zgpEsv-r3L4XS12nsxHGXCR6NcPLez2_E6vq0oynQZ3eMnpfsUHM7dRTGBX0j84HvHd9vZCu2U04fsM70Eff9usnPxkZy7KXFfeVpRzRur_x24LEdlMYOE4fIaxfgqDMl-kpSY0tZeq86mG_gcPxxNBNaRR5sHYrI9Tox5aojhM_zE-XdlFpLTmPcRLa_7OkKPKpp4uvV1G-i2p1qgeaB5oHmgeah5qHmoeVjzfdXy_2yMcSmSH1fzLI1VKvsXRwdvPPfkNGB6i0qc6N43cPjGU_TeV3UNx2LiTSG3W7J2Q3JEkiJPCePkQNyP-YcwpYxXwxnGBcrSJeaU398K-iKj5j3f5pSN0AJbC2nBKl2zwc72C7wwzrzGcBFJb6VU9i-keckE4zYIvW8q810z0LhSXC5x-XeRv-tV8JW-EZ9dMTzxvXXlTZmzPM6zaCnyy-VO4QuCVnOCWYRU1QtYl73sxkpEqDCKpIGgq6RwNpwyO5IA0YLgbyna4tuS72yuOJ3ga1RlbPhPldTQuEwLpsfz_OP51-_vzz_FteVJAaFyt9GrTkO-guT6E1D9juV-s_kDq-b7ww</code>
 
 ☝️ Ссылка для устройства «Телефон» — скопируй и вставь в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:link]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -426,7 +426,7 @@
 - delete #1
 + animation #2
 🔳 QR для устройства «Телефон» — в AmneziaVPN «＋» → «Создать из QR-кода» и наведи камеру на этот код
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:qr]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -435,7 +435,7 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Телефон» — открой его в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:1:file]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -480,7 +480,7 @@
 - delete #1
 + document #2
 📄 Файл для устройства «Ноутбук» — открой его в AmneziaVPN
-  [❓ Как подключить | h:below]
+  [❓ Как подключить | g:root:0:2:file]
   [🏠 Главная | m:main]
 ~ (пустой ответ)
 
@@ -1007,7 +1007,7 @@ https://t.me/test_bot?start=FTEST0000006
 + send #3
 ✅ Устройство «Ноутбук» создано
   [🔗 Ссылка | d:gen_link:2] [🔳 QR | d:gen_qr:2] [📄 Файл | d:gen_file:2]
-  [❓ Как подключить | h:root]
+  [❓ Как подключить | g:root:0:2:]
   [🏠 Главная | m:main]
 
 ### cl.add.name.done.capped — ➕ себе — создано, трафик в пределах лимита профиля
@@ -1017,7 +1017,7 @@ https://t.me/test_bot?start=FTEST0000006
 + send #3
 ✅ Устройство «Ноутбук» создано · трафик в пределах 50 ГБ профиля
   [🔗 Ссылка | d:gen_link:2] [🔳 QR | d:gen_qr:2] [📄 Файл | d:gen_file:2]
-  [❓ Как подключить | h:root]
+  [❓ Как подключить | g:root:0:2:]
   [🏠 Главная | m:main]
 
 ### cl.add.friend.name — ➕ другу — лимит пресетами
@@ -1161,7 +1161,7 @@ https://t.me/test_bot?start=FTEST0000002
 Администратор добавил в твой профиль устройство «Планшет».
 Теперь у тебя 3 из 3 устройств
   [🔗 Ссылка | d:gen_link:7] [🔳 QR | d:gen_qr:7] [📄 Файл | d:gen_file:7]
-  [❓ Как подключить | h:root]
+  [❓ Как подключить | g:root:0:7:]
   [Скрыть | hd]
 
 ### cl.devices.links — 📱 Устройства: на связи, было, не подключалось
