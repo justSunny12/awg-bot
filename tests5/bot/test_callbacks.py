@@ -48,7 +48,8 @@ SCHEMA: dict[str, tuple[str, str, tuple[str, ...]]] = {
 }
 # классы, которых в выпущенном боте не было: на его эталонах их кнопок нет
 ADDED: dict[str, tuple[str, str, tuple[str, ...]]] = {"HideKeepCB": ("hdk", ":", ()),
-                                                     "GoCB": ("go", ":", ("to",))}
+                                                     "GoCB": ("go", ":", ("to",)),
+                                                     "GwFormerCB": ("gwf", ":", ("action", "device", "slot"))}
 
 
 def _classes() -> dict[str, type[CallbackData]]:

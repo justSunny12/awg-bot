@@ -1,4 +1,5 @@
-"""joining.py — кнопки сообщения подключения шлюза: ввести код и отменить, вопрос об отмене замены, «Отмена» ввода кода.
+"""joining.py — кнопки сообщения подключения шлюза: ввести код и отменить, вопрос об отмене замены, «Отмена» ввода кода,
+прежнее устройство после замены.
 
 Кнопка несёт номер заявки: заявка того же слота, выпущенная позже, старую кнопку не принимает. Кнопки — в самом сообщении
 (ряд богатого сообщения), а не клавиатурой: слой ввода и вопрос ложатся на то же сообщение.
@@ -7,14 +8,17 @@ from __future__ import annotations
 
 from typing import Final
 
-from awgbot.bot.callbacks import GwJoinCB
+from awgbot.bot.callbacks import GwFormerCB, GwJoinCB
 from awgbot.render import chat
+from awgbot.render.devices import terms as device_terms
 from awgbot.render.gateways import joining as words
 from awgbot.render.textfmt import rich
 
 CODE: Final = "code"
 CANCEL: Final = "cancel"
 CANCEL_YES: Final = "cancel_yes"
+DROP: Final = "drop"
+KEEP: Final = "keep"
 BACK: Final = "cancel_no"                  # вопрос об отмене и ввод кода закрыты — сообщение с командой снова
 
 
@@ -39,4 +43,10 @@ def asking(slot: int, jid: str) -> str:
                     rich.button(chat.NO, at(BACK, slot, jid)))
 
 
-__all__ = ["BACK", "CANCEL", "CANCEL_YES", "CODE", "asking", "at", "main", "typing"]
+def former(device: int, slot: int) -> str:
+    """Под вопросом о прежнем устройстве: опасное слева, «Оставить» справа."""
+    return rich.row(rich.button(device_terms.DELETE, GwFormerCB(action=DROP, device=device, slot=slot).pack(), "danger"),
+                    rich.button(words.KEEP, GwFormerCB(action=KEEP, device=device, slot=slot).pack()))
+
+
+__all__ = ["BACK", "CANCEL", "CANCEL_YES", "CODE", "DROP", "KEEP", "asking", "at", "former", "main", "typing"]

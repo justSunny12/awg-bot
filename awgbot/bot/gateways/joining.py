@@ -12,6 +12,9 @@
 Вид заявки (новый шлюз или замена) событие не несёт: пока заявка открыта, он — в ней; закрытая заявка нового слота
 строки слота не оставляет, а замены — оставляет, по ней итог и называется. Закрытие без причины при новой заявке того же
 слота — «не актуально».
+
+У оконченной замены под итогом — вопрос о прежнем устройстве: оно осталось обычным с действующей конфигурацией. Не
+ответили — ничего не происходит.
 """
 from __future__ import annotations
 
@@ -213,7 +216,11 @@ async def build(link: Link, chat: int, event: Event, note: Note) -> Note:
     if variant == "closed":
         return await _closed(link, ref, note)
     if variant == "done":
-        return Note(words.done(ref.name, ref.slot, str(ref.fields.get("version") or "")), note.markup, note.silent)
+        end, prev = words.done(ref.name, ref.slot, str(ref.fields.get("version") or "")), ref.fields.get("prev")
+        if isinstance(prev, dict) and prev.get("id"):
+            n = int(prev["id"])
+            end += words.ask_former(str(prev.get("name") or ""), n) + kb.former(n, ref.slot)
+        return Note(end, note.markup, note.silent)
     if variant not in _WITH_COMMAND:                        # код принят, линк на постоянных ключах — ещё не итог
         return Note(words.accepted(ref.name, ref.slot), None, note.silent)
     join, zone = reads.batch_ok(await link.batch(slots(link).join.call(ref.slot),

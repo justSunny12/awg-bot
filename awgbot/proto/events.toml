@@ -644,7 +644,8 @@ until = "2025-01-15T13:07:00+03:00"
 # ход подключения шлюза командой — правит обновляемое сообщение подключения (номер — отметка бота
 # `live:join:<слот>:<заявка>`). state — slots.model.JoinState;
 # close — slots.model.JoinClose; refused_release — в сессию сопряжения пришёл шлюз другой линии выпусков
-# (`version` — его выпуск, `need` — какой нужен; заявка ждёт до срока)
+# (`version` — его выпуск, `need` — какой нужен; заявка ждёт до срока); prev — у `done` замены: прежнее устройство слота,
+# которое осталось обычным с действующей конфигурацией
 [evt_gateway_join_progress]
 owner = "agent.slots"
 side = "server"
@@ -663,6 +664,7 @@ close = "reason_code?"
 hosts = "list<join_host>?"
 version = "version?"
 need = "version?"
+prev = "device?"
 [evt_gateway_join_progress.variant.done]
 live_end = true
 [evt_gateway_join_progress.variant.closed]

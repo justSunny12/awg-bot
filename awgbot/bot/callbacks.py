@@ -285,6 +285,14 @@ class GwJoinCB(CallbackData, prefix="gwj"):
     jid: str = ""
 
 
+class GwFormerCB(CallbackData, prefix="gwf"):
+    """Прежнее устройство после замены шлюза — вопрос в итоге сообщения подключения: drop («🗑 Удалить»), keep
+    («Оставить»). device — это устройство, slot — слот замены."""
+    action: str
+    device: int
+    slot: int
+
+
 class GwMarkCB(CallbackData, prefix="gwm"):
     """Назначение машины в слот шлюза: pick_list|pick|mark_yes
     (из моих устройств), new_ask|new_yes (новая машина), remove_ask|remove_yes

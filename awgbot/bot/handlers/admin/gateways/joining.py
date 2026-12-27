@@ -1,4 +1,5 @@
-"""joining.py — нажатия на сообщении подключения шлюза: ввести код, отменить подключение, отменить замену.
+"""joining.py — нажатия на сообщении подключения шлюза: ввести код, отменить подключение, отменить замену, прежнее
+устройство после замены.
 
 Кнопка — своей заявки: заявки нет, её сменила новая команда или код уже принят — «подключение больше не действует»
 всплывашкой, сообщение не трогается. Ввод кода и вопрос об отмене замены — слоем на самом сообщении подключения, а не в
@@ -9,6 +10,10 @@
 
 Отмена нового шлюза — сразу; замены — вопросом: она возвращает линк прежнему устройству. «Отмена» вопроса и ввода
 возвращает сообщение с командой, прочитанной заново. Исход неизвестен — «не вышло» не говорится.
+
+Прежнее устройство после замены — вопрос под итогом, он же и подтверждение: «🗑 Удалить» снимает устройство, «Оставить»
+убирает кнопки. Устройства уже нет — кнопки убираются; оно снова шлюз, у друга или у другого профиля — вопрос устарел:
+удаляют его из карточки.
 """
 from __future__ import annotations
 
@@ -18,10 +23,14 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from awgbot.agent.slots.model import Join, JoinVerdict
+from awgbot.agent.access.model import Who
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import GATEWAY
+from awgbot.agent.slots.model import NO_SLOT, Join, JoinVerdict
 from awgbot.bot import dialog, errors, show, tidy
 from awgbot.bot.agent import Link
-from awgbot.bot.callbacks import GwJoinCB
+from awgbot.bot.callbacks import GwFormerCB, GwJoinCB
+from awgbot.bot.devices import read
 from awgbot.bot.gateways import joining, present
 from awgbot.bot.keyboards.gateways import joining as kb
 from awgbot.bot.states import GatewayJoinCode
@@ -262,12 +271,46 @@ async def on_back(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext,
     await cb.answer()
 
 
+async def _former(cb: CallbackQuery, link: Link, slot: int, said: str) -> None:
+    """Итог подключения с ответом о прежнем устройстве — без кнопок; слота уже нет — один ответ."""
+    try:
+        said = words.done((await joining.slots(link).get(slot)).name, slot, "") + said
+    except RemoteError as e:
+        if errors.why(e) != NO_SLOT:
+            errors.note(e, errors.kind_of(e))
+    await joining.put(cb.bot, show.origin(cb)[1].chat, _mid(cb), said)
+
+
+async def on_former(cb: CallbackQuery, callback_data: GwFormerCB, who: Who, db: Db, link: Link, **data: Any) -> None:
+    n, slot = callback_data.device, callback_data.slot
+    try:
+        d = await read.device(link, n)
+        if callback_data.action == kb.KEEP:
+            await _former(cb, link, slot, words.former_kept(d.name, n))
+            await cb.answer()
+            return
+        if d.gateway or d.holder is not None or who.profile is None or int(d.profile) != int(who.profile):
+            await _gone(cb, words.FORMER_TAKEN)
+            return
+        await link.of(devices_api.Api, "devices").remove(n)
+    except RemoteError as e:
+        if read.gone(e):
+            await _former(cb, link, slot, words.FORMER_DROPPED)
+            await _gone(cb, words.FORMER_GONE)
+            return
+        await read.refused(cb, e, {GATEWAY: words.FORMER_TAKEN})
+        return
+    await _former(cb, link, slot, words.FORMER_DROPPED)
+    await cb.answer()
+
+
 def make_router() -> Router:
     router = Router(name="admin.gateways.joining")
     router.callback_query(GwJoinCB.filter(F.action == kb.CODE))(on_code)
     router.callback_query(GwJoinCB.filter(F.action == kb.CANCEL))(on_cancel)
     router.callback_query(GwJoinCB.filter(F.action == kb.CANCEL_YES))(on_cancel_yes)
     router.callback_query(GwJoinCB.filter(F.action == kb.BACK))(on_back)
+    router.callback_query(GwFormerCB.filter(F.action.in_({kb.DROP, kb.KEEP})))(on_former)
     router.message(GatewayJoinCode.value)(on_typed)
     return router
 

@@ -24,6 +24,10 @@ JOINED: Final = "Код уже принят — подключение не от
 FORMAT: Final = "Код — 6 букв и цифр, например K7F-2QX"
 # адреса шлюза сервер не узнал
 CONNECTED: Final = "🟢 Шлюз подключился — введи код с экрана шлюза"
+KEEP: Final = "Оставить"
+FORMER_GONE: Final = "Устройства уже нет"
+FORMER_TAKEN: Final = "Устройство уже занято: оно снова шлюз или передано. Удалить его можно из его карточки"
+FORMER_DROPPED: Final = rich.para("Прежнее устройство удалено")
 SUPERSEDED: Final = rich.para("ℹ️ Не актуально: выпущена новая команда — эта больше не действует")
 # отказы выдачи команды (`slots.join_issue`): команда не выпущена, ничего не тронуто
 ISSUE_REFUSED: Final[dict[str, str]] = {
@@ -117,6 +121,20 @@ def done(name: str, slot: int, version: str) -> str:
     return rich.para(notes.done(_named(name, slot), version))
 
 
+def _device(name: str, device: int) -> str:
+    """Имя устройства дверью в его карточку."""
+    return f"«{rich.go(links.param(links.DEV, device), name)}»"
+
+
+def ask_former(name: str, device: int) -> str:
+    """Замена окончена: прежнее устройство — обычное, с действующей конфигурацией; снять ли его, решает человек."""
+    return rich.para(f"Прежнее устройство {_device(name, device)} больше не шлюз, но его конфигурация действует. Удалить его?")
+
+
+def former_kept(name: str, device: int) -> str:
+    return rich.para(f"Прежнее устройство оставлено — оно в «📱 Мои устройства» под именем {_device(name, device)}")
+
+
 def closed(name: str, slot: int) -> str:
     """Закрыто не отменой, не кодом и не сроком: подробности — отдельным уведомлением."""
     return rich.para(notes.closed(_named(name, slot)))
@@ -152,7 +170,8 @@ def revert_failed(name: str, slot: int, why: str) -> str:
                      "через минуту")
 
 
-__all__ = ["ADDRESS_BUSY", "CANCEL", "CANCEL_REPLACE", "CODE", "CONNECTED", "DEVICE", "EARLY", "FORMAT", "GONE",
-           "ISSUE_REFUSED", "JOINED", "PREPARING", "RESTART", "SUPERSEDED", "accepted", "ask_cancel",
-           "brief", "cancelled", "closed", "done", "expired", "head", "how", "page", "prompt", "refused",
+__all__ = ["ADDRESS_BUSY", "CANCEL", "CANCEL_REPLACE", "CODE", "CONNECTED", "DEVICE", "EARLY", "FORMAT", "FORMER_DROPPED",
+           "FORMER_GONE", "FORMER_TAKEN", "GONE",
+           "ISSUE_REFUSED", "JOINED", "KEEP", "PREPARING", "RESTART", "SUPERSEDED", "accepted", "ask_cancel", "ask_former",
+           "brief", "cancelled", "closed", "done", "expired", "former_kept", "head", "how", "page", "prompt", "refused",
            "revert_failed", "waiting", "warned", "wrong"]

@@ -24,7 +24,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _keylink, _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots._ports import Out
-from awgbot.agent.slots.join import _close, _rec
+from awgbot.agent.slots.join import _close, _former, _rec
 from awgbot.agent.slots.model import DEVICE, NO_ADMIN, SlotId
 from awgbot.agent.slots.store import SlotRow
 from awgbot.agent.wire import ident, sas
@@ -197,7 +197,8 @@ def secrets_out(ctx: Ctx, mem: _rec.Mem, slot: int) -> list[Out]:
 
 def linked(ctx: Ctx, slot: int) -> None:
     """Смена ключей после кода зафиксирована (`hello` новым ключом): штампа нет — карантин снят; прежние конфиги
-    замены прочь; таблица слота и документы соседей (подсети соседей) — сейчас; карантин в файерволе снимает его
+    замены прочь; прежнее устройство замены — с отличимым именем (возврата к нему больше нет); таблица слота и
+    документы соседей (подсети соседей) — сейчас; карантин в файерволе снимает его
     такт по коммиту записи. Документ самого слота уходит его открывающейся сессией (её первое слово — `role`)."""
     with ctx.live.lock:
         rec = _rec.get(ctx, slot)
@@ -213,6 +214,7 @@ def linked(ctx: Ctx, slot: int) -> None:
         rec.update(state="linked", linked_at=str(ctx.clock.moment()))
         with ctx.store.tx():
             _rec.put(ctx, slot, rec)
+            _former.mark(ctx, rec)
             _rec.progress(ctx, "linked", rec)
     _slot.later("адреса в туннеле и таблица слота", lambda: ctx.parts.lan.ensure())
     for other in [r.id for r in ctx.store.rows.all() if r.id != int(slot)]:
@@ -222,7 +224,8 @@ def linked(ctx: Ctx, slot: int) -> None:
 
 
 def finish(ctx: Ctx, mem: _rec.Mem, slot: int, join: str = "") -> bool:
-    """Шлюз сказал «доведено» (`join_done` своей заявки или `installed`): запись снимается, ход — «подключён».
+    """Шлюз сказал «доведено» (`join_done` своей заявки или `installed`): запись снимается, ход — «подключён», у замены —
+    с прежним устройством (`prev`): снять ли его, спрашивает интерфейс.
     Ответ — сопряжение было и закончено этим вызовом."""
     with ctx.live.lock:
         rec = _rec.get(ctx, slot)
@@ -230,7 +233,9 @@ def finish(ctx: Ctx, mem: _rec.Mem, slot: int, join: str = "") -> bool:
             return False
         with ctx.store.tx():
             _rec.put(ctx, slot, None)
-            _rec.progress(ctx, "done", rec)
+            if rec.get("state") == "accepted":
+                _former.mark(ctx, rec)                    # итог пришёл раньше фиксации ключей — имя ещё прежнее
+            _rec.progress(ctx, "done", rec, prev=_former.ref(ctx, rec))
         mem.done.add(int(slot))
     _slot.later("слушатель канала", ctx.parts.channel.relisten)    # заявки больше нет — состав слушателей заново
     # заведённое кодами прежних, недоведённых команд слота: в строке — устройство этой, прочие никому не нужны

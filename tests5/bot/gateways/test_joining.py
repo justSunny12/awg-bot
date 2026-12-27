@@ -14,10 +14,12 @@ import pytest
 from aiogram import Router
 from aiogram.types import CallbackQuery
 
+from awgbot.agent.devices import api as devices_api
+from awgbot.agent.devices.model import GATEWAY, NO_DEVICE, Device, Removed
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Issued, Join, JoinClosed, JoinHost, JoinVerdict, Revert
 from awgbot.bot import dialog, live, screens
-from awgbot.bot.callbacks import GoCB, GwJoinCB, GwSlotCB
+from awgbot.bot.callbacks import GoCB, GwFormerCB, GwJoinCB, GwSlotCB
 from awgbot.bot.events.compose import Note
 from awgbot.bot.gateways import joining
 from awgbot.bot.handlers.admin.gateways import common
@@ -34,6 +36,7 @@ from awgbot.render import chat, links
 from awgbot.render.gateways import joining as words
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import toast_cap
+from tests5.bot._entry import admin
 from tests5.bot.events._kit import event
 from tests5.bot.gateways._stand import AT, UID, VEGA, stand
 from tests5.bot.profiles._card import body, datas
@@ -355,3 +358,87 @@ async def test_the_message_of_the_join_takes_the_prompt_of_the_menu_away(sockdir
         await h.press(GwJoinCB(action=action, slot=2, jid=JID), mid=NOTE_MID)
         assert "probe-list" in _on(h, 4100)[-1] and not content.asked(h.s.db, Place(UID), 4100)
         assert await h.waiting() is (action == "code")
+
+
+# ── прежнее устройство после замены ──────────────────────────────────────────
+
+PREV, PREV_NAME, ADM = 40, "Вега <b> (прежнее)", 5
+WITH_DEVICES = {**SERVED, "devices": (devices_api.Api, ("get", "remove"))}
+DROP, KEEP = (GwFormerCB(action=a, device=PREV, slot=2) for a in ("drop", "keep"))
+
+
+def _answers(shown: str) -> list[str]:
+    """Кнопки вопроса; двери имён — не ответы."""
+    return [d for d in datas(shown) if d.startswith("gwf:")]
+
+
+def _device(profile: int, **kw) -> Device:
+    base = dict(id=PREV, profile=profile, holder=None, name=PREV_NAME, address="192.0.2.40", iface="awg0", keyed=True,
+                gateway=False, foreign=False, handover=False, pair=None, twin_of=None, visible=True, created_at=AT)
+    return Device(**{**base, **kw})                      # type: ignore[arg-type]
+
+
+def _former(h, held, **kw):
+    """Прежнее устройство администратора (профиль `ADM`) есть у агента."""
+    _wire(h, held)
+    h.s.access.reset("whoami").answer("whoami", dataclasses.replace(admin(UID), profile=ADM))
+    devices = h.modules["devices"]
+    devices.answer("get", _device(**{"profile": ADM, **kw}))
+    devices.answer("remove", Removed(device=PREV, name=PREV_NAME, profile=ADM, holder=None))
+    return devices
+
+
+async def test_the_end_of_a_replacement_asks_about_the_former_device(sockdir, held):
+    async with stand(sockdir, served=WITH_DEVICES) as h:
+        _wire(h, held)
+        await h.press(PROBE)
+        await _deliver(h, "done", state="linked", prev={"id": PREV, "name": PREV_NAME})
+        shown = _on(h)[-1]
+        assert words.done("", 2, "").split("«")[0] in shown and words.ask_former(PREV_NAME, PREV) in shown
+        assert "<b> (" not in shown, "имя устройства не экранировано"
+        assert _answers(shown) == [DROP.pack(), KEEP.pack()]
+
+
+async def test_the_former_device_is_removed_by_one_press(sockdir, held):
+    async with stand(sockdir, served=WITH_DEVICES) as h:
+        devices = _former(h, held)
+        await h.press(DROP, mid=NOTE_MID)
+        assert devices.calls_of("remove") == [{"device": PREV}]
+        assert _on(h)[-1] == words.done(VEGA.name, 2, "") + words.FORMER_DROPPED and _answers(_on(h)[-1]) == []
+        devices.reset("get").refuse("get", "failed", {"why": NO_DEVICE})
+        await h.press(DROP, mid=NOTE_MID)                    # второе нажатие, пока правка не дошла
+        assert h.answers[-1] == (toast_cap(words.FORMER_GONE), True)
+        assert _on(h)[-1].endswith(words.FORMER_DROPPED) and len(devices.calls_of("remove")) == 1
+
+
+async def test_the_former_device_kept_stays_under_its_name(sockdir, held):
+    async with stand(sockdir, served=WITH_DEVICES) as h:
+        devices = _former(h, held)
+        await h.press(KEEP, mid=NOTE_MID)
+        assert devices.calls_of("remove") == []
+        assert _on(h)[-1] == words.done(VEGA.name, 2, "") + words.former_kept(PREV_NAME, PREV) and _answers(_on(h)[-1]) == []
+
+
+@pytest.mark.parametrize("now", [{"gateway": True}, {"holder": 9}, {"profile": 77}])
+async def test_a_former_device_already_in_use_is_not_removed_from_an_old_message(sockdir, held, now):
+    async with stand(sockdir, served=WITH_DEVICES) as h:
+        devices = _former(h, held, **now)
+        await h.press(DROP, mid=NOTE_MID)
+        assert devices.calls_of("remove") == [] and _on(h) == []
+        assert h.answers == [(toast_cap(words.FORMER_TAKEN), True)]
+
+
+async def test_a_refused_removal_keeps_the_question(sockdir, held):
+    async with stand(sockdir, served=WITH_DEVICES) as h:
+        devices = _former(h, held)
+        devices.reset("remove").refuse("remove", "failed", {"why": GATEWAY})
+        await h.press(DROP, mid=NOTE_MID)
+        assert _on(h) == [] and h.answers == [(toast_cap(words.FORMER_TAKEN), True)]
+
+
+async def test_the_answer_stands_alone_when_the_slot_is_gone(sockdir, held):
+    async with stand(sockdir, served=WITH_DEVICES) as h:
+        _former(h, held)
+        h.modules["slots"].reset("get").refuse("get", "failed", {"why": "no_slot"})
+        await h.press(DROP, mid=NOTE_MID)
+        assert _on(h)[-1] == words.FORMER_DROPPED
