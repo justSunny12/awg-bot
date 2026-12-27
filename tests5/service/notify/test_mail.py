@@ -124,6 +124,22 @@ def test_a_settings_failure_midway_leaves_no_password_at_the_old_servers(st, net
     assert net.sent() == []
 
 
+def test_a_settings_file_that_cannot_be_written_leaves_the_working_box(st, net, monkeypatch):
+    """Файл настроек сломан руками, не записано ничего: «не сохранено» — значит, прежний ящик по-прежнему шлёт письма."""
+    from awgbot.agent.kernel.errors import ConfUnwritable
+    st.api.put(draft())
+    box = st.api.box()
+
+    def broken(_decl, _value):
+        raise ConfUnwritable("agent/mail.yaml", 2)
+    monkeypatch.setattr(st.conf, "put", broken)
+    with pytest.raises(ConfUnwritable):
+        st.api.put(draft(login="new@example.net", password="DUMMY-new-5678", imap_host="imap.example.net"))
+    assert st.api.box() == box and box is not None
+    st.api.send_test()
+    assert len(net.sent()) == 1, "работавший ящик остался без пароля"
+
+
 def test_a_new_box_keeps_the_code_address_already_set(st):
     st.api.put(draft())
     st.api.put(draft(login="other@example.org"))

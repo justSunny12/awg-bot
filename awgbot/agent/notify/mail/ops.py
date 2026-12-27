@@ -23,6 +23,7 @@ from typing import Any, Final, Sequence
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
+from awgbot.agent.kernel.errors import ConfUnwritable
 from awgbot.agent.notify.mail._net import Net, NetError
 from awgbot.agent.notify.mail._words import Words
 from awgbot.agent.notify.mail.model import (FALLBACK, IMAP_HOST, IMAP_PORT, NO_BOX, NO_FILE, NO_MAILBOX,
@@ -86,11 +87,18 @@ class Mail:
         и есть его отметка, моментом той проверки; иначе ящик ещё не проверялся, и отметка сбрасывается."""
         passed = self._passed
         login = draft.login.strip()
+        was = (self._store.login(), self._store.password())
         with self._store.tx():
             self._store.creds_put(login, "")
         box = Box(login=login, imap_host=draft.imap_host.strip(), imap_port=Port(int(draft.imap_port)),
                   smtp_host=draft.smtp_host.strip(), smtp_port=Port(int(draft.smtp_port)))
-        self._conf.put(IMAP_HOST, box.imap_host)
+        try:
+            self._conf.put(IMAP_HOST, box.imap_host)
+        except ConfUnwritable:
+            # файл сломан руками, и в нём не тронуто ничего: прежний ящик цел вместе с серверами — вернуть и пароль
+            with self._store.tx():
+                self._store.creds_put(*was)
+            raise
         self._conf.put(IMAP_PORT, int(box.imap_port))
         self._conf.put(SMTP_HOST, box.smtp_host)
         self._conf.put(SMTP_PORT, int(box.smtp_port))

@@ -121,14 +121,15 @@ class Firewall:
 
     def disable(self) -> Off:
         c = self._core
+        # сначала настройка: не записалась — отказ, и фильтр стоит, как говорит экран. Записалась — выключен по решению
+        # человека и при отказе постановки
+        c.put(enabled=False)
         applied = True
         try:
             self._put(filter=False)                      # NAT и правило входа из туннеля таблица держит дальше
         except (HostRefused, ApiError) as e:
             log.warning("файервол: таблица без фильтра не поставлена (доставит сверка): %s", e)
             applied = False
-        # настройка — и при отказе постановки: фильтр выключен по решению человека
-        c.put(enabled=False)
         self._touch(moved=True)
         return Off(applied=applied)
 

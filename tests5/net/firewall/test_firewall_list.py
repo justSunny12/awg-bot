@@ -68,6 +68,24 @@ def test_disable_switches_the_setting_off_even_when_the_table_is_refused(tmp_pat
     assert st.api.filter().enabled is False, "выключение не прошло из-за отказа службы хоста"
 
 
+@pytest.mark.parametrize("act", ["disable", "allow_add", "allow_remove", "ssh_port_put"])
+def test_a_setting_that_cannot_be_written_leaves_the_table_of_the_host(tmp_path, monkeypatch, act):
+    """Файл настроек сломан руками: отказ «не сохранено» — и фильтр на хосте тот же, что показывает экран."""
+    from awgbot.agent.kernel.errors import ConfUnwritable
+    st, w = fw_stand(tmp_path, settings=on("192.0.2.10", "192.0.2.11"))
+    st.api.sync()
+    stood, n = w.scene.accepted, len(w.scene.puts())
+
+    def broken(*_a: object, **_kw: object) -> None:
+        raise ConfUnwritable("agent/network.yaml", 2)
+    monkeypatch.setattr(st.conf, "put", broken)
+    st.act_as(CHAT)
+    args = {"disable": (), "allow_add": (["198.51.100.7"],), "allow_remove": (["192.0.2.10"],), "ssh_port_put": (2222,)}[act]
+    with pytest.raises(ConfUnwritable):
+        getattr(st.api, act)(*args)
+    assert w.scene.accepted == stood and len(w.scene.puts()) == n and stood is not None and stood.filter
+
+
 def test_adding_applies_at_once_and_answers_the_list(tmp_path):
     st, w = fw_stand(tmp_path, settings=on("192.0.2.10"))
     st.act_as(TERMINAL)
