@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Final, Sequence
 
 from awgbot.common import timeouts
-from awgbot.common.deadline import bounded
+from awgbot.common.names import ask4, lookup
 from awgbot.core.os.host import Host
 from awgbot.core.route.model import FACT_LINE, Facts, Probe, ProbeTarget, SubnetRoute
 from awgbot.proto.errors import ApiError
@@ -36,22 +36,10 @@ SO_MARK: Final = getattr(socket, "SO_MARK", 36)
 
 # ── зонд: общие функции ──────────────────────────────────────────────────────
 
-def _first4(host: str, port: int) -> tuple[str, int] | None:
-    """Первый IPv4-адрес имени; не разрешилось или имя не по форме кодека — `None`."""
-    try:
-        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
-    except (OSError, UnicodeError):
-        return None
-    if not infos:
-        return None
-    addr = infos[0][4]
-    return str(addr[0]), int(addr[1])
-
-
 def resolve4(host: str, port: int, timeout: float) -> tuple[str, int] | None:
     """Адрес цели в IPv4: адрес — как есть, имя — разрешением не дольше `timeout`. Резолвер
     системы своего срока не знает (он может ждать недоступный сервер имён минуты), поэтому
-    разрешение идёт в своём потоке (`common/deadline.bounded`), а зонд его не ждёт сверх срока: не успело —
+    разрешение идёт в своём потоке (`common/names.lookup`), а зонд его не ждёт сверх срока: не успело —
     `None`, поток дорабатывает сам и ничего не держит."""
     try:
         ipaddress.IPv4Address(host)
@@ -59,9 +47,10 @@ def resolve4(host: str, port: int, timeout: float) -> tuple[str, int] | None:
     except ValueError:
         pass
     try:
-        return bounded(_first4, host, port, timeout=timeout, name="core-probe-resolve")
-    except Exception:                                   # noqa: BLE001 — срок вышел или резолвер сбоил иначе: «не разрешилось»
+        addrs = lookup(host, ask4, timeout=timeout, thread="core-probe-resolve")
+    except Exception:                                   # noqa: BLE001 — срок вышел, отказ или иной сбой: «не разрешилось»
         return None
+    return (addrs[0], port) if addrs else None
 
 
 def tcp_probe(host: str, port: int, timeout: float, mark: int) -> int | None:

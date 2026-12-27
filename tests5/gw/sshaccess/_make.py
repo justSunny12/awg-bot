@@ -18,7 +18,7 @@
 - `build(base, *, host, gwhost, names, monotonic) -> (Built, Built, Built)`; `gwhost` — договор `gw.host.api.Api`;
   монотонные часы стенда идут и в сборку, и в сторону хоста (срок ожидания задания смены порта);
 - сторона хоста — `gw.sshaccess._host.core.Core(host_client, monotonic=…)`;
-- разрешение имён списка входа — порт `names.Names`: `resolve(name) -> list[str]` (адреса IPv4 и IPv6 без длины;
+- разрешение имён списка входа — порт `common/names.Names`: `resolve(name) -> list[str]` (адреса IPv4 и IPv6 без длины;
   имени нет — пусто; DNS молчит — `OSError`);
 - подсети туннеля шлюза (`tunnel_nets4`) — `Env.client_subnet` и /30 линка; сервер (`server4`) — адрес второй
   стороны линка в ядре, запас — хост `Endpoint` стоящего конфига линка (сцена: `link_host`, `None` — не прочитан):

@@ -8,21 +8,23 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Sequence
 
 from awgbot.agent.firewall._host import Host
-from awgbot.agent.firewall.spec.resolve import Remembered
 from awgbot.agent.firewall.needs import Sshd
 from awgbot.agent.firewall.model import ALLOW, ENABLED, OPEN_TCP, OPEN_UDP, SSH_PORT
 from awgbot.agent.firewall.spec import allow as spec_allow
 from awgbot.agent.firewall.spec import build as spec_build
 from awgbot.agent.firewall.spec.facts import Gather
+from awgbot.agent.firewall.spec.resolve import resolve_many
 from awgbot.agent.firewall.store import Store
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.wiring import Bind
 from awgbot.agent.slots import api as slots_api
+from awgbot.common.names import Remembered
 from awgbot.core.fw.model import HostSpec
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Port
@@ -91,7 +93,7 @@ class Core:
         """Список входа адресами — без прочих фактов таблицы: имена, удержанные адреса принятой, туннельные
         записи."""
         held = _held(self.host.accepted())
-        return spec_allow.allowed(self.allow(), self.names.resolve_many, lambda: held, self.gather.tunnel_nets())
+        return spec_allow.allowed(self.allow(), partial(resolve_many, self.names), lambda: held, self.gather.tunnel_nets())
 
     def spec(self, allow: Sequence[str] | None = None, filter: bool | None = None, *,
              listening: Sequence[Port] | None = None) -> spec_build.Spec:
@@ -102,7 +104,7 @@ class Core:
         f = self.gather.facts(accepted)
         held = _held(accepted)
         entries = list(allow) if allow is not None else self.allow()
-        a = spec_allow.allowed(entries, self.names.resolve_many, lambda: held, f.tunnel_nets4)
+        a = spec_allow.allowed(entries, partial(resolve_many, self.names), lambda: held, f.tunnel_nets4)
         sshd = self.sshd.get().listening() if listening is None else list(listening)
         return spec_build.build(f, a, filter=self.enabled() if filter is None else bool(filter),
                                 ssh_port=self.ssh_port(), open_tcp=self.open_tcp(), open_udp=self.open_udp(),

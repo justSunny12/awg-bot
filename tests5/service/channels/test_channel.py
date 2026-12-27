@@ -65,6 +65,31 @@ def test_a_newer_ui_part_replaces_the_waiting_one(tmp_path):
     assert e.value.data.get("why") == "no_part"
 
 
+def test_a_waiting_ui_part_is_on_disk_before_it_takes_its_name(tmp_path, monkeypatch):
+    """Содержимое — на диск до подмены: иначе после пропажи питания под именем части лежит пустой файл, и бот
+    получает его вместо интерфейса из копии."""
+    st = _make.stand_tg(tmp_path)
+    room = tmp_path / "ui-wait"
+    order: list[tuple[str, int]] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd: int) -> None:
+        order.append(("fsync", os.fstat(fd).st_size))
+        real_fsync(fd)
+
+    def replace(src, dst, **kw) -> None:
+        if os.path.dirname(os.fspath(dst)) == str(room):
+            order.append(("replace", os.stat(src).st_size))
+        real_replace(src, dst, **kw)
+
+    part = _part(tmp_path)
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    st.api.ui_put(part)
+    size = len(b"DUMMY-ui-part")
+    assert order == [("fsync", size), ("replace", size)], "часть получила имя раньше, чем её содержимое легло на диск"
+
+
 def test_with_a_bot_a_ui_part_is_handed_to_it_at_once(tmp_path):
     ui = fake(telegram_api.Ui)
     ui.answer("ui_import", UiLoaded(why=""))

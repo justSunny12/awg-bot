@@ -18,8 +18,8 @@
 - `slots` — линки слотов и заявок (`fw_links`), порт канала (`channel_ports`), пространство адресов в
   туннеле (`lan_space`); соседи после действий — `channel_touch`, `smb_sync`;
 - `sshd` — место своего порта: берётся при каждой сборке таблицы;
-- `names` — порт сети: разрешение имён списка входа (`_net.Dns()`; тестам — по протоколу `_net.Names`:
-  `resolve(name) -> list[str]`, DNS не ответил — `OSError`). Память ответов (`spec/resolve.TTL`, 15 мин) и
+- `names` — порт сети: разрешение имён списка входа (`_net.Dns()`; тестам — по протоколу `common/names.Names`:
+  `resolve(name) -> list[str]`, DNS не ответил — `OSError`). Память ответов (`common/names.TTL`, 15 мин) и
   «DNS молчит — прежний ответ» — у модуля;
 - `monotonic` — монотонные часы памяти ответов (тестам — свои).
 
@@ -39,14 +39,12 @@ from awgbot.agent.firewall import open as fw_open
 from awgbot.agent.firewall import remarks as fw_remarks
 from awgbot.agent.firewall._core import Core
 from awgbot.agent.firewall._host import Host
-from awgbot.agent.firewall._net import Names
 from awgbot.agent.firewall.api import Api
 from awgbot.agent.firewall.needs import Sshd
 from awgbot.agent.firewall.events import ONCE
 from awgbot.agent.firewall.model import SETTINGS
 from awgbot.agent.firewall.ops import Firewall
 from awgbot.agent.firewall.spec.facts import Gather
-from awgbot.agent.firewall.spec.resolve import Remembered
 from awgbot.agent.firewall.store import MODULE, Store
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import Job, Period
@@ -54,6 +52,7 @@ from awgbot.agent.kernel.wiring import Base, Bind, Built, Remark
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import api as slots_api
+from awgbot.common.names import Names, Remembered
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
 

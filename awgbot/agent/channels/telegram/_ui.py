@@ -128,6 +128,8 @@ class Parts:
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
+                f.flush()
+                os.fsync(f.fileno())                     # до подмены: иначе после пропажи питания часть осталась бы пустой
             os.chmod(tmp, 0o600)
             os.replace(tmp, self._root / print)
         except BaseException:

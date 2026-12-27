@@ -19,11 +19,11 @@ from awgbot.agent.gw.host.model import Link, LinkPeer, Plumbing, Probe, Reassert
 from awgbot.agent.gw.sshaccess import nets
 from awgbot.agent.gw.sshaccess._host import Host
 from awgbot.agent.gw.sshaccess.model import OWNER_CACHE_S, PlumbingKind
-from awgbot.agent.gw.sshaccess.names import Remembered
 from awgbot.agent.gw.sshaccess.store import Store
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused, api_error
 from awgbot.agent.sshaccess.model import OwnerKind
+from awgbot.common.names import Remembered
 from awgbot.core.fw.model import GwLocal
 from awgbot.core.host.model import SshdOwner
 from awgbot.proto.errors import ApiError, HostCode, HostRefusal

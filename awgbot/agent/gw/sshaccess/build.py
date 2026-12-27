@@ -22,8 +22,8 @@
   её нет в памяти такта, `reassert(why, throttled)` — единственный
   путь к перевыставлению обвязки;
 - `names` — порт сети: разрешение имён списка входа и хоста сервера (`names.Dns()` — каждое имя своим потоком, не
-  дольше `model.RESOLVE_S`; тестам — по протоколу `names.Names`: `resolve(name) -> list[str]`, DNS не ответил —
-  `OSError`). Память ответов (`names.TTL`, 15 мин)
+  дольше `model.RESOLVE_S`; тестам — по протоколу `common/names.Names`: `resolve(name) -> list[str]`, DNS не ответил —
+  `OSError`). Память ответов (`common/names.TTL`, 15 мин)
   и «DNS молчит — прежний ответ» — у модуля;
 - `monotonic` — монотонные часы памяти ответов, памяти владельца конфига (`model.OWNER_CACHE_S`) и повтора
   перевыставления, пока таблица не на порту sshd (`follow.RETRY_S`, 10 мин).
@@ -64,13 +64,13 @@ from awgbot.agent.gw.sshaccess.change import Change
 from awgbot.agent.gw.sshaccess.ctx import Ctx
 from awgbot.agent.gw.sshaccess.entry import Entry
 from awgbot.agent.gw.sshaccess.events import ONCE
-from awgbot.agent.gw.sshaccess.names import Names, Remembered
 from awgbot.agent.gw.sshaccess.ops import GwSsh
 from awgbot.agent.gw.sshaccess.port import PortOps
 from awgbot.agent.gw.sshaccess.store import MODULE, Store
 from awgbot.agent.kernel.sched import Job, OnStart
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.sshaccess import api as sshaccess_api
+from awgbot.common.names import Names, Remembered
 
 NAME: Final = MODULE
 SSHACCESS: Final = "sshaccess"

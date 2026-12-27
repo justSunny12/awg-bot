@@ -1,4 +1,4 @@
-"""Разрешение имён со сроком у трёх потребителей `deadline.bounded` — зонд службы хоста (`core/route/probe.resolve4`),
+"""Разрешение имён со сроком у трёх потребителей потока со сроком (`deadline.bounded`, `names.lookup`) — зонд службы хоста (`core/route/probe.resolve4`),
 список входа шлюза (`agent/gw/sshaccess/names.Dns`), авторитетная запись (`common/dnsauth.SystemNet.lookup`):
 исполнение в своём потоке-демоне с прежним именем и прежние исходы — срок вышел, резолвер отказал, имя не по
 форме кодека, иной сбой.
@@ -81,7 +81,7 @@ def test_the_login_list_resolves_in_its_named_daemon_thread():
 def test_the_login_list_late_is_a_plain_timeout_error(gate):
     with pytest.raises(TimeoutError) as got:
         Dns(timeout=0.0, lookup=lambda name: gate.wait(5) and ANSWER).resolve("example.org")
-    assert type(got.value) is TimeoutError and got.value.args == ("example.org",)
+    assert type(got.value) is TimeoutError and "example.org" in str(got.value)
 
 
 def test_the_login_list_codec_refusal_is_an_os_error():

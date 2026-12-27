@@ -10,12 +10,14 @@ from __future__ import annotations
 import ipaddress
 import socket
 import threading
+from functools import partial
 
 import pytest
 
 from awgbot.agent.firewall._net import Dns
 from awgbot.agent.firewall.spec.allow import allowed, shape
-from awgbot.agent.firewall.spec.resolve import Remembered
+from awgbot.agent.firewall.spec.resolve import resolve_many
+from awgbot.common.names import Remembered
 from awgbot.common.nets import classify
 
 MAIN, MOVING = "10.8.0.0/24", "10.8.1.0/24"
@@ -27,14 +29,14 @@ def _none(names):
 
 
 class _Port:
-    """Порт имён `_net.Names` поверх функции теста."""
+    """Порт имён `common/names.Names` поверх функции теста."""
 
     def __init__(self, fn) -> None:
         self.resolve = fn
 
 
 def _many(fn):
-    return Remembered(_Port(fn), monotonic=lambda: 0.0).resolve_many
+    return partial(resolve_many, Remembered(_Port(fn), monotonic=lambda: 0.0))
 
 
 def _held() -> dict[str, list[str]]:
@@ -110,4 +112,4 @@ def test_a_name_the_codec_refuses_is_an_unresolved_name_not_a_crash(monkeypatch)
     monkeypatch.setattr(socket, "getaddrinfo", lambda name, *a: name.encode("idna"))   # кодек — как у настоящего
     with pytest.raises(OSError):
         Dns().resolve("home..example.org")
-    assert Remembered(Dns(), monotonic=lambda: 0.0).resolve_many(["home..example.org"]) == {"home..example.org": []}
+    assert resolve_many(Remembered(Dns(), monotonic=lambda: 0.0), ["home..example.org"]) == {"home..example.org": []}

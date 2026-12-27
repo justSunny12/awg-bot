@@ -3,16 +3,14 @@
 
 `Names.resolve(name)` — адреса IPv4 имени строками; DNS не ответил, ответил отказом или не уложился в `TIMEOUT` —
 `OSError` (в том числе `TimeoutError`). Память ответов держит сама часть (`snapshot/srvep.py`, по монотонным часам
-сборки), не порт. Исполнение — `Dns`: у `getaddrinfo` своего срока нет (системный — по 5 с на каждый сервер
-`resolv.conf`), поэтому запрос идёт в отдельном потоке-демоне, а просроченный бросается: поток отвиснет сам и выход процесса
-не держит (`common/deadline.bounded`).
+сборки), не порт. Порядок адресов — как у резолвера: часть берёт первый годный. Запрос со сроком — `common/names.lookup`.
 """
 from __future__ import annotations
 
 import socket
 from typing import Final, Protocol
 
-from awgbot.common.deadline import Late, bounded
+from awgbot.common.names import ask4, lookup
 
 
 TIMEOUT: Final = 3.0                     # с на имя
@@ -33,14 +31,7 @@ class Dns:
         self._timeout: Final = float(timeout)
 
     def resolve(self, name: str) -> list[str]:
-        try:
-            infos = bounded(socket.getaddrinfo, name, None, socket.AF_INET, socket.SOCK_STREAM,
-                            timeout=self._timeout, name="awg-slots-names")
-        except Late:
-            raise TimeoutError(f"{name}: DNS не ответил за {self._timeout:g} с") from None
-        except UnicodeError as e:
-            raise OSError(f"{name}: имя не по форме") from e
-        return [str(i[4][0]) for i in infos]
+        return lookup(name, ask4, timeout=self._timeout, thread="awg-slots-names")
 
     def hostname(self) -> str:
         try:
