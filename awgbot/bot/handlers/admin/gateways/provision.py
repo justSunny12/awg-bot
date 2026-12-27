@@ -65,9 +65,7 @@ async def _provision(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, c
     except RemoteError as e:
         if errors.unsure(e) is None and not live.cancel(db, place.chat, KEY):
             mid = None                                    # в него лёг исход развёртывания, начатого другим администратором
-        text = _refused(e)
-        if mid is None or not (await tg.edit(bot, place.chat, mid, text, hide_only(), pace=pace)).done:
-            await tg.persist(bot, place, text, hide_only(), pace=pace)
+        await tg.settle(bot, place, mid, _refused(e), hide_only(), pace=pace)
     else:
         if mid is not None:
             await live.bind(db, KEY, place.chat, mid, at=_now(ctx))

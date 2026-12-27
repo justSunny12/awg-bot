@@ -11,7 +11,7 @@ from typing import Final
 from awgbot.bot import ui
 from awgbot.bot.callbacks import GwSlotCB, SetCB
 from awgbot.bot.keyboards.bar import steps
-from awgbot.bot.keyboards.settings.terms import GATEWAYS, OFF, ON
+from awgbot.bot.keyboards.settings.terms import GATEWAYS, OFF, ON, WANTED
 from awgbot.bot.keyboards.settings.terms import kind as section_kind
 from awgbot.bot.middleware import ADMIN
 from awgbot.render.gateways import terms as words
@@ -102,5 +102,5 @@ __all__ = ["CARD", "CARD_KIND", "DRIFT", "DRIFT_KIND", "FROM_LIST", "HEALTH", "H
            "IN_LABEL", "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS",
            "NETS_KIND", "OFF", "ON", "PARAMS", "PEERS", "PEERS_KIND", "PROVISION", "REPAIR", "ROOT",
            "ROUTER", "SETUP", "SETUP_KIND", "SSH", "SSH_INSIDE", "SSH_INSIDE_KIND", "SSH_KIND",
-           "SWITCH_ASK", "TRANSIT_ASK", "TUNNEL", "TUNNEL_KIND", "USERS", "VPN", "VPN_KIND", "at", "do",
+           "SWITCH_ASK", "TRANSIT_ASK", "TUNNEL", "TUNNEL_KIND", "USERS", "VPN", "VPN_KIND", "WANTED", "at", "do",
            "path", "path_of", "root", "word"]

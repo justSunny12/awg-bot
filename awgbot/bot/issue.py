@@ -20,8 +20,8 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.configs.model import Config
 from awgbot.bot import qr, show, tidy
-from awgbot.bot.lists.msgs.retire import GONE
 from awgbot.bot.store import Db
+from awgbot.bot.tg import refusals
 from awgbot.render import issue as words
 
 KINDS: Final = ("link", "qr", "file")
@@ -44,7 +44,7 @@ async def vacate(cb: CallbackQuery, db: Db) -> tuple[bool, int | None]:
     try:
         await bot.delete_message(chat_id=place.chat, message_id=mid)
     except TelegramBadRequest as e:
-        if GONE in str(e):
+        if refusals.DELETE_GONE in str(e):
             await tidy.forget_nav_if(db, place, mid)
             return False, None
         await show.mute(bot, db, place.chat, mid)

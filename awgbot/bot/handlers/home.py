@@ -44,7 +44,7 @@ from awgbot.bot.handlers.client import main as client_main
 from awgbot.bot.keyboards import bar as bar_kb
 from awgbot.bot.lists import snap
 from awgbot.bot.middleware import ACTIVATION, ADMIN, CLIENT, INVITED
-from awgbot.bot.place import Place
+from awgbot.bot.place import Place, bot_of
 from awgbot.bot.store import Db
 from awgbot.render import links
 
@@ -105,12 +105,6 @@ async def show_main(bot: Bot, place: Place, /, *, silent: bool = False, **data: 
     await show.send_menu_to(bot, db, place, *parts, silent=silent)
 
 
-def _bot_of(message: Message) -> Bot:
-    if message.bot is None:
-        raise RuntimeError("message is not bound to a bot")
-    return message.bot
-
-
 async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) -> bool:
     """Ссылка, у которой есть свой экран: список — вид роли (ставший экраном раздела — экран реестра); `refresh`
     администратора сервера — замер и главная на месте живого меню. `False` — ссылку никто не разобрал."""
@@ -127,7 +121,7 @@ async def _open(message: Message, payload: str, db: Db, data: dict[str, Any]) ->
             return True
         # ссылка своя, а экрана нет: команда уже убрана, служебное — тоже, главная новым меню (прежнее гаснет);
         # история меню остаётся — стирает её только «начать заново»
-        bot, place = _bot_of(message), Place.of(message)
+        bot, place = bot_of(message), Place.of(message)
         await tidy.cleanup_content(bot, db, place)
         await show_main(bot, place, db=db, **data)
         return True
@@ -162,7 +156,7 @@ async def on_start(message: Message, state: FSMContext, db: Db, command: Command
         # код — по исходному параметру: метка «-n» снимается только со ссылок
         await code.claim(message, payload, show_main, state=state, db=db, **data)
         return
-    bot, place = _bot_of(message), Place.of(message)
+    bot, place = bot_of(message), Place.of(message)
     await tidy.purge_menus(bot, db, place)
     await tidy.cleanup_content(bot, db, place)
     await show_main(bot, place, state=state, db=db, **data)

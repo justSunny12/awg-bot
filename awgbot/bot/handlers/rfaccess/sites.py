@@ -14,7 +14,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from awgbot.agent.access.model import Who
-from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import errors, outcome, paging, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
@@ -46,41 +45,14 @@ async def parts(link: Link, who: Who, role: str, profile: int, place: Place | No
     return _page(role, profile, s, place) if common.visible(s.subject) else None
 
 
-async def _screen(ref: int, *, who: Who, link: Link, role: str, place: Place | None = None,
-                  **_: Any) -> screens.Parts | None:
-    profile = common.profile_of(who, role, ref)
-    if profile is None:
-        return None
-    try:
-        return await parts(link, who, role, profile, place)
-    except RemoteError as e:
-        if errors.why(e) != NO_PROFILE:
-            raise
-        return None
-
-
 for _role in (ADMIN, CLIENT, INVITED):
-    screens.register(common.SITES, _screen, role=_role)
+    screens.register(common.SITES, common.screen_of(parts), role=_role)
 
 
 async def on_sites(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
                    role: str, **_: Any) -> None:
     """Дверь панели, листание, путь; прежний диалог закрыт."""
-    profile = common.profile_of(who, role, callback_data.ref)
-    if profile is None:
-        await common.closed(cb, role)
-        return
-    try:
-        shown = await parts(link, who, role, profile, show.origin(cb)[1])
-    except RemoteError as e:
-        await common.refused(cb, e, role)
-        return
-    if shown is None:
-        await common.closed(cb, role)
-        return
-    await state.clear()
-    await show.edit(cb, db, *shown)
-    await cb.answer()
+    await common.open_on(cb, callback_data, state, who, db, link, role, parts)
 
 
 async def on_del(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link, role: str,

@@ -16,7 +16,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboar
 
 from awgbot.bot.place import Place
 from awgbot.bot.tg.pace import NET_HIGH_S, NET_LOW_S, Pace
-from awgbot.bot.tg.send import PERSIST_TRIES, RETRY_AFTER_CAP, Sent, documents, edit, persist, send
+from awgbot.bot.tg.send import PERSIST_TRIES, RETRY_AFTER_CAP, Sent, documents, edit, persist, send, settle
 from tests5.kit.tg import (
     Reply,
     Tg,
@@ -203,6 +203,25 @@ async def test_an_edit_without_changes_is_same_a_success_and_not_logged(caplog):
 async def test_an_edit_of_a_missing_message_is_gone(text):
     tg = Tg().on("editMessageText", bad(text))
     assert await edit(Bot(TOKEN, session=tg), CHAT, 41, "x", None, pace=_Pace()) == Sent("gone")
+
+
+@pytest.mark.parametrize("answer", [ok(_msg(41)), bad("Bad Request: message is not modified")])
+async def test_the_outcome_of_an_action_stays_in_the_message_of_its_progress(answer):
+    tg = Tg().on("editMessageText", answer)
+    await settle(Bot(TOKEN, session=tg), PLACE, 41, "done", MARKUP, pace=_Pace())
+    (m,) = tg.sent
+    assert isinstance(m, EditMessageText) and (m.chat_id, m.message_id, m.text, m.reply_markup) == (CHAT, 41, "done", MARKUP)
+
+
+@pytest.mark.parametrize("message", [None, 41])
+async def test_the_outcome_with_no_message_to_edit_comes_as_a_new_one_and_is_repeated(message):
+    """Хода нет или он не правится: действие исполнено, итог приходит новым сообщением и переживает сбой сети."""
+    tg = Tg().on("editMessageText", bad("Bad Request: message to edit not found")).on(
+        "sendMessage", net(connect=False), ok(_msg(9)))
+    await settle(Bot(TOKEN, session=tg), PLACE, message, "done", MARKUP, pace=_Pace())
+    new = [m for m in tg.sent if isinstance(m, SendMessage)]
+    assert [(m.chat_id, m.text, m.reply_markup) for m in new] == [(CHAT, "done", MARKUP)] * 2
+    assert len(tg.sent) == len(new) + (message is not None), "правка просится, только когда есть что править"
 
 
 async def test_a_file_too_large_is_other_not_network():

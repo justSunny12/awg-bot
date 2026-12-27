@@ -31,7 +31,7 @@ from awgbot.bot.keyboards.broadcast import draft as kb
 from awgbot.bot.keyboards.broadcast import targets as targets_kb
 from awgbot.bot.keyboards.broadcast.terms import HERE
 from awgbot.bot.middleware import ADMIN
-from awgbot.bot.place import Place
+from awgbot.bot.place import Place, bot_of
 from awgbot.bot.states import Broadcast
 from awgbot.bot.store import Db, content, nav
 from awgbot.bot.tg import pictures
@@ -164,9 +164,7 @@ async def _put(event: Event, db: Db, html: str, markup: Any = None, *, below: bo
 def _where(event: Event) -> tuple[Any, Place]:
     if isinstance(event, CallbackQuery):
         return show.origin(event)[:2]
-    if event.bot is None:
-        raise RuntimeError("message is not bound to a bot")
-    return event.bot, Place.of(event)
+    return bot_of(event), Place.of(event)
 
 
 async def swept(event: Event, db: Db, state: FSMContext) -> None:

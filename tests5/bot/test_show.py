@@ -24,6 +24,7 @@ from awgbot.bot.callbacks import CancelCB
 from awgbot.bot.keyboards import common as kb
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
+from awgbot.bot.tg import refusals
 from awgbot.render.textfmt import rich
 from tests5.bot._chat import BOT_ID, NOT_MODIFIED, finish, service, telegram
 
@@ -406,7 +407,7 @@ async def test_forget_secret_deletes_and_failure_is_silent(chat):
 
 async def test_forget_nav_if_takes_one_or_many(db):
     await db.run(nav.set_live, Place(CH), 9)
-    await tidy.forget_nav_if(db, Place(CH), [1, 2])
+    await tidy.forget_nav_if(db, Place(CH), 1, 2)
     assert nav.live(db, Place(CH)) == 9
     await tidy.forget_nav_if(db, Place(CH), 9)
     assert nav.live(db, Place(CH)) is None
@@ -451,4 +452,4 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
 
 
 def test_not_modified_marker_matches_telegram_wording():
-    assert show.NOT_MODIFIED in NOT_MODIFIED
+    assert refusals.SAME in NOT_MODIFIED

@@ -13,20 +13,20 @@
 from __future__ import annotations
 
 import re
-from typing import Final, get_args
+from typing import Final
 
 from awgbot.agent.devices import model as devices_model
 from awgbot.agent.users.model import DeviceLimit, Name
-from awgbot.proto.types import Max
+from awgbot.proto.types import most
 
 _UINT: Final = re.compile(r"[0-9]{1,9}")
 
 TRAFFIC_GB_MAX: Final = 1_000_000     # лимит трафика, ГБ: больше — опечатка, не намерение
 GB: Final = 2 ** 30                   # ГБ ввода → байты договора
 DAYS_MAX: Final = 3650                # дни паузы и продления: десять лет
-DEVICES_MAX: Final[int] = next(a.n for a in get_args(DeviceLimit) if isinstance(a, Max))
-NAME_MAX: Final[int] = next(a.n for a in get_args(Name) if isinstance(a, Max))     # имя профиля, знаков
-DEVICE_NAME_MAX: Final[int] = next(a.n for a in get_args(devices_model.Name) if isinstance(a, Max))   # имя устройства
+DEVICES_MAX: Final[int] = most(DeviceLimit)
+NAME_MAX: Final[int] = most(Name)                            # имя профиля, знаков
+DEVICE_NAME_MAX: Final[int] = most(devices_model.Name)       # имя устройства
 
 
 def parse_uint(raw: object, lo: int = 0, hi: int | None = None) -> int | None:

@@ -12,7 +12,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any, Final
 
 from aiogram import F, Router
@@ -41,10 +41,6 @@ _NEVER_LINKED: Final = frozenset({"off", "line"})
 REFUSED: Final = {"lan_needed": terms.NETS_FIRST, "no_device": common.NO_DEVICE}
 
 
-def _ctx(data: Mapping[str, Any], link: Link, clock: Clock) -> dict[str, Any]:
-    return {**data, "link": link, "clock": clock}
-
-
 def _slots(link: Link) -> Any:
     return link.of(slots_api.Api, "slots")
 
@@ -62,8 +58,8 @@ def _linked(row: Slot, on: bool, peers: Peers, rows: Sequence[Slot]) -> str:
 
 async def on_ask(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                  **data: Any) -> None:
-    slot, on = callback_data.slot, common.WANTED[callback_data.val]
-    ctx, slots = _ctx(data, link, clock), _slots(link)
+    slot, on = callback_data.slot, kb.WANTED[callback_data.val]
+    ctx, slots = dict(data, link=link, clock=clock), _slots(link)
     try:
         got = await link.batch(slots.get.call(slot), slots.peers.call(slot), slots.list.call(),
                                link.of(resolver_api.Api, "resolver").users.call())
@@ -100,8 +96,8 @@ def _applied(channel: Channel) -> words.Applied:
 
 async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                  **data: Any) -> None:
-    slot, on = callback_data.slot, common.WANTED[callback_data.val]
-    ctx, slots = _ctx(data, link, clock), _slots(link)
+    slot, on = callback_data.slot, kb.WANTED[callback_data.val]
+    ctx, slots = dict(data, link=link, clock=clock), _slots(link)
     vpn = (kb.VPN_KIND, slot)
     try:
         async with dialog.acting(state, ASK, slot):
@@ -136,7 +132,7 @@ async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
 
 def make_router() -> Router:
     node = Router(name="admin.gateways.transit")
-    wanted = frozenset(common.WANTED)
+    wanted = frozenset(kb.WANTED)
     node.callback_query(GwSlotCB.filter((F.action == kb.TRANSIT_ASK) & F.val.in_(wanted)))(on_ask)
     node.callback_query(GwSlotCB.filter((F.action == keys.YES) & F.val.in_(wanted)))(on_yes)
     return node

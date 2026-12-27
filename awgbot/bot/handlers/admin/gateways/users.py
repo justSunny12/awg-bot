@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final, get_args
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -38,12 +38,12 @@ from awgbot.bot.settings import section, values
 from awgbot.bot.settings.values import Values
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Max
+from awgbot.proto.types import most
 from awgbot.render.gateways import users as words
 from awgbot.render.settings import terms
 from awgbot.render.textfmt.atoms import Toast
 
-MOST: Final = next(a.n for a in get_args(ProfileSet)[1:] if isinstance(a, Max))     # профилей в одной записи
+MOST: Final = most(ProfileSet)           # профилей в одной записи
 # действия 4.2.0 у корня доступа: отметить профиль, отметить всех, применить отмеченное
 OLD: Final = frozenset({"allow", "allow_all", "allow_apply"})
 TARGET: Final = (keys.KIND, 0)
@@ -143,7 +143,7 @@ async def _every(cb: CallbackQuery, on: bool, state: FSMContext, db: Db, link: L
 
 async def on_do(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     """Своё действие раздела: профилю или всем — то, что несёт кнопка; иное (кнопки отметок прежних выпусков) устарело."""
-    on, key = common.WANTED.get(callback_data.val), callback_data.key
+    on, key = kb.WANTED.get(callback_data.val), callback_data.key
     n = _profile(key)
     if on is None or (n is None and key != keys.EVERY):
         await errors.tell(cb, Toast.stale)

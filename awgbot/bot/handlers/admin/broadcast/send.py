@@ -229,8 +229,7 @@ async def on_send(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
     unlimited = [(int(e.profile), name[int(e.profile)]) for e in plan if e.unlimited and int(e.profile) in name]
     report = await _report(db, links.bot_name(data.get("port")), place.chat, clock, owners, recipients, sent, trace, days,
                            unlimited)
-    if going.message is None or not (await tg.edit(bot, place.chat, going.message, report, hide_only(), pace=pace)).done:
-        await tg.persist(bot, place, report, hide_only(), pace=pace)
+    await tg.settle(bot, place, going.message, report, hide_only(), pace=pace)
 
 
 async def _leave(cb: CallbackQuery, state: FSMContext, db: Db, data: dict[str, Any], got: Mapping[str, Any]) -> None:

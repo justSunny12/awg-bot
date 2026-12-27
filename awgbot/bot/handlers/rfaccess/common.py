@@ -8,9 +8,11 @@
 """
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Final
 
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from awgbot.agent.access.model import OWNER, Who
@@ -18,11 +20,13 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import GATEWAY, NO_DEVICE, NOT_ALLOWED, Subject
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import errors, reads
+from awgbot.bot import errors, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import ClientCB, RoutingCB
 from awgbot.bot.keyboards import bar
 from awgbot.bot.middleware import ADMIN, INVITED
+from awgbot.bot.place import Place
+from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.rfaccess.terms import NOT_ALLOWED_ADMIN, UNAVAILABLE
@@ -32,6 +36,10 @@ from awgbot.render.textfmt.fit import Step
 PANEL: Final = "rf"                               # вид панели в реестре (ссылка `/start rf`, возврат, «✖️ Отмена»)
 SITES: Final = "sites"                            # вид списка своих сайтов в реестре
 GONE: Final = {NO_PROFILE: Toast.no_profile}      # профиля нет — нажатию всплывашка
+
+
+# (связь, кто, слово роли, профиль, место показа) → экран раздела; раздел профилю не виден — `None`
+Build = Callable[[Link, Who, str, int, Place | None], Awaitable[screens.Parts | None]]
 
 
 def routing(link: Link) -> Any:
@@ -110,5 +118,41 @@ def under(role: str, name: str) -> InlineKeyboardMarkup:
     return got
 
 
-__all__ = ["GONE", "PANEL", "SITES", "Seen", "closed", "closed_words", "foreign", "profile_of", "refused", "routing", "seen",
-           "steps", "under", "visible", "words"]
+def screen_of(parts: Build) -> screens.Builder:
+    """Сборщик реестра для экрана раздела: профиль — `ref` (у администратора; прочим — свой); профиля нет или раздел
+    закрыт — экрана нет."""
+    async def screen(ref: int, *, who: Who, link: Link, role: str, place: Place | None = None, **_: Any) -> screens.Parts | None:
+        profile = profile_of(who, role, ref)
+        if profile is None:
+            return None
+        try:
+            return await parts(link, who, role, profile, place)
+        except RemoteError as e:
+            if errors.why(e) != NO_PROFILE:
+                raise
+            return None
+    return screen
+
+
+async def open_on(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link, role: str,
+                  parts: Build) -> None:
+    """Экран раздела на месте нажатого; прежний диалог закрывается после чтений: отказ его не трогает."""
+    profile = profile_of(who, role, callback_data.ref)
+    if profile is None:
+        await closed(cb, role)
+        return
+    try:
+        shown = await parts(link, who, role, profile, show.origin(cb)[1])
+    except RemoteError as e:
+        await refused(cb, e, role)
+        return
+    if shown is None:
+        await closed(cb, role)
+        return
+    await state.clear()
+    await show.edit(cb, db, *shown)
+    await cb.answer()
+
+
+__all__ = ["Build", "GONE", "PANEL", "SITES", "Seen", "closed", "closed_words", "foreign", "open_on", "profile_of",
+           "refused", "routing", "screen_of", "seen", "steps", "under", "visible", "words"]

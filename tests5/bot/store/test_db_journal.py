@@ -102,6 +102,22 @@ async def test_nothing_to_change_is_a_read_and_something_to_change_is_one_write(
         d.close()
 
 
+@pytest.mark.parametrize("kind, held", [("tx", True), ("lazy", False)])
+def test_a_writing_transaction_holds_the_file_from_its_first_read_and_a_lazy_one_does_not(tmp_path, kind, held):
+    """`tx` берёт замок записи до чтения: прочитанное в ней не сменит никто до самой записи."""
+    d = open_store(tmp_path)
+    other = sqlite3.connect(tmp_path / FILE, timeout=0, isolation_level=None)
+    try:
+        with getattr(d, kind)() as cur:
+            cur.execute("SELECT count(*) FROM ui_nav").fetchone()
+            with pytest.raises(sqlite3.OperationalError) if held else contextlib.nullcontext():
+                other.execute("BEGIN IMMEDIATE")
+                other.execute("ROLLBACK")
+    finally:
+        other.close()
+        d.close()
+
+
 @pytest.mark.parametrize("fail", [True, False])
 def test_a_lazy_transaction_rolls_back_on_failure(tmp_path, fail):
     d = open_store(tmp_path)

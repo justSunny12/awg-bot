@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 from dataclasses import dataclass
-from typing import Any, Final, get_args
+from typing import Any, Final
 
 from awgbot.agent.firewall.model import (ABSENT, APPLYING, ENTRY, LAST_ADDRESS, NO_ADDRESS, NO_PLUMBING, OLD_PLUMBING,
                                          PORT_DRIFT, SSH_PORT, TIMEOUT, Added, Entries, Entry)
@@ -21,19 +21,13 @@ from awgbot.bot.inputs import parse_uint
 from awgbot.bot.keyboards.common import entry_at, entry_tag
 from awgbot.bot.settings import section
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Max, Port
+from awgbot.proto.types import Port, most
 from awgbot.render.settings import fw as words
 from awgbot.render.settings import terms
 
 SSHD: Final = "sshd"                     # `unavailable{why}` включения: порт sshd не узнан
-
-
-def _most(tp: Any) -> int:
-    return next(a.n for a in get_args(tp)[1:] if isinstance(a, Max))
-
-
-MOST: Final = _most(Entries)             # записей за раз
-LONGEST: Final = _most(Entry)            # знаков в записи
+MOST: Final = most(Entries)              # записей за раз
+LONGEST: Final = most(Entry)             # знаков в записи
 
 
 class Refused(Exception):

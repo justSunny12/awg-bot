@@ -28,7 +28,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Concatenate, Literal, ParamSpec, TypeVar
 
@@ -85,27 +85,21 @@ class Db:
         self._lock = threading.Lock()
         self.path = path
 
-    @contextmanager
-    def tx(self) -> Iterator[sqlite3.Cursor]:
+    def tx(self) -> AbstractContextManager[sqlite3.Cursor]:
         """Транзакция записи: чтение и запись внутри — под одним замком, исключение — откат."""
-        with self._lock:
-            cur = self._con.cursor()
-            cur.execute("BEGIN IMMEDIATE")
-            try:
-                yield cur
-            except BaseException:
-                cur.execute("ROLLBACK")
-                raise
-            _commit(cur)
+        return self._txn("BEGIN IMMEDIATE")
 
-    @contextmanager
-    def lazy(self) -> Iterator[sqlite3.Cursor]:
+    def lazy(self) -> AbstractContextManager[sqlite3.Cursor]:
         """Транзакция, которая пишет, только если есть что: `BEGIN` отложенный — замок записи и коммит на диск
         появляются с первой записью внутри, без неё это чтение. Прочитанное до записи никто не сменит: соединение
         у базы одно, обращения к нему — под замком процесса, а второго писателя у файла нет."""
+        return self._txn("BEGIN")
+
+    @contextmanager
+    def _txn(self, begin: str) -> Iterator[sqlite3.Cursor]:
         with self._lock:
             cur = self._con.cursor()
-            cur.execute("BEGIN")
+            cur.execute(begin)
             try:
                 yield cur
             except BaseException:

@@ -15,11 +15,13 @@ from dataclasses import replace
 import pytest
 
 from awgbot.agent.routing.model import DomainRefused
+from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import errors
 from awgbot.bot.callbacks import CancelCB, PageCB, RoutingCB
-from awgbot.bot.handlers.rfaccess import add
+from awgbot.bot.handlers.rfaccess import add, common
 from awgbot.bot.keyboards.common import entry_tag
 from awgbot.bot.keyboards.rfaccess import panel as kb
+from awgbot.proto.errors import RemoteError
 from awgbot.render import chat
 from awgbot.render.rfaccess import add as add_words
 from awgbot.render.rfaccess import clear as clear_words
@@ -100,6 +102,30 @@ async def test_two_inputs_add_once_and_every_entry_goes_to_the_agent(sockdir):
         await say(s, dp, f"sber.ru\nozon.ru,ya.ru; {long}")
         await say(s, dp, "sber.ru")
         assert [c["entries"] for c in fakes.rt.calls_of("domains_add")] == [["sber.ru", "ozon.ru", "ya.ru", long]]
+
+
+@pytest.mark.parametrize("action", ["panel", "sites"])
+async def test_opening_a_screen_closes_the_input(sockdir, action):
+    async with entry(sockdir, USER) as s:
+        fakes = await section(s)
+        dp = dispatcher(s)
+        await press(s, dp, RoutingCB(action="add", ref=P, tag="panel"))
+        await press(s, dp, RoutingCB(action=action, ref=P))
+        await say(s, dp, "sber.ru")
+        assert fakes.rt.calls_of("domains_add") == [], "набранное после ухода с ввода — не адрес"
+
+
+@pytest.mark.parametrize("why, raised", [(NO_PROFILE, False), ("DUMMY", True)])
+async def test_only_a_missing_profile_is_a_screen_that_is_not_there(why, raised):
+    """Прочий отказ чтения — отказ, а не «экрана нет»: его строка нужна журналу реестра."""
+    async def parts(*_):
+        raise RemoteError("failed", {"why": why})
+    build = common.screen_of(parts)
+    if raised:
+        with pytest.raises(RemoteError):
+            await build(P, who=USER, link=None, role="client")
+    else:
+        assert await build(P, who=USER, link=None, role="client") is None
 
 
 def test_the_batch_over_the_limit_is_counted():

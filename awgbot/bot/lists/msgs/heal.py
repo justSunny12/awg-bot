@@ -37,7 +37,7 @@ from aiogram.types import LinkPreviewOptions
 
 from awgbot.bot.store import Db, msgs, snaps
 from awgbot.bot.tg import pace as tg_pace
-from awgbot.bot.tg import rich
+from awgbot.bot.tg import refusals, rich
 from awgbot.render.textfmt import rich as rich_text
 
 from . import OWN, Spawn, scan
@@ -53,8 +53,8 @@ WAIT_429_S: Final = 60         # ожидание после 429 на такте
 ACTION_MAX: Final = 3          # правок в действии за раз: остальное — такту
 WINDOW: Final = 6              # чатов в работе разом на такте
 _NO_PREVIEW: Final = LinkPreviewOptions(is_disabled=True)
-_SAME: Final = "message is not modified"
-_GONE: Final = ("message to edit not found", "message to delete not found")
+# сообщения нет; «не правится» — не сюда: сообщение на месте, и его снимки отвечают отметкой
+_GONE: Final = (refusals.EDIT_GONE, refusals.DELETE_GONE)
 
 Outcome = Literal["ok", "deleted", "noop", "gone", "final", "later", "flood"]
 Aged = Literal["button", "message", "keep"]     # «Скрыть» старше суток: снять ряд, удалить сообщение, не трогать
@@ -143,7 +143,7 @@ async def heal_one(bot: Bot, db: Db, chat: int, mid: int, *, now: datetime, tz: 
                     log.info("lists: сообщение %d чата %d удалено — снимки %s сняты", mid, chat, keys)
                 return "gone"
             stuck = drop
-            if not drop and _SAME not in why:
+            if not drop and refusals.SAME not in why:
                 await db.run(msgs.final, chat, mid)
                 # только класс: описание отказа может нести текст сообщения
                 log.info("lists: сообщение %d чата %d не поправить (%s) — запись снята, снимки %s отвечают "

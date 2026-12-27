@@ -30,21 +30,19 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from awgbot.bot import screens, tidy
 from awgbot.bot.callbacks import CancelCB
 from awgbot.bot.lists.msgs.retire import drop, mute
-from awgbot.bot.place import Place
+from awgbot.bot.place import Place, bot_of
 from awgbot.bot.store import Db, content, msgs, nav, shown
-from awgbot.bot.tg import answers, body
+from awgbot.bot.tg import answers, body, refusals
 from awgbot.bot.tg.body import NO_PREVIEW
 from awgbot.render import bar as bar_words
 from awgbot.render import chat as chat_words
 from awgbot.render.textfmt import rich
-from awgbot.render.textfmt.atoms import fail as fail_line, toast as fit, toast_cap
+from awgbot.render.textfmt.atoms import fail as fail_line, toast_cap
 
 log = logging.getLogger(__name__)
 # слово роли гостя: экраны и главная у него свои
 INVITED = "invited"
 
-# повторное нажатие той же кнопки: экран уже такой, второе меню под ним дублировало бы его
-NOT_MODIFIED = "message is not modified"
 
 
 def origin(cb: CallbackQuery) -> tuple[Bot, Place, int]:
@@ -55,14 +53,9 @@ def origin(cb: CallbackQuery) -> tuple[Bot, Place, int]:
     return bot, Place.of(msg), msg.message_id
 
 
-def _bot(message: Message) -> Bot:
-    if message.bot is None:
-        raise RuntimeError("message is not bound to a bot")
-    return message.bot
-
-
 def _not_modified(e: TelegramBadRequest) -> bool:
-    return NOT_MODIFIED in str(e)
+    """Повторное нажатие той же кнопки: экран уже такой, второе меню под ним дублировало бы его."""
+    return refusals.SAME in str(e)
 
 
 async def dim(bot: Bot, chat: int, mid: int, markup: InlineKeyboardMarkup | None = None) -> None:
@@ -183,7 +176,7 @@ async def send_menu(message: Message, db: Db, text: str, markup: InlineKeyboardM
                     keep: int | None = None) -> None:
     """Меню новым сообщением на место входящего, прежнее живое уходит — единая точка показа, держит
     «одно живое меню в чате». keep — как у `_send_menu`."""
-    await _send_menu(_bot(message), db, Place.of(message), text, markup, keep=keep)
+    await _send_menu(bot_of(message), db, Place.of(message), text, markup, keep=keep)
 
 
 def _moment(sent: Message) -> int:
@@ -243,7 +236,7 @@ async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Itera
     """Следующий шаг после ввода — выбор слоем (`over`) на месте приглашения; ввод человека убран. Сам
     шаг не служебный: вводить в нём нечего. `data` — данные обновления как есть, `extra` — что вызывающий называет сам;
     `host` — как у `over`."""
-    bot, place = _bot(message), Place.of(message)
+    bot, place = bot_of(message), Place.of(message)
     await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
     parts = host if host is not None else await screens.render(kind, ref, data, place=place, db=db, **extra)
     await show_parts(message, db, _over(parts, layer), None)
@@ -252,7 +245,7 @@ async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Itera
 async def over_new(message: Message, db: Db, layer: Iterable[str], host: screens.Parts | None) -> None:
     """Слой над хозяином, собранным вызывающим, — новым живым меню внизу на присланное человеком (файл), прежнее
     живое уходит. Хозяин не собрался (`None`) — один слой: второй раз его не читают."""
-    await _send_menu(_bot(message), db, Place.of(message), _over(host, layer), None)
+    await _send_menu(bot_of(message), db, Place.of(message), _over(host, layer), None)
 
 
 async def ask_typed(message: Message, db: Db, kind: str, ref: int, prompt: Iterable[str], data: Mapping[str, Any],
@@ -273,7 +266,7 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *,
     (`answers.say`): сказать его больше негде. Исход клеит показ, сборщику
     экрана он не передаётся. `host` — хозяин слоя, когда он не экран-контекст, а собран вызывающим (черновик мастера):
     «Отмена» слоя ведёт в контекст. `ctx` — данные обновления как есть: служебные имена снимает реестр."""
-    bot, place = _bot(message), Place.of(message)
+    bot, place = bot_of(message), Place.of(message)
     live = await db.run(nav.live, place)
     held = await tidy.cleanup_content(bot, db, place, keep=live)
     kind, ref = str(data.get("ctx_kind") or "main"), int(data.get("ctx_ref") or 0)
@@ -354,12 +347,12 @@ async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, 
     else:
         await edit(press, db, text, markup)
     if said and press is not None:
-        await press.answer(toast_cap(fail) if fail else fit(toast) if toast else None, show_alert=alert or bool(fail))
+        await answers.outcome(press, toast, alert=alert, fail=fail)
     elif fail and not layer:
         if press is not None:
             await answers.late(origin(press)[0], press.id, toast_cap(fail))
         else:
-            await answers.say(_bot(cast(Message, event)), cast(Message, event).chat.id, fail)
+            await answers.say(bot_of(cast(Message, event)), cast(Message, event).chat.id, fail)
     return layer
 
 
@@ -410,7 +403,7 @@ async def _on_live(bot: Bot, db: Db, place: Place, live: int, text: str, markup:
 async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
                      new: bool = False) -> None:
     """Готовый экран на месте живого меню или, с new, новым сообщением."""
-    bot, place = _bot(message), Place.of(message)
+    bot, place = bot_of(message), Place.of(message)
     live = None if new else await db.run(nav.live, place)
     if live is None or not await _on_live(bot, db, place, live, text, markup):
         await _send_menu(bot, db, place, text, markup)
@@ -435,7 +428,7 @@ async def content_out(message: Message, db: Db, send: Callable[[], Awaitable[Mes
     присланного с отметкой выдачи и учёт прежнего — одной транзакцией сразу после отправки, до удаления прежнего
     из чата: падение между отправкой и записью теряет ключ из уборки на возможно короткое время. Ответ — присланное
     сообщение."""
-    bot, place = _bot(message), Place.of(message)
+    bot, place = bot_of(message), Place.of(message)
     sent = await send()
     # живым — без истории меню: выход под содержимым уходит уборкой служебных, а не повторным /start
     prev, keys = await db.run(shown.turn, place, sent.message_id, live=live, history=False,

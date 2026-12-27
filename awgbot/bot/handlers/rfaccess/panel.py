@@ -21,8 +21,7 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device, Held, Lent
 from awgbot.agent.routing.model import DeviceSwitch, Subject, Switch
-from awgbot.agent.users.model import NO_PROFILE
-from awgbot.bot import errors, outcome, paging, reads, screens, show
+from awgbot.bot import errors, outcome, paging, reads, screens
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import RoutingCB
 from awgbot.bot.devices import read
@@ -94,41 +93,14 @@ async def parts(link: Link, who: Who, role: str, profile: int, place: Place | No
     return text, common.under(role, s.name)
 
 
-async def _screen(ref: int, *, who: Who, link: Link, role: str, place: Place | None = None, **_: Any) -> screens.Parts | None:
-    """Вид `rf`: панель профиля `ref` (у администратора; прочим — свой); профиля нет или раздел закрыт — экрана нет."""
-    profile = common.profile_of(who, role, ref)
-    if profile is None:
-        return None
-    try:
-        return await parts(link, who, role, profile, place)
-    except RemoteError as e:
-        if errors.why(e) != NO_PROFILE:
-            raise
-        return None
-
-
 for _role in (ADMIN, CLIENT, INVITED):
-    screens.register(common.PANEL, _screen, role=_role)
+    screens.register(common.PANEL, common.screen_of(parts), role=_role)
 
 
 async def on_open(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext, who: Who, db: Db, link: Link,
                   role: str, **_: Any) -> None:
     """Вход в раздел, листание, путь; прежний диалог закрыт. Прежнее действие «устройства» (`devs`) ведёт сюда же."""
-    profile = common.profile_of(who, role, callback_data.ref)
-    if profile is None:
-        await common.closed(cb, role)
-        return
-    try:
-        shown = await parts(link, who, role, profile, show.origin(cb)[1])
-    except RemoteError as e:
-        await common.refused(cb, e, role)
-        return
-    if shown is None:
-        await common.closed(cb, role)
-        return
-    await state.clear()
-    await show.edit(cb, db, *shown)
-    await cb.answer()
+    await common.open_on(cb, callback_data, state, who, db, link, role, parts)
 
 
 async def _target(link: Link, who: Who, role: str, n: int) -> tuple[int, Device] | str:

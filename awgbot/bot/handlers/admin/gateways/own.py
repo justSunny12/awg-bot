@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import Any, Final, get_args, get_type_hints
+from typing import Any, Final, get_type_hints
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -35,7 +35,7 @@ from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.settings import section
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Max
+from awgbot.proto.types import most
 from awgbot.render.gateways import domains as dw
 from awgbot.render.textfmt.atoms import Toast
 
@@ -44,12 +44,8 @@ JOB: Final = "job"
 _SPLIT: Final = re.compile(r"[\s,;]+")
 
 
-def _most(tp: Any) -> int:
-    return next(a.n for a in get_args(tp)[1:] if isinstance(a, Max))
-
-
-MOST: Final = _most(Domains)             # доменов за раз
-LONGEST: Final = _most(get_type_hints(Item, include_extras=True)["domain"])   # знаков в домене
+MOST: Final = most(Domains)              # доменов за раз
+LONGEST: Final = most(get_type_hints(Item, include_extras=True)["domain"])   # знаков в домене
 
 
 def _own(link: Link, slot: int) -> Any:

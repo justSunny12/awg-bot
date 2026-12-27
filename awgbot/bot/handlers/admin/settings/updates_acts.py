@@ -36,7 +36,7 @@ from awgbot.bot import dialog, errors, live, outcome, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import NoteCB, SetCB, UpdateCB
 from awgbot.bot.fleet import running
-from awgbot.bot.keyboards.common import hide_only
+from awgbot.bot.keyboards.common import hide_only, kept
 from awgbot.bot.keyboards.settings import fleet
 from awgbot.bot.keyboards.settings import terms as kb
 from awgbot.bot.store import Db, nav
@@ -91,10 +91,7 @@ def _now(ctx: Mapping[str, Any]) -> str:
 
 def _without(cb: CallbackQuery) -> InlineKeyboardMarkup | None:
     """Кнопки нажатого сообщения без нажатой."""
-    markup = getattr(cb.message, "reply_markup", None)
-    rows = [[b for b in row if b.callback_data != cb.data] for row in (markup.inline_keyboard if markup else [])]
-    rows = [r for r in rows if r]
-    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+    return kept(getattr(cb.message, "reply_markup", None), lambda b: b.callback_data != cb.data)
 
 
 async def _shown(cb: CallbackQuery, db: Db, state: FSMContext, ctx: dict[str, Any], anew: bool, toast: str = "") -> None:
@@ -126,8 +123,7 @@ async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, A
         text = await _not_ready(ctx["link"], e, tag) or _refused(e)
         if not early:
             await cb.answer()
-        if note is None or not (await tg.edit(bot, place.chat, note, text, hide_only(), pace=pace)).done:
-            await tg.persist(bot, place, text, hide_only(), pace=pace)
+        await tg.settle(bot, place, note, text, hide_only(), pace=pace)
         return
     if run is None:
         free = live.cancel(db, place.chat, running.PREFIX)

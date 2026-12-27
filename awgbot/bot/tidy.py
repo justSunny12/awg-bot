@@ -12,17 +12,11 @@ from aiogram import Bot
 from aiogram.types import Message
 
 from awgbot.bot.lists.msgs.retire import drop
-from awgbot.bot.place import Place
+from awgbot.bot.place import Place, bot_of
 from awgbot.bot.store import Db, nav, shown
 
 # предел deleteMessages за один запрос
 DELETE_BATCH = 100
-
-
-def _bot(message: Message) -> Bot:
-    if message.bot is None:
-        raise RuntimeError("message is not bound to a bot")
-    return message.bot
 
 
 async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> list[int]:
@@ -74,20 +68,20 @@ async def cleanup_content(bot: Bot, db: Db, place: Place, keep: int | None = Non
     await delete_many(bot, place.chat, [i for i in ids if i != live])
     if live is not None and live in ids:
         await drop(bot, db, place.chat, live)
-        await forget_nav_if(db, place, ids)
+        await forget_nav_if(db, place, *ids)
     return held
 
 
-async def forget_nav_if(db: Db, place: Place, deleted: int | Iterable[int]) -> None:
+async def forget_nav_if(db: Db, place: Place, *deleted: int) -> None:
     """Живое меню среди удалённых — указатель прочь; одним заходом, а не среди удалённых — без записи."""
-    await db.run(nav.forget, place, (int(deleted),) if isinstance(deleted, int) else tuple(int(i) for i in deleted))
+    await db.run(nav.forget, place, deleted)
 
 
 async def forget_secret(message: Message) -> None:
     """Убрать из чата присланное человеком: содержимое уже в памяти, а в истории Telegram оно
     осталось бы навсегда (токен, пароль, ключ, файл копии). Не удалось — молча."""
     try:
-        await _bot(message).delete_message(chat_id=message.chat.id, message_id=message.message_id)
+        await bot_of(message).delete_message(chat_id=message.chat.id, message_id=message.message_id)
     except Exception:                                      # noqa: BLE001 — старше 48 ч или уже удалено
         pass
 

@@ -37,7 +37,6 @@ from awgbot.render.textfmt.atoms import Toast
 VALUE: Final = "setting"                 # вид диалога ввода
 FIELD: Final = "setting_field"           # какое поле вводят: (раздел, ключ)
 ASK: Final = "setting_ask"               # блоки приглашения — переспросу
-WANTED: Final = {kb.ON: True, kb.OFF: False}
 
 
 async def on_open(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, gateways: bool = False,
@@ -66,7 +65,7 @@ async def _refused(cb: CallbackQuery, e: RemoteError, s: section.Section, asks: 
 
 async def on_toggle(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     s = section.of(callback_data.sec)
-    t, on = section.toggle(s.sec, callback_data.key), WANTED.get(callback_data.val)
+    t, on = section.toggle(s.sec, callback_data.key), kb.WANTED.get(callback_data.val)
     if t is None or on is None:
         await errors.tell(cb, Toast.stale)
         return

@@ -22,10 +22,10 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 from awgbot.bot import show
 from awgbot.bot.agent import acting
-from awgbot.bot.lists.msgs.retire import GONE
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, content, nav
 from awgbot.bot.tg import pace as tg_pace
+from awgbot.bot.tg import refusals
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ async def sweep(bot: Bot, db: Db, main: Main, *, now: datetime, tz: tzinfo) -> i
         try:
             await bot.delete_message(chat_id=chat, message_id=mid)
         except TelegramBadRequest as e:
-            if GONE not in str(e):
+            if refusals.DELETE_GONE not in str(e):
                 # старше 48 часов (бот столько не работал): кнопок у выданного не остаётся, сказать некому — журнал
                 log.warning("выданное: сообщение %d чата %d Telegram не удалил (%s)", mid, chat, type(e).__name__)
                 await show.dim(bot, chat, mid)

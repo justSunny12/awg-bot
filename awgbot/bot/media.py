@@ -16,7 +16,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InputMediaPhoto, 
 from awgbot.bot import show
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, nav
-from awgbot.bot.tg import body
+from awgbot.bot.tg import body, refusals
 from awgbot.bot.tg.pictures import Photo
 
 
@@ -38,7 +38,7 @@ async def screen(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMar
         answer = await bot.edit_message_media(InputMediaPhoto(media=photo, caption=text), chat_id=place.chat,
                                               message_id=mid, reply_markup=markup)
     except TelegramBadRequest as e:
-        if show.NOT_MODIFIED not in str(e):
+        if refusals.SAME not in str(e):
             sent = await bot.send_photo(place.chat, photo, message_thread_id=place.thread, caption=text,
                                         reply_markup=markup)
             await _replace(bot, db, place, mid, sent, same)

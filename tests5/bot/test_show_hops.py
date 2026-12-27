@@ -91,7 +91,7 @@ async def test_forgetting_a_menu_that_is_not_live_is_one_read(rig):
     db, bot, tg, hops = rig
     await show.send_menu_to(bot, db, HERE, "m", menu())
     hops.clear()
-    await tidy.forget_nav_if(db, HERE, [1, 2])
+    await tidy.forget_nav_if(db, HERE, 1, 2)
     assert len(hops.runs) == 1 and hops.writes() == 0 and nav.live(db, HERE) is not None
 
 

@@ -34,7 +34,7 @@ import ipaddress
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Callable, Final, Generic, NewType, TypeVar
+from typing import Annotated, Callable, Final, Generic, NewType, TypeVar, get_args
 
 Moment = NewType("Moment", str)      # ISO 8601 до секунд со смещением, одна форма: «2026-11-05T14:05:00+03:00»
 Bytes = NewType("Bytes", int)        # число байт, ≥ 0
@@ -155,6 +155,17 @@ class Max:
 class Min:
     """Предел снизу: длина строки и набора, значение числа."""
     n: int
+
+
+def most(tp: object) -> int:
+    """Предел сверху из `Annotated`: тот, кто проверяет ввод до отправки, берёт его у договора, а не держит свою копию.
+    Предела нет — `StopIteration`: спросили не тот тип."""
+    return next(m.n for m in get_args(tp)[1:] if isinstance(m, Max))
+
+
+def least(tp: object) -> int:
+    """Предел снизу из `Annotated` — так же."""
+    return next(m.n for m in get_args(tp)[1:] if isinstance(m, Min))
 
 
 @dataclass(frozen=True)

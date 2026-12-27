@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Final, get_args
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -28,7 +28,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.states import RoutingDomains
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Max
+from awgbot.proto.types import most
 from awgbot.render.clock import Clock
 from awgbot.render.rfaccess import add as words
 from awgbot.render.rfaccess.terms import SITES, UNAVAILABLE, site
@@ -36,7 +36,7 @@ from awgbot.render.textfmt import rich
 
 ADD: Final = "rf_add"                     # вид диалога ввода
 PROFILE: Final = "rt_profile"             # чей список пополняется — у администратора это не он сам
-ENTRIES_MAX: Final[int] = next(a.n for a in get_args(Entries) if isinstance(a, Max))   # предел пачки договора
+ENTRIES_MAX: Final[int] = most(Entries)   # предел пачки договора
 
 
 def entries(text: str) -> tuple[list[str], int]:

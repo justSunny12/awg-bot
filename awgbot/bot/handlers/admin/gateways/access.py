@@ -230,7 +230,7 @@ async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext,
 
 async def on_filter(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     """Тумблер пишет положение, которое несёт кнопка: второе касание — та же запись, а не обратная."""
-    slot, on = callback_data.slot, common.WANTED.get(callback_data.val)
+    slot, on = callback_data.slot, kb.WANTED.get(callback_data.val)
     if on is None:
         await errors.tell(cb, Toast.stale)
         return

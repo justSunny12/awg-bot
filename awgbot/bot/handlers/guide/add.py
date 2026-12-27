@@ -27,7 +27,7 @@ from awgbot.bot.filters import RoleFilter
 from awgbot.bot.handlers.guide import common, setup
 from awgbot.bot.keyboards.guide import route
 from awgbot.bot.middleware import CLIENT
-from awgbot.bot.place import Place
+from awgbot.bot.place import Place, bot_of
 from awgbot.bot.states import AddDeviceGuide
 from awgbot.bot.store import Db, nav
 from awgbot.proto.errors import RemoteError
@@ -83,10 +83,8 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
     if made is None:
         await show.back_to_context(message, db, {"ctx_kind": common.DEVICES}, fail=refused, state=state, **ctx)
         return
-    if message.bot is None:
-        raise RuntimeError("message is not bound to a bot")
-    place = Place.of(message)
-    await tidy.cleanup_content(message.bot, db, place, keep=await db.run(nav.live, place))
+    bot, place = bot_of(message), Place.of(message)
+    await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
     await show.show_parts(message, db, *setup.parts(made, str(memo["guide"]), guest=False))
 
 

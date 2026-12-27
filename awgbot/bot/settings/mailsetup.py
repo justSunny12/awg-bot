@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Final, get_args
+from typing import Any, Final
 
 from aiogram.fsm.state import State
 
@@ -23,7 +23,7 @@ from awgbot.bot.inputs import parse_uint
 from awgbot.bot.keyboards.settings import mailsetup as kb
 from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.states import EmailSetup
-from awgbot.proto.types import Max, Min, Port
+from awgbot.proto.types import Port, least, most
 from awgbot.render.settings import mailsetup as words
 from awgbot.render.settings import terms
 
@@ -46,15 +46,10 @@ PORT_HI: Final = 65535                   # `Port` договора: 1…65535
 
 Got = Mapping[str, Any]
 
-
-def _bounds(t: Any) -> tuple[int, int]:
-    marks = get_args(t)[1:]
-    return next(a.n for a in marks if isinstance(a, Min)), next(a.n for a in marks if isinstance(a, Max))
-
-
-ADDRESS_LEN: Final = _bounds(Address)
-HOST_LEN: Final = _bounds(Host)
-PASSWORD_LEN: Final = _bounds(Password)
+# длины ответов по договору: (от, до)
+ADDRESS_LEN: Final = (least(Address), most(Address))
+HOST_LEN: Final = (least(Host), most(Host))
+PASSWORD_LEN: Final = (least(Password), most(Password))
 
 
 def origin(val: str) -> str:

@@ -4,6 +4,7 @@
 странице список»). Правка, гашение и удаление обходятся номером чата: номер сообщения в чате один на все его вкладки.
 
 Место нажатия и входящего берётся из самого сообщения (`Place.of`); номера вкладки обработчик раздела не называет.
+Рядом с местом сообщения — и бот, которому оно пришло (`bot_of`): отвечают туда же и им же.
 Тип берёт и хранилище, а оно открывается раньше, чем процесс загружает aiogram: здесь aiogram — только для типов.
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from aiogram import Bot
     from aiogram.types import InaccessibleMessage, Message
 
 
@@ -36,4 +38,11 @@ class Place:
         return cls(subject)
 
 
-__all__ = ["Place"]
+def bot_of(message: Message) -> Bot:
+    """Бот, которому пришло сообщение; сообщение, собранное без бота, — ошибка вызывающего."""
+    if message.bot is None:
+        raise RuntimeError("message is not bound to a bot")
+    return message.bot
+
+
+__all__ = ["Place", "bot_of"]

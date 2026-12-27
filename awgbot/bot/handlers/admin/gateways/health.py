@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any, Final, cast
 
@@ -189,10 +189,6 @@ async def _screen(slot: int, *, link: Link, clock: Clock, **_: Any) -> screens.P
 screens.register(kb.HEALTH_KIND, _screen, role=ADMIN)
 
 
-def _ctx(data: Mapping[str, Any], link: Link, clock: Clock) -> dict[str, Any]:
-    return {**data, "link": link, "clock": clock}
-
-
 async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                   **data: Any) -> None:
     """Живой замер: «Проверяю…» сразу, экран — по ответу шлюза."""
@@ -201,14 +197,14 @@ async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext,
 
     async def build() -> screens.Parts:
         return _parts(await _seen(link, slot, live=True), clock)
-    await common.opened(cb, db, state, _ctx(data, link, clock), build)
+    await common.opened(cb, db, state, dict(data, link=link, clock=clock), build)
 
 
 # ── «🚑 Восстановить» ────────────────────────────────────────────────────────
 async def on_repair(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     **data: Any) -> None:
     slot, back = callback_data.slot, callback_data.val
-    ctx = _ctx(data, link, clock)
+    ctx = dict(data, link=link, clock=clock)
     try:
         row, active = reads.batch_ok(await link.batch(_slots(link).get.call(slot),
                                                       link.of(routing_api.Api, "routing").active.call()), NO_SLOT)
@@ -256,7 +252,7 @@ async def _back(link: Link, slot: int, back: str, clock: Clock) -> tuple[outcome
 async def on_repair_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                         **data: Any) -> None:
     slot, back = callback_data.slot, callback_data.val
-    ctx = _ctx(data, link, clock)
+    ctx = dict(data, link=link, clock=clock)
     try:
         async with dialog.acting(state, ASK, slot):
             got: Reasserted = await _mon(link, slot).repair()

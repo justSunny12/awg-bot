@@ -32,9 +32,8 @@ from __future__ import annotations
 
 import logging
 import weakref
-from typing import Any, Awaitable, Callable, Final, get_args
+from typing import Any, Awaitable, Callable, Final
 
-from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
@@ -49,11 +48,11 @@ from awgbot.bot import errors, reads, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.keyboards.guide import help as help_kb
 from awgbot.bot.middleware import CLIENT, INVITED, Gate, route
-from awgbot.bot.place import Place
+from awgbot.bot.place import Place, bot_of
 from awgbot.bot.store import Db
 from awgbot.bot.tg import body
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Max, Min
+from awgbot.proto.types import least, most
 from awgbot.render import links, person
 from awgbot.render import service as service_words
 from awgbot.render.panel import holder as holder_words
@@ -68,8 +67,8 @@ LABEL_MAX: Final = 128                          # подпись и коротк
 HANDLE_MAX: Final = 64
 
 # пределы длины кода — из договора: код не по форме агенту не уходит
-_CODE_MIN: Final = next(a.n for a in get_args(Code) if isinstance(a, Min))
-_CODE_MAX: Final = next(a.n for a in get_args(Code) if isinstance(a, Max))
+_CODE_MIN: Final = least(Code)
+_CODE_MAX: Final = most(Code)
 
 # код живой, а устройство не отдают: «такого кода нет» было бы неправдой
 _TAKE_REFUSED: Final = {BLOCKED: words.TAKE_BLOCKED, WITHHELD: words.TAKE_WITHHELD}
@@ -85,12 +84,6 @@ _busy: weakref.WeakKeyDictionary[Any, set[int]] = weakref.WeakKeyDictionary()
 def takes(data: dict[str, Any]) -> bool:
     """Параметр `/start`, который никто не разобрал, у этого слова маршрута — код."""
     return str(data.get("role") or "") in TAKERS
-
-
-def _bot_of(message: Message) -> Bot:
-    if message.bot is None:
-        raise RuntimeError("message is not bound to a bot")
-    return message.bot
 
 
 def _hold(state: FSMContext) -> bool:
@@ -142,7 +135,7 @@ async def claim(message: Message, code: str, show_main: ShowMain, *, state: FSMC
 async def _tell_dropped(message: Message, claimed: Claimed, db: Db, gate: Gate) -> None:
     """Каждому аккаунту Telegram, снятому кодом «заменить», — меню и выданное (ключи, коды) прочь, как при
     `/start`, и одно сообщение со «скрыть»; предъявившему — нет: ему ответ операции."""
-    bot, user = _bot_of(message), message.from_user
+    bot, user = bot_of(message), message.from_user
     own = str(user.id) if user is not None else ""
     for b in claimed.dropped:
         if b.provider != "telegram" or b.subject == own or not b.subject.isdigit():
@@ -162,7 +155,7 @@ async def _tell_dropped(message: Message, claimed: Claimed, db: Db, gate: Gate) 
 
 
 async def _claimed(message: Message, code: str, link: Link) -> Claimed:
-    bot, user = _bot_of(message), message.from_user
+    bot, user = bot_of(message), message.from_user
     label = ((user.full_name or user.username or "") if user is not None else "").strip()[:LABEL_MAX]
     handle = ((user.username or "") if user is not None else "").strip()[:HANDLE_MAX]
     # адаптер — номер своего бота: Telegram даёт его тем же числом в токене и в `getMe`
@@ -196,7 +189,7 @@ async def _main_of(message: Message, show_main: ShowMain, now: Who, **data: Any)
     if word is None:
         return
     data.update(who=now, role=word)
-    await show_main(_bot_of(message), Place.of(message), **data)
+    await show_main(bot_of(message), Place.of(message), **data)
 
 
 async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: Link, **data: Any) -> Claimed | None:
@@ -214,7 +207,7 @@ async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: L
             raise
         await message.answer(_TAKE_REFUSED.get(errors.why(e) or "", words.CODE_INVALID))
         return None
-    bot, db, place = _bot_of(message), data["db"], Place.of(message)
+    bot, db, place = bot_of(message), data["db"], Place.of(message)
     if claimed.purpose == "profile":
         data["gate"].forget(data["actor"])
         await show.send_menu_to(bot, db, place, words.ACTIVATION_OK_HELP, help_kb.initial_kb(guest=False))
@@ -262,7 +255,7 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
         why = errors.why(e) or ""
         if why in _ALREADY:
             await message.answer(words.ALREADY)
-            await show_main(_bot_of(message), Place.of(message), link=link, who=who, **data)
+            await show_main(bot_of(message), Place.of(message), link=link, who=who, **data)
         elif why == OTHER_DONOR:
             await message.answer(await _other_donor(devices, who, before))
         else:

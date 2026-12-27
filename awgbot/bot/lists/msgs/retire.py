@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from aiogram.exceptions import TelegramBadRequest
 
 from awgbot.bot.store import Db, msgs
+from awgbot.bot.tg import refusals
 from awgbot.bot.tg import rich as tg_rich
 from awgbot.render.textfmt import rich
 
@@ -20,9 +21,6 @@ if TYPE_CHECKING:
     from aiogram import Bot
 
 log = logging.getLogger(__name__)
-
-# отказ удаления: сообщения в чате уже нет, гасить нечего
-GONE = "message to delete not found"
 
 
 async def _text(db: Db, chat: int, mid: int) -> str:
@@ -56,10 +54,10 @@ async def drop(bot: Bot, db: Db, chat: int, mid: int) -> None:
     try:
         await bot.delete_message(chat_id=chat, message_id=mid)
     except TelegramBadRequest as e:
-        if GONE not in str(e):
+        if refusals.DELETE_GONE not in str(e):                   # уже нет в чате — гасить нечего
             await mute(bot, db, chat, mid)
     except Exception:                                            # noqa: BLE001 — сеть: гасим, что сможем
         await mute(bot, db, chat, mid)
 
 
-__all__ = ["GONE", "drop", "mute"]
+__all__ = ["drop", "mute"]

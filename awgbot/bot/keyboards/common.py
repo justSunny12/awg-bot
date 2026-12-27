@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Iterable, TypeVar
+from typing import Callable, Iterable, TypeVar
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
 
@@ -51,6 +51,14 @@ def hide_only() -> InlineKeyboardMarkup:
 def hide_kept() -> InlineKeyboardMarkup:
     """То же у сообщения, которое остаётся человеку, когда кнопка отживёт: объявление администратора."""
     return ui.rows((chat.HIDE, HideKeepCB()))
+
+
+def kept(markup: InlineKeyboardMarkup | None, stays: Callable[[InlineKeyboardButton], bool]) -> InlineKeyboardMarkup | None:
+    """Клавиатура сообщения только с кнопками, у которых `stays`; пустые ряды уходят, не осталось ни одной кнопки —
+    клавиатуры нет."""
+    rows = [[b for b in row if stays(b)] for row in (markup.inline_keyboard if markup is not None else [])]
+    rows = [r for r in rows if r]
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
 # ── листание длинных списков ────────────────────────────────────────────────
@@ -114,5 +122,5 @@ def turns(screen: str, ref: int, cur: int, total: int, back: ui.Cb, *also: tuple
     return ui.row(*pages, *also)
 
 
-__all__ = ["reply_hide", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_kept", "hide_only", "MAX_ROWS",
+__all__ = ["reply_hide", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_kept", "hide_only", "kept", "MAX_ROWS",
            "entry_at", "entry_key", "entry_tag", "page_slice", "page_nav", "turns"]

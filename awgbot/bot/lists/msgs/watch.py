@@ -37,6 +37,7 @@ from aiogram.methods.base import TelegramType
 from aiogram.types import Message
 
 from awgbot.bot.store import Db, expiry, msgs
+from awgbot.bot.tg import refusals
 from awgbot.render.textfmt import rich
 
 from . import OWN, Now, Spawn, heal, scan, zone
@@ -52,8 +53,7 @@ _SENDS: Final = (SendMessage, SendRichMessage, SendPhoto, SendDocument, SendAnim
 _EDITS: Final = (EditMessageText, EditMessageCaption, EditMessageMedia)
 _SEEN: Final = _TEXT + _CAP + (EditMessageReplyMarkup, DeleteMessage)
 # отказы правки, после которых сообщения нет или оно не правится никогда
-_GONE: Final = ("message to edit not found", "message can't be edited", "message_id_invalid")
-_SAME: Final = "message is not modified"
+_GONE: Final = (refusals.EDIT_GONE, refusals.NOT_EDITABLE, refusals.BAD_ID)
 
 
 def _why(e: TelegramBadRequest) -> str:
@@ -108,7 +108,7 @@ class Watch(BaseRequestMiddleware):
         try:
             result = await make_request(bot, method)
         except TelegramBadRequest as e:                          # отказ — наверх
-            if _edits(method) and not OWN.get() and _SAME not in _why(e):
+            if _edits(method) and not OWN.get() and refusals.SAME not in _why(e):
                 await self._refused(method, e)
             raise
         if OWN.get():

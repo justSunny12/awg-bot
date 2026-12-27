@@ -38,7 +38,7 @@ from aiogram.types import InlineKeyboardMarkup, InputFile, Message
 
 from awgbot.bot.place import Place
 
-from . import body, pictures
+from . import body, pictures, refusals
 from .pace import NET_HIGH_S, Backoff, Pace
 
 log = logging.getLogger("awgbot.bot.tg")
@@ -50,9 +50,9 @@ Outcome = Literal["ok", "same", "gone", "other", "markup", "network", "later"]
 
 # превью ссылок в уведомлениях не нужно — как у экранов бота
 
-# отказы 400 по описанию: текст описания у Telegram стабилен годами, кода у этих отказов нет
-_SAME: Final = ("message is not modified",)
-_GONE: Final = ("message to edit not found", "message can't be edited", "message_id_invalid")
+# отказы 400 по описанию (`refusals`): текст описания у Telegram стабилен годами, кода у этих отказов нет
+_SAME: Final = (refusals.SAME,)
+_GONE: Final = (refusals.EDIT_GONE, refusals.NOT_EDITABLE, refusals.BAD_ID)
 _MARKUP: Final = ("can't parse entities",)
 # отказы 403, которые повтором не лечатся; прочие (человек ещё не начинал разговор с ботом) пройдут, когда он его начнёт
 _BLOCKED: Final = ("bot was blocked by the user", "user is deactivated")
@@ -168,6 +168,14 @@ async def edit(bot: Bot, chat: int, message: int, text: str, markup: InlineKeybo
     return refused or Sent("ok", message=_number(result, message))
 
 
+async def settle(bot: Bot, place: Place, message: int | None, text: str, markup: InlineKeyboardMarkup | None, *,
+                 pace: Pace) -> None:
+    """Итог действия в сообщение его хода `message`; хода нет (не ушёл) или он не правится — новым сообщением с повторами
+    (`persist`): действие исполнено, и промолчать о нём нельзя."""
+    if message is None or not (await edit(bot, place.chat, message, text, markup, pace=pace)).done:
+        await persist(bot, place, text, markup, pace=pace)
+
+
 async def photos(bot: Bot, place: Place, given: Sequence[pictures.Photo], caption: str, *,
                  silent: bool, pace: Pace) -> Sent:
     """Картинки одним сообщением (альбомом, если их несколько) с подписью; номер при `ok` — первой. Альбом доходит
@@ -210,4 +218,5 @@ async def documents(bot: Bot, place: Place, files: Sequence[InputFile], caption:
     return worst or Sent("other")
 
 
-__all__ = ["RETRY_AFTER_CAP", "Outcome", "PERSIST_TRIES", "Sent", "documents", "edit", "persist", "photos", "send"]
+__all__ = ["RETRY_AFTER_CAP", "Outcome", "PERSIST_TRIES", "Sent", "documents", "edit", "persist", "photos", "send",
+           "settle"]

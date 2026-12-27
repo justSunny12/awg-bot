@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final, get_args
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -38,7 +38,7 @@ from awgbot.bot.reads import batch_ok
 from awgbot.bot.settings import section
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
-from awgbot.proto.types import Max
+from awgbot.proto.types import most
 from awgbot.render import chat
 from awgbot.render.gateways import setup as words
 from awgbot.render.gateways import terms as gw
@@ -47,7 +47,7 @@ from awgbot.render.textfmt.base import _e
 REMOVING: Final = "gateway_remove"       # вид диалога вопроса «снять?»; объект — слот
 LAST: Final = "remove_last"              # снимают последний шлюз: исход скажет, что РФ-доступ выключен
 LABEL_KEEP: Final = 20                   # подписи длиннее агент режет молча: переспросить, а не резать за него
-NAME_MOST: Final = next(a.n for a in get_args(Name)[1:] if isinstance(a, Max))
+NAME_MOST: Final = most(Name)
 
 
 def _slots(link: Link) -> Any:

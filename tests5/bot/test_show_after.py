@@ -19,9 +19,11 @@ import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import outcome, screens, show
+from awgbot.bot.callbacks import HideCB
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav, open_store
 from awgbot.proto.errors import RemoteError
+from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._chat import telegram
 
 CH = 7
@@ -116,6 +118,27 @@ async def test_here_without_anything_leaves_the_trace(chat, db, mains):
     cb, mid = await _pressed(bot, tg, db)
     await outcome.done_here(cb, db, _none, {"no_main": True}, trace="n")
     assert tg.alive(CH) == [] and _text(tg, mid) == "n" and tg.toasts == [None]
+
+
+@pytest.mark.parametrize("fail, alert", [("", False), ("no", True)], ids=["done", "refused"])
+async def test_a_refusal_with_nothing_to_show_is_a_window_and_not_a_passing_toast(chat, db, mains, fail, alert):
+    bot, tg = chat
+    cb, _ = await _pressed(bot, tg, db)
+    await outcome.done_here(cb, db, _none, {"no_main": True}, toast=TOAST, fail=fail)
+    assert [(m.text, m.show_alert) for name, m in tg.calls if name == "answerCallbackQuery"] == [
+        (toast_cap(fail) if fail else TOAST, alert)]
+
+
+async def test_anew_leaves_a_notice_its_link_and_hide_without_empty_rows(chat, db, mains):
+    """Нажато уведомление, а не меню: из его кнопок уходит только исполненное действие."""
+    bot, tg = chat
+    link = InlineKeyboardButton(text="l", url="https://a.example")
+    hide = InlineKeyboardButton(text="h", callback_data=HideCB().pack())
+    await show.send_menu_to(bot, db, Place(CH), "live", menu("m"))
+    mid = tg.post(CH, "notice", InlineKeyboardMarkup(inline_keyboard=[*menu("do").inline_keyboard, [link], [hide]]))
+    await outcome.done_anew(tg.press(CH, mid), db, _target, {}, toast=TOAST)
+    left = [[b.text for b in row] for row in tg.chats[CH][mid]["kb"].inline_keyboard]
+    assert _text(tg, mid) == "notice" and left == [["l"], ["h"]]
 
 
 async def test_anew_sends_the_target_in_place_of_the_pressed_menu_and_says_the_outcome(chat, db, mains):

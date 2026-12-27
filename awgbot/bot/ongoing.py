@@ -71,8 +71,8 @@ async def run(cb: CallbackQuery, db: Db, host: tuple[str, int], data: Mapping[st
     if text is None:
         if note.message is not None:
             await _calm(tidy.delete_many(bot, place.chat, [note.message]))
-    elif note.message is None or not (await tg.edit(bot, place.chat, note.message, text, hide_only(), pace=pace)).done:
-        await tg.persist(bot, place, text, hide_only(), pace=pace)
+    else:
+        await tg.settle(bot, place, note.message, text, hide_only(), pace=pace)
     if answers.latest(cb):
         await _calm(again(cb, db, host, data, extra, new=new))
     return got

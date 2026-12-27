@@ -34,7 +34,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from awgbot.bot.callbacks import HideCB
 from awgbot.render import chat as chat_words
-from awgbot.render.textfmt.atoms import fail, toast_cap
+from awgbot.render.textfmt.atoms import fail as fail_line, toast as fit, toast_cap
 
 log = logging.getLogger("awgbot.bot.tg")
 
@@ -95,6 +95,12 @@ def _send(qid: str) -> bool:
     return True
 
 
+async def outcome(cb: CallbackQuery, toast: str, *, alert: bool = False, fail: str = "") -> None:
+    """Исход действия ответом на нажатие: удача — всплывашкой `toast` (`alert` — окном), отказ `fail` важнее неё и всегда
+    окном; сказать нечего — пустой ответ, иначе спиннер на кнопке."""
+    await cb.answer(toast_cap(fail) if fail else fit(toast) if toast else None, show_alert=alert or bool(fail))
+
+
 async def late(bot: Bot, qid: str, text: str) -> None:
     """Отказ нажатию, ответ которого уже потрачен: сообщением «⚠️ …» со «Скрыть» в его чат, один раз на нажатие.
     Нажатие не на учёте или без чата — сказать негде."""
@@ -110,7 +116,7 @@ async def say(bot: Bot, chat: int, text: str) -> None:
     hide = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=chat_words.HIDE,
                                                                        callback_data=HideCB().pack())]])
     try:
-        await bot.send_message(chat_id=chat, text=fail(html.escape(text, quote=False)), reply_markup=hide)
+        await bot.send_message(chat_id=chat, text=fail_line(html.escape(text, quote=False)), reply_markup=hide)
     except Exception as e:                                 # noqa: BLE001 — сказать больше нечем
         log.info("отказ сообщением не ушёл: %s", type(e).__name__)
 
@@ -164,4 +170,4 @@ def guard(session: BaseSession) -> None:
         session.middleware(Guard())
 
 
-__all__ = ["CHATS_CAP", "Guard", "QUIET", "arrived", "guard", "late", "latest", "say", "spent", "take", "track"]
+__all__ = ["CHATS_CAP", "Guard", "QUIET", "arrived", "guard", "late", "latest", "outcome", "say", "spent", "take", "track"]

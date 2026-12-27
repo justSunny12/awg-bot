@@ -18,13 +18,14 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery, InlineKeyboardButton
 
 from awgbot.bot import screens, show
 from awgbot.bot.callbacks import HideCB, HideKeepCB
+from awgbot.bot.keyboards.common import kept
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db, nav
-from awgbot.render.textfmt.atoms import toast as fit, toast_cap
+from awgbot.bot.tg import answers
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +49,14 @@ async def _main(data: Mapping[str, Any], place: Place, extra: dict[str, Any]) ->
     return await screens.render("main", 0, data, place=place, **extra)
 
 
+async def _resolved(target: Target, data: Mapping[str, Any], place: Place, mark: str,
+                    extra: dict[str, Any]) -> tuple[screens.Parts | None, str]:
+    """(экран, строка подсветки): цель, а не собралась она — главная, и подсвечивать на ней нечего. Нет и главной —
+    `None`."""
+    parts = await _target(target, data, place, extra)
+    return (parts, mark) if parts is not None else (await _main(data, place, extra), "")
+
+
 async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
                     alert: bool = False, mark: str = "", fail: str = "", trace: str = "", **extra: Any) -> None:
     """Действие удалось, форма «на месте»: цель (или главная) на месте нажатого, затем исход — всплывашка `toast`
@@ -55,11 +64,7 @@ async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
     (`show.tell`). Не собралось ничего — след `trace` (слова всплывашки, HTML) без кнопок, без него нажатое гаснет.
     `data` — данные обновления как есть, `extra` — что вызывающий называет сам."""
     bot, place, mid = show.origin(cb)
-    extra = dict(extra, db=db)
-    parts = await _target(target, data, place, extra)
-    if parts is None:
-        mark = ""
-        parts = await _main(data, place, extra)
+    parts, mark = await _resolved(target, data, place, mark, dict(extra, db=db))
     if parts is not None:
         await show.tell(cb, db, parts, toast=toast, alert=alert, mark=mark, fail=fail)
         return
@@ -67,15 +72,12 @@ async def done_here(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
         await show.edit(cb, db, trace, None)
     else:
         await show.mute(bot, db, place.chat, mid)
-    await cb.answer(toast_cap(fail) if fail else fit(toast) if toast else None, show_alert=alert or bool(fail))
+    await answers.outcome(cb, toast, alert=alert, fail=fail)
 
 
-def _stays(markup: InlineKeyboardMarkup | None) -> InlineKeyboardMarkup | None:
-    """Кнопки уведомления, которые исполненное действие не трогает: «Скрыть» и ссылки."""
-    rows = [[b for b in row if b.url or (b.callback_data or "").split(":", 1)[0] in _STAYS]
-            for row in (markup.inline_keyboard if markup is not None else [])]
-    rows = [r for r in rows if r]
-    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+def _stays(button: InlineKeyboardButton) -> bool:
+    """Кнопка уведомления, которую исполненное действие не трогает: «Скрыть» и ссылки."""
+    return bool(button.url) or (button.callback_data or "").split(":", 1)[0] in _STAYS
 
 
 async def done_anew(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
@@ -85,19 +87,15 @@ async def done_anew(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
     как при любом новом меню. Не собралось ничего — исход всплывашкой, живое меню гаснет."""
     bot, place, mid = show.origin(cb)
     note = await db.run(nav.live, place) != mid
-    extra = dict(extra, db=db)
-    parts = await _target(target, data, place, extra)
-    if parts is None:
-        mark = ""
-        parts = await _main(data, place, extra)
+    parts, mark = await _resolved(target, data, place, mark, dict(extra, db=db))
     if parts is not None:
         await show.tell(cb, db, parts, toast=toast, alert=alert, mark=mark, new=True)
     else:
         if not note:
             await show.mute(bot, db, place.chat, mid)
-        await cb.answer(fit(toast) if toast else None, show_alert=alert)
+        await answers.outcome(cb, toast, alert=alert)
     if note:
-        await show.dim(bot, place.chat, mid, _stays(getattr(cb.message, "reply_markup", None)))
+        await show.dim(bot, place.chat, mid, kept(getattr(cb.message, "reply_markup", None), _stays))
 
 
 __all__ = ["Target", "done_anew", "done_here"]

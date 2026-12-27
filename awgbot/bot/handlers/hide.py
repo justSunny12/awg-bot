@@ -12,24 +12,22 @@ from typing import Final
 
 from aiogram import Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery, InlineKeyboardButton
 
 from awgbot.bot import show
 from awgbot.bot.callbacks import HideCB, HideKeepCB
+from awgbot.bot.keyboards.common import kept
 from awgbot.bot.lists.msgs.hide import on_hidden
 from awgbot.bot.store import Db
+from awgbot.bot.tg import refusals
 from awgbot.render import chat
 
-_KEPT: Final = "can't be deleted"                         # Telegram о сообщении старше 48 часов
 _HIDE: Final = frozenset({HideCB.__prefix__, HideKeepCB.__prefix__})
 
 
-def _rest(cb: CallbackQuery) -> InlineKeyboardMarkup | None:
-    """Кнопки сообщения без «Скрыть»; других нет — клавиатуры нет."""
-    markup = getattr(cb.message, "reply_markup", None)
-    rows = [[b for b in row if (b.callback_data or "").split(":", 1)[0] not in _HIDE] for row in (markup.inline_keyboard if markup else [])]
-    rows = [r for r in rows if r]
-    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+def _other(button: InlineKeyboardButton) -> bool:
+    """Кнопка сообщения, кроме «Скрыть»."""
+    return (button.callback_data or "").split(":", 1)[0] not in _HIDE
 
 
 async def on_hide(cb: CallbackQuery, db: Db) -> None:
@@ -37,12 +35,13 @@ async def on_hide(cb: CallbackQuery, db: Db) -> None:
         bot, place, mid = show.origin(cb)
         await bot.delete_message(chat_id=place.chat, message_id=mid)
     except TelegramBadRequest as e:
-        if _KEPT not in e.message:                         # уже удалено
+        if refusals.UNDELETABLE not in e.message:           # уже удалено
             await cb.answer()
             return
         await cb.answer(chat.TOO_OLD)
         with contextlib.suppress(TelegramAPIError):
-            await bot.edit_message_reply_markup(chat_id=place.chat, message_id=mid, reply_markup=_rest(cb))
+            await bot.edit_message_reply_markup(chat_id=place.chat, message_id=mid,
+                                                reply_markup=kept(getattr(cb.message, "reply_markup", None), _other))
         return
     except Exception:                                      # noqa: BLE001 — нет прав, нет сети: «Скрыть» остаётся
         await cb.answer()

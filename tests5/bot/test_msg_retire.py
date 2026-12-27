@@ -10,9 +10,9 @@ from __future__ import annotations
 import pytest
 
 from awgbot.bot import show
-from awgbot.bot.lists.msgs import retire
 from awgbot.bot.place import Place
 from awgbot.bot.store import nav
+from awgbot.bot.tg import refusals
 from awgbot.render.textfmt import rich as blocks
 from tests5.bot._chat import CANT_DELETE, NOT_FOUND_DELETE, PARSE, flood, network
 from tests5.bot._msgs import CHAT, MENU, Rig
@@ -76,7 +76,7 @@ async def test_a_menu_already_gone_from_the_chat_is_not_edited(rig):
     old = await shown(rig, RICH)
     del rig.tg.chats[CHAT][old]
     await shown(rig, "main")
-    assert rig.edits(old) == [] and retire.GONE in NOT_FOUND_DELETE
+    assert rig.edits(old) == [] and refusals.DELETE_GONE in NOT_FOUND_DELETE
 
 
 async def test_a_layer_goes_away_with_the_buttons(rig):
