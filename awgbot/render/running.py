@@ -146,13 +146,17 @@ def _stay(s: Stay, details: bool, *, inner: bool) -> list[str]:
     return [f"{who} остался на {_v(s.version)}{why}", *([sys] if sys else [])]
 
 
-def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[str], tag: str) -> str:
+def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[str], tag: str,
+                *, with_server: int = 0) -> str:
     """Итог: откат не удался. `stayed` — кто не вернулся, сервер AWG первым; `back` — кто вернулся (в середине фразы,
-    пусто — никто), `prev` — на что (готовый HTML); `absent` — двери шлюзов, пропустивших откат без связи: остались на `tag`. Журнал — у сервера AWG,
+    пусто — никто), `prev` — на что (готовый HTML); `absent` — двери шлюзов, пропустивших откат без связи: остались на `tag`; `with_server` — сколько
+    шлюзов осталось на `tag` вместе с сервером AWG. Журнал — у сервера AWG,
     когда остался он, иначе — у шлюза."""
     head = "⚠️ <b>Откат не удался</b>"
     where = "хоста" if any(not s.who for s in stayed) else "шлюза"
     returned_line = f"{back[:1].upper()}{back[1:]} — {prev}. " if back else ""
+    if with_server:
+        returned_line = f"{'Шлюз остался' if with_server == 1 else 'Шлюзы остались'} на {_v(tag)} вместе с ним. "
     tail = (f"{returned_line}Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал {where}: "
             f"{AGENT_JOURNAL}")
     gone = [f"🟡 {name} был не на связи — остался на {_v(tag)}" for name in absent]

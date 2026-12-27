@@ -19,6 +19,7 @@ import threading
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Update
 
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot import errors, live, screens
 from awgbot.bot.callbacks import HideCB, SetCB, UpdateCB
@@ -34,12 +35,13 @@ from awgbot.bot.tg import pace as tg_pace
 from awgbot.proto import events as ev
 from awgbot.proto.errors import ApiError
 from awgbot.render import chat
+from awgbot.render import hosts as host_words
 from awgbot.render.settings import updates_acts as words
 from awgbot.render.textfmt.atoms import fail, toast_cap
 from tests5.bot._agent import until
 from tests5.bot._entry import _bot_message
 from tests5.bot.events._kit import event
-from tests5.bot.settings._stand import MID, UID, stand
+from tests5.bot.settings._stand import GATEWAYS, MID, UID, stand
 
 TAG, RUN = "v1.3.0", "r1"
 SERVED = {"updates": (updates_api.Api, ("fleet_start", "fleet_retry", "fleet_gw_retry", "mute"))}
@@ -194,9 +196,10 @@ async def test_a_second_tap_while_the_first_runs_brings_no_second_run_and_no_sec
     (("failed", {"why": "changed"}), fail(words.CHANGED)),
     (("failed", {"why": "line"}), fail(words.LINE)),
     (("failed", {"why": "older"}), fail(words.OLDER)),
+    (("failed", {"why": "not_ready"}), fail(words.NOT_READY)),
     (("unavailable", {"why": "check"}), fail(words.CHECK)),
     (("unavailable", HOST_SILENT), errors.line("host")),
-], ids=["running", "links", "installing", "nothing", "changed", "line", "older", "check", "host"])
+], ids=["running", "links", "installing", "nothing", "changed", "line", "older", "not_ready", "check", "host"])
 async def test_every_refusal_of_the_start_is_said_in_its_message(sockdir, refusal, said):
     async with _on(sockdir) as h:
         _upd(h).reset("fleet_start").refuse("fleet_start", *refusal)
@@ -205,6 +208,20 @@ async def test_every_refusal_of_the_start_is_said_in_its_message(sockdir, refusa
         assert SHOWN not in _sent(h) + _edits(h), "меню не тронуто"
         await _line(h)
         assert await _note(h) is not None and _sent(h) == [words.STARTING, "tpl-started"], "ожидание снято"
+
+
+@pytest.mark.parametrize("names", ["read", "refused"])
+async def test_a_fleet_out_of_order_is_refused_by_the_name_of_the_gateway(sockdir, names):
+    bad = [{"slot": 1, "why": "offline", "version": "5.0.0"}, {"slot": 99, "why": "build", "version": ""}]
+    slots = {"list": GATEWAYS}
+    async with stand(sockdir, served={**SERVED, "slots": (slots_api.Api, ("list",))}, answers={**ANSWERS, "slots": slots}) as h:
+        _upd(h).reset("fleet_start").refuse("fleet_start", "failed", {"why": "not_ready", "gateways": bad})
+        if names == "refused":
+            h.modules["slots"].reset("list").refuse("list", "timeout", {})
+        await h.press(BEGIN)
+        who = host_words.obstacle(GATEWAYS[0].name, "offline", "5.0.0")
+        want = "\n".join(host_words.not_ready(TAG, [who])) if names == "read" else fail(words.NOT_READY)
+        assert _edits(h) == [want]
 
 
 @pytest.mark.parametrize("refusal, kind", [(("timeout", {}), "timeout"), (("failed", {"why": "interrupted"}), "interrupted"),

@@ -92,10 +92,10 @@ def _place(c: Ctx, slot: int) -> dict[str, object]:
 
 
 def _stayed(c: Ctx, r: Rec) -> list[dict[str, object]]:
-    """Кто остался на новой версии (`revert_failed` хода после вердикта), каждый со своей причиной: сервер первым —
-    его причина в записи хода, — шлюзы в порядке, в каком не вернулись, — причина в записи шлюза."""
+    """Кто остался на новой версии (`revert_failed` хода после вердикта), каждый со своей причиной: сервер (тогда он
+    один) — его причина в записи хода, — или шлюзы в порядке, в каком не вернулись, — причина в записи шлюза."""
     out: list[dict[str, object]] = []
-    for who in sorted(r.get("revert_failed") or [], key=lambda x: x != "main"):
+    for who in r.get("revert_failed") or []:
         if who == "main":
             item: dict[str, object] = {"version": plain(own_release.VERSION)}
             why = rec_reason(r.get("reason_main"))
@@ -207,11 +207,11 @@ def run_job(c: Ctx) -> Moment | None:
 
 
 def _deadline(c: Ctx) -> Moment | None:
-    """Ближайший срок, который такт сам видит: ответ шлюза, конец минуты вернувшемуся, пропажа шлюза (в ходе — шаг
-    идёт к следующему, вне хода — очередь за шлюзом без сессии отпускается), шаг сервера,
-    повтор догона, конец ожидания свободы перед ступенью сервера (между ними занятость опрашивает такт набора по
-    расписанию); пока ход идёт вперёд или откатывается — концы окон ожидания переподключения шлюзов (запись `expect`
-    и окно старта, `order.window_ends`): шлюз, не вернувшийся к концу окна, пропускается сразу, а не плановым тактом.
+    """Ближайший срок, который такт сам видит: ответ шлюза, конец минуты вернувшемуся, пропажа шлюза (в ходе — откат, вне
+    хода — очередь за шлюзом без сессии отпускается), шаг сервера, повтор догона, конец ожиданий свободы перед шагом (между
+    ними занятость опрашивает такт набора по расписанию) и выпуска хода в списке; в откате — концы окон ожидания
+    переподключения шлюзов (запись `expect` и окно старта, `order.window_ends`): шлюз, не вернувшийся к концу окна,
+    пропускается сразу, а не плановым тактом.
     Каналы для этого не читаются: конец окна будит такт, даже если ждать уже некого, — такт выйдет без дела."""
     from datetime import timedelta
     found = []
@@ -230,14 +230,18 @@ def _deadline(c: Ctx) -> Moment | None:
         found.append((str(mark["at"]), STEP_MAX_S))
     if r.get("busy_at"):
         found.append((str(r["busy_at"]), BUSY_WAIT_S))
+    if r.get("unlisted_at"):
+        found.append((str(r["unlisted_at"]), STEP_MAX_S))
     whens = []
     for at, seconds in found:
         try:
             whens.append(c.clock.parse(at) + timedelta(seconds=seconds))
         except (TypeError, ValueError):
             continue
-    if r.get("state") in (RUNNING, ROLLING_BACK):
-        from awgbot.agent.updates._fleet.order import window_ends
+    from awgbot.agent.updates._fleet.order import lost_at, window_ends
+    if r.get("state") == RUNNING:
+        whens += [lost_at(c, r, int(slot)) for slot in r.get("off") or {}]
+    elif r.get("state") == ROLLING_BACK:
         whens += [when for when in window_ends(c, r) if when is not None]
     now = c.clock.now()
     best = min((when for when in whens if when > now), default=None)

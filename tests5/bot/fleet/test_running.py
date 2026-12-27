@@ -32,6 +32,7 @@ from awgbot.proto import events as ev
 from awgbot.render import hosts as words
 from awgbot.render import links
 from awgbot.render import running as page
+from awgbot.render.fleet import why_words
 from awgbot.render.textfmt import rich
 from awgbot.render.updates import AGENT_JOURNAL
 from tests5.bot._agent import until
@@ -126,7 +127,7 @@ async def test_a_silent_channel_read_still_draws_the_run(sockdir, world):
         h.modules["slots"].reset("channel").refuse("channel", "unavailable", {})
         await _deliver(h, "step")
         shown = bodies(h.s)[-1]
-        assert "tpl-" not in shown and words.gateway("offline", seen="") in shown
+        assert "tpl-" not in shown and words.gateway("away", seen="") in shown
 
 
 @pytest.mark.parametrize("rid, end, state", [
@@ -212,15 +213,12 @@ async def test_rolled_back_shows_the_table_and_keeps_the_buttons(sockdir, world)
 
 
 async def test_rollback_failed_says_who_stayed_why_who_returned_and_who_missed_it(sockdir, world):
-    """Сервер AWG не вернулся — первым, со своей причиной и текстом системы; шлюз — с причиной своей записи; шлюз,
-    вернувшийся поздним ответом, в оставшихся не назван; пропустивший откат без связи — отдельной строкой; вернулся
-    шлюз — «кто вернулся»; команда журнала."""
-    main = Reason(why="server_not_back", detail="unit <failed>")
-    gw_why = Reason(why="gw_revert_no_answer")
-    world["run"] = run("rollback_failed", (1, 2, 3, None), undo=0, revert_failed_main=True, reason_main=main,
-                       revert_failed=[1, 2])
+    """Шлюз — с причиной своей записи; шлюз, вернувшийся поздним ответом, в оставшихся не назван; пропустивший откат без
+    связи — отдельной строкой; вернулся шлюз — «кто вернулся»; команда журнала."""
+    gw_why = Reason(why="gw_revert_no_answer", detail="unit <failed>")
+    world["run"] = run("rollback_failed", (1, 2, 3), undo=0, revert_failed=[1, 2])
     world["gws"] = [gw(step("revert_failed", error=gw_why), slot=1, version=NEW), gw(step("reverted"), slot=2),
-                    gw(step("done"), slot=3, version=NEW, online=False), gw(step("reverted"), slot=4)]
+                    gw(step("done", hold=True), slot=3, version=NEW, online=False), gw(step("reverted"), slot=4)]
     world["slots"] = [slot(n) for n in (1, 2, 3, 4)]
     async with stand(sockdir, served=SERVED) as h:
         _wire(h, world)
@@ -231,6 +229,20 @@ async def test_rollback_failed_says_who_stayed_why_who_returned_and_who_missed_i
         assert sum(gate(1) in x for x in lines) == 1 and sum(gate(3) in x for x in lines) == 1
         assert not any(gate(2) in x for x in lines), "вернувшийся поздним ответом — не в оставшихся"
         assert any(x.startswith("Шлюз — ") for x in lines), "вернулся один шлюз: 2"
+
+
+@pytest.mark.parametrize("count", [1, 2])
+async def test_the_server_that_did_not_return_is_named_and_the_gateways_are_said_to_stay_with_it(sockdir, world, count):
+    """Причина и текст системы — сервера; ни «вернулся», ни «пропустил откат» о шлюзах не сказано."""
+    main = Reason(why="server_not_back", detail="unit <failed>")
+    ids = tuple(range(1, count + 1))
+    world["run"] = run("rollback_failed", (*ids, None), undo=0, revert_failed_main=True, reason_main=main)
+    world["gws"] = [gw(step("done", hold=True), slot=n, version=NEW, online=n == 1) for n in (1, 2)]
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, world)
+        await _deliver(h, "rollback_failed")
+        stay = page.Stay("", OLD, why_words(main.why), str(main.detail))
+        assert bodies(h.s)[-1] == page.failed_back([stay], "", "", [], NEW, with_server=count)
 
 
 async def test_rollback_failed_with_nobody_back_has_no_such_part(sockdir, world):

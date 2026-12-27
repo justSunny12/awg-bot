@@ -27,6 +27,8 @@ from awgbot.render.words import HOST_REFUSED, OCCUPIED, entity, esc_q, gw_ref, n
 # причина неудачи шага или отката (`updates.model.FleetWhy`) словами
 WHY: Final = {
     "gw_no_answer": "шлюз на связи, но не ответил за 30 минут",
+    "gw_lost": "шлюз пропал со связи и не вернулся за 15 минут",
+    "gw_version": "шлюз вышел на связь не той версией",
     "gw_revert_no_answer": "шлюз на связи, но не ответил на откат за 30 минут",
     "gateway": "шлюз ответил неудачей",
     "server_step_late": "обновление сервера AWG не закончилось за 20 минут",
@@ -59,6 +61,8 @@ def why_words(reason: str, code: str = "", key: str = "", n: int = 0) -> str:
         said = upd_why(code, key, n)
         if said:
             return said
+    if reason == "gw_version" and key:
+        return f"{words} — {esc_q(ver(key))}"
     if reason == "server_apply_failed" and code in _CODE:
         return f"{words} — {_CODE[code]}"
     return words + (f" (<code>{esc_q(code)}</code>)" if code and code != _PLAIN else "")

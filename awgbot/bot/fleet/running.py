@@ -37,7 +37,7 @@ from awgbot.render.fleet import why_words
 
 PREFIX: Final = "fleet"
 ENDED: Final = frozenset({"done", "rolled_back", "rollback_failed"})
-_AWAY: Final = frozenset({"offline", "stayed", "absent"})        # строка говорит «не на связи с …»
+_AWAY: Final = frozenset({"away", "offline", "stayed", "absent"})        # строка говорит «не на связи с …»
 
 
 def key(run: str) -> str:
@@ -91,8 +91,6 @@ class _Shown:
 
     def wait(self) -> str:
         w, e = self.plan.wait, self.plan.expect
-        if w is not None and w.why == "outside":
-            return words.wait_outside([self.door(int(w.slot))] if w.slot is not None else [])
         if w is not None and w.why == "releases":
             return words.WAIT_RELEASES
         if w is not None or e is not None:
@@ -124,7 +122,7 @@ def _done(v: _Shown, body: str, repo: str) -> str:
     run = v.run
     stepped = [int(s.slot) for s in run.steps if s.slot is not None]
     names = [v.door(n) for n in dict.fromkeys(stepped)]
-    later = [page.gw_label(int(r.id), str(r.name), str(r.label)) for r in v.rows if v.state(r).state in ("offline", "lost")]
+    later = [page.gw_label(int(r.id), str(r.name), str(r.label)) for r in v.rows if v.state(r).state == "offline"]
     server = any(s.slot is None for s in run.steps)
     return page.done(str(run.tag), server, names, later, body, repo)
 
@@ -146,6 +144,8 @@ def _failed_back(v: _Shown) -> str:
                                 str(st.error.detail) if st.error is not None else ""))
     absent = [int(r.id) for r in v.rows if v.state(r).state == "absent"]
     main, many = hosts.touched(run, [*out, *absent], main=not run.revert_failed_main)
+    if run.revert_failed_main:                                 # откат кончился на сервере: шлюзы остались с ним
+        return page.failed_back(stayed, "", "", [], str(run.tag), with_server=many)
     back = words.who(main, many)[0] if main or many else ""
     return page.failed_back(stayed, back, v.prior(main and many > 0 or many > 1), [v.door(n) for n in absent], str(run.tag))
 

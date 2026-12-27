@@ -167,6 +167,7 @@ class Fleet:
 
     def __post_init__(self) -> None:
         self.slots = fake(slots_api.Api, "slots.Api")
+        self.slots.fleet = self                          # `upd_ack` меняет версию ответившего шлюза
         self.slots.answer_with("list", lambda: [self._slot(g) for g in self.gws.values()])
         self.slots.answer_with("get", self._get)
         self.slots.answer_with("channel", self._channel_of)
@@ -401,6 +402,10 @@ def upd_ack(st: Stand, slot: int, cmd: Mapping[str, Any], state: str, *, version
                             "version": version or str(cmd.get("target", "")).lstrip("v")}
     if why is not None:
         body["why"] = why
+    if state in ("done", "reverted") and version:        # такой ответ шлюз даёт из сессии, открытой этой версией
+        g = st.api._c.slots.fleet.gws.get(slot)
+        if g is not None:
+            g.version = version
     return rider(st).word(slot, Message(kind="upd_ack", body=body))  # type: ignore[arg-type]
 
 

@@ -148,7 +148,7 @@ class Updates:
 
     def _in_flight(self) -> bool:
         """Какой-либо шлюз посреди своей команды — шаг хода, догон, следование или сданный возврат — и держит
-        очередь (`outside.in_flight`: то же определение, что у очереди и хода, со сроком `LOST_AFTER_S` без сессии)."""
+        очередь (`outside.in_flight`: то же определение, что у очереди вне хода, со сроком `LOST_AFTER_S` без сессии)."""
         return outside.in_flight(self._c)
 
     def _opened(self, slot: SlotId, version: str) -> Sequence[tuple[Kind, Mapping[str, Json]]]:
@@ -180,11 +180,9 @@ class Updates:
         return ()
 
     def _closed(self, slot: SlotId) -> None:
-        """Сессия шлюза закрылась посреди его команды (шаг в пути или сданный возврат любого вида —
-        `outside.away`, то же определение, что у очереди и хода): такт отмечает обрыв — очередь «по одному» шлюз
-        держит и без сессии, но не дольше `LOST_AFTER_S` от обрыва; по сроку следующему команду даст такт, которого
-        будит сам срок."""
-        if self._c.fleet and outside.away(self._c, int(slot)):
+        """Сессия шлюза закрылась посреди хода набора или своей команды вне его (`outside.away`): такт отмечает обрыв —
+        без сессии шлюз держит ход и очередь не дольше `LOST_AFTER_S`, а срок будит такт сам."""
+        if self._c.fleet and (self.running() or outside.away(self._c, int(slot))):
             fleet_tick.kick(self._c)
 
     # ── тактам и шагам старта этой сборки ────────────────────────────────────

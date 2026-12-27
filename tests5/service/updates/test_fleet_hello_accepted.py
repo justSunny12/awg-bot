@@ -86,20 +86,17 @@ def test_the_usual_way_is_one_step_and_one_word(make):
     assert [s for s in store.get_dict(RUN)["steps"] if s[0] == "gw"] == [["gw", 1, "v" + NEWER]]
 
 
-def test_a_gateway_lost_after_the_acceptance_is_asked_when_it_returns(make):
+def test_a_gateway_away_after_the_acceptance_is_asked_when_it_returns(make):
     u, store, step = _accepted_step(make, Gw(1), Gw(2))
+    before = store.gw(1)
     u.p.fleet.gws[1].online = False
     u.st.tick(JOB)
-    u.st.clock.shift(minutes=16)
-    second = _step(u, 2)
-    assert store.gw(1)["state"] == "lost"
-    said = _words_of_run(u)
-    assert _back(u, 1, NEWER) == [("upd", dict(step))]
-    assert store.gw(1)["state"] == "accepted"
+    u.st.clock.shift(minutes=14)
     u.st.tick(JOB)
-    assert _words_of_run(u) == said + 1, "вернувшийся шлюз не дополнил слово хода"
+    assert _back(u, 1, NEWER) == [("upd", dict(step))]
+    assert store.gw(1) == before, "вопрос изменил запись"
     _done(u, 1, step)
-    _done(u, 2, second)
+    _done(u, 2, _step(u, 2))
     assert [s[1] for s in store.get_dict(RUN)["steps"]] == [1, 2] and u.api.run().state == "running"
 
 
@@ -173,7 +170,7 @@ def test_an_accepted_step_the_run_no_longer_leads_is_not_asked(make, run_id, run
 def test_a_gateway_lost_after_the_acceptance_of_a_cancelled_step_is_waited_for(make):
     """Пропал, уже приняв шаг: он мог его доделать — запись ждёт ответа, а не сбрасывается, как неполученная."""
     u, store = _lost_step(make, "rolled_back")
-    store.gw_put(1, {**store.gw(1), "lost_from": "accepted"})
+    store.gw_put(1, {**store.gw(1), "state": "accepted"})
     assert _back(u, 1, VERSION) == []
     assert store.gw(1)["state"] == "accepted" and store.gw(1)["hold"]
 

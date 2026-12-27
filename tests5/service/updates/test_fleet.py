@@ -17,7 +17,6 @@ import pytest
 
 from awgbot.agent.migration.model import Generation, MigrationState
 from awgbot.agent.slots.model import JoinRelease
-from awgbot.agent.updates._fleet.common import START_GRACE_S
 from awgbot.agent.updates.model import FleetGw, Plan
 from awgbot.agent.updates.store import Store
 from awgbot.proto.types import IfName
@@ -168,12 +167,6 @@ def test_a_gateway_of_another_line_and_an_offline_one_are_not_participants(make)
     u.api.check()                                        # «из выпуска» судит сохранённый список (как в 4.2.0)
     by = {g.slot: g for g in u.api.gateways()}
     assert (by[1].participant, by[4].participant, by[5].participant) == (True, False, False)
-    _start(u)
-    accept_apply(u.p)
-    slot, cmd = _step(u)
-    _done(u, slot, cmd)
-    u.st.tick("updates.fleet")
-    assert u.p.fleet.order() == [1], "команда ушла шлюзу другой линии или не на связи"
 
 
 def test_the_gateways_are_listed_in_slot_order(make):
@@ -324,18 +317,6 @@ def test_the_run_is_done_after_the_new_server_confirms_its_life(make):
     assert u.api.running() is False
 
 
-def test_a_gateway_newer_than_the_release_is_not_led_down_by_the_run(make):
-    """Шлюз новее версии шлюза в выпуске набора (обновлён руками, выпуск шлюзов снят): ход ему команды не шлёт —
-    понижение шлюз отверг бы, и отказ откатил бы весь набор; сервер обновляется."""
-    u = _fleet(make, Gw(1, version=NEWEST), target=NEWER)
-    _start(u)
-    accept_apply(u.p)
-    u.st.tick("updates.fleet")
-    assert u.p.fleet.words("upd") == [], "шлюзу новее выпуска набора ушла команда вниз"
-    assert "update.apply" in u.p.host.ops(), "ход не дошёл до шага сервера"
-    assert u.api.run().state == "running"
-
-
 # ── порты слотов ─────────────────────────────────────────────────────────────
 
 def test_the_releases_port_tells_a_running_fleet(make):
@@ -454,40 +435,6 @@ def test_a_server_version_missing_from_the_list_leads_no_gateway_and_says_so_onc
     assert u.p.fleet.words("upd") == []
     lines = [r for r in caplog.records if r.levelno == logging.WARNING and r.module == "outside"]
     assert len(lines) == 1 and VERSION in lines[0].getMessage()
-
-
-def test_a_gateway_that_missed_the_run_catches_up_and_is_told_once(make):
-    """Шлюз был не на связи весь ход (не участник), ход зафиксирован — вернувшись, он догоняет выпуск хода."""
-    u = _fleet(make, Gw(1), Gw(2))
-    u.p.fleet.gws[2].online = False
-    _start(u)
-    s1, c1 = _step(u)
-    _done(u, s1, c1)
-    accept_apply(u.p)
-    u.st.tick("updates.fleet")                           # шаг сервера
-    release_as(u.monkeypatch, NEWER)
-    u.p.marks.guard(NEWER)
-    u.p.host.answer("update.alive", None)
-    u.p.host.answer("update.commit", None)
-    u.restart()
-    u.st.start()
-    u.api.alive("telegram")
-    u.p.marks.drop("update-guard")                       # сторож снят службой хоста по отметке жизни
-    u.st.clock.shift(seconds=START_GRACE_S + 1)          # окно старта кончилось: шлюз 2 вне связи и ход не держит
-    u.st.tick("updates.fleet")
-    assert u.api.run().state == "done"
-    n = len(u.p.fleet.words("upd"))
-    u.p.fleet.gws[2].online = True
-    rider(u.st).opened(2, VERSION)                       # шлюз вышел на связь прежней версией
-    u.st.tick("updates.fleet")
-    sent = u.p.fleet.words("upd")[n:]
-    assert [(s, b["why"], bare(b["target"])) for s, b in sent] == [(2, "catchup", NEWER)], "пропустивший ход не догнан"
-    upd_ack(u.st, 2, sent[0][1], "done", version=NEWER)
-    u.st.tick("updates.fleet")
-    told = u.st.events.of("evt_gateway_caught_up")
-    assert [(e.fields["slot"]["id"], e.fields["version"]) for e in told] == [(2, NEWER)]
-    u.st.tick("updates.fleet")
-    assert len(u.st.events.of("evt_gateway_caught_up")) == 1, "«шлюз догнал» сказано дважды"
 
 
 def test_a_failed_catchup_is_told_with_its_code_and_retried(make):
@@ -614,7 +561,7 @@ def test_the_contract_names_no_version_of_one_role_in_a_release():
     """Каждый выпуск — всему парку: в плане нет ни версии сервера в цели, ни признака «цель меняет шлюзы», у шлюза
     набора — версии агента в выпуске; к чему шлюз ведётся, называют выпуск набора и цель хода."""
     assert {f.name for f in dataclasses.fields(Plan)} == \
-        {"release", "tag", "body", "server", "settled", "wait", "expect", "blocked"}
+        {"release", "tag", "body", "server", "settled", "wait", "expect", "blocked", "obstacles"}
     assert {f.name for f in dataclasses.fields(FleetGw)} == \
         {"slot", "version", "online", "active", "release", "participant", "step"}
 

@@ -122,19 +122,14 @@ def test_a_gateway_that_stayed_after_the_run_waits_for_the_fleet_to_reach_it(mak
     _quiet(u)
 
 
-def test_a_gateway_away_at_the_commit_gets_it_on_its_hello(make):
+def test_a_commit_that_was_not_handed_in_goes_again(make):
     u, store = _stayed(make)
-    gw = u.p.fleet.gws[1]
-    gw.online = False
+    u.p.fleet.slots.reset("say").answer("say", False)     # сессия оборвалась между строкой слота и словом
     _new_run_commits(u, store)
-    assert _commits(u) == [] and store.gw(1)["kept"]
-    gw.online = True
-    rider(u.st).opened(1, NEWER)
-    say = u.p.fleet.slots.reset("say")
-    say.answer("say", False)
-    u.st.tick(JOB)
+    assert _commits(u) == []
     assert store.gw(1)["pending"] == "upd_commit" and store.gw(1)["kept"], "несданная фиксация сочтена сданной"
     u.p.fleet.slots.reset("say").answer_with("say", u.p.fleet._say)
+    rider(u.st).opened(1, NEWER)
     u.st.tick(JOB)
     assert _commits(u) == C1, "несданная фиксация не повторена тактом"
     _closed(store)
@@ -160,18 +155,6 @@ def test_a_gateway_newer_than_the_server_keeps_its_way_back(make):
     u.st.tick(JOB)
     _quiet(u)
     assert u.p.fleet.said == [] and store.gw(1)["kept"], "у шлюза новее сервера снят источник возврата"
-
-
-def test_a_run_that_stops_below_the_gateway_does_not_commit_it(make):
-    """Новый ход дошёл до версии ниже шлюза: фиксация сняла бы источник, из которого его тут же возвращают."""
-    u, store = _record(make, version=NEWEST, run_state="rolled_back")
-    u.p.gh.add(NEWEST)
-    u.api.check()
-    _new_run_commits(u, store)
-    assert _commits(u) == [] and store.gw(1)["kept"], "зафиксирован шлюз новее выпуска хода"
-    rider(u.st).opened(1, NEWEST)
-    u.st.tick(JOB)
-    assert _commits(u) == [] and [b["to"] for _s, b in u.p.fleet.words("upd_revert")] == ["v" + NEWER]
 
 
 def test_a_late_return_leaves_nothing_to_commit(make):

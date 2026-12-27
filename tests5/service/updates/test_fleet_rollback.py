@@ -10,7 +10,8 @@
 from __future__ import annotations
 
 
-from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, host_state, release_as, rider, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, bare, host_state, release_as, rider, upd_ack
+from .test_fleet_server_revert import _fail_second, _to_server_revert
 
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
@@ -88,6 +89,7 @@ def test_after_rollback_failed_no_automatic_command_goes_until_retry(make):
     assert u.p.fleet.said[before:] == [], "после неудачного отката такт сам послал шлюзам команды до повтора"
     # повтор открыт: новый ход, и он сам шлёт шлюзам
     first = u.api.run().id
+    u.p.fleet.gws[s1].version = VERSION                  # вернули руками: парк снова в строю
     again_run = u.api.fleet_retry()
     assert again_run and again_run != first, "после неудачного отката повтор не открыл нового хода"
     assert _progress(u).count("started") == 2
@@ -119,49 +121,27 @@ def test_a_gateway_silent_on_revert_past_the_deadline_ends_rollback_failed(make)
 # ── сервер откатывается один раз ─────────────────────────────────────────────
 
 def test_after_the_server_step_the_rollback_reverts_the_server_once_to_the_version_before_the_run(make):
-    """Шлюз 2 не был на связи до шага сервера и вышел после него: ход шлёт ему шаг уже после сервера, шлюз отказал —
-    откат с конца проходит через шаг сервера: `update.revert` уходит службе хоста ровно один раз, удержание у
-    сервера одно — то, что взято при его шаге этого хода (версия до хода); сервер вернулся на неё — откат идёт к
-    шлюзу 1 и кончается `rolled_back`."""
-    u = _fleet(make, Gw(1), Gw(2, online=False))
-    run = _start(u)
-    applied = accept_apply(u.p)
-    s1, c1 = _step(u)
-    assert s1 == 1
-    upd_ack(u.st, s1, c1, "done", version=NEWER)
-    u.st.tick("updates.fleet")                           # шаг сервера
-    assert len(applied) == 1 and applied[0].hold == run, "шаг сервера не встал под удержанием этого хода"
-    release_as(u.monkeypatch, NEWER)
-    u.p.marks.guard(NEWER)
-    u.p.host.answer("update.alive", None)
-    u.p.host.answer("update.commit", None)
+    """Шлюз 2 вернулся на связь новому серверу прежней версией — откат с конца начинается с сервера: `update.revert`
+    уходит службе хоста ровно один раз; сервер вернулся на версию до хода — откат идёт к шлюзам, с последнего, и
+    кончается `rolled_back`."""
+    u = _to_server_revert(make)
     u.p.host.answer("update.revert_ready", True)
     u.p.host.answer("update.revert", None)
-    u.restart()
-    u.st.start()
-    u.api.alive("telegram")
-    u.p.marks.drop("update-guard")
-    u.p.fleet.gws[2].online = True
-    rider(u.st).opened(2, VERSION)
-    s2, c2 = _step(u)
-    assert s2 == 2, "шлюз, вышедший на связь после шага сервера, не получил шага хода"
-    upd_ack(u.st, s2, c2, "failed", version=VERSION, why=FAIL)
-    u.st.tick("updates.fleet")
+    _fail_second(u)
+    run = u.api.run()
+    assert (run.reason.why, run.reason.key, run.failed_slot) == ("gw_version", VERSION, 2)
     assert u.p.host.ops().count("update.revert") == 1, "откат сервера не запущен (или запущен не один раз)"
-    assert u.p.fleet.words("upd_revert") == [], "шлюз 1 откачен раньше сервера — откат не с конца"
+    assert u.p.fleet.words("upd_revert") == [], "шлюз откачен раньше сервера — откат не с конца"
     # прежний процесс сервера встал: версия до хода
     release_as(u.monkeypatch, VERSION)
     host_state(u.p, busy=False)
     u.restart()
     u.st.start()
-    u.p.fleet.gws[1].online = True
-    rider(u.st).opened(1, NEWER)
-    rider(u.st).opened(2, VERSION)
-    u.st.tick("updates.fleet")
-    reverts = u.p.fleet.words("upd_revert")
-    assert [s for s, _ in reverts] == [1], "после сервера откат не дошёл до шлюза 1"
-    assert bare(reverts[0][1]["to"]) == VERSION
-    upd_ack(u.st, 1, reverts[0][1], "reverted", version=VERSION)
+    for slot in (2, 1):
+        u.st.tick("updates.fleet")
+        got, body = u.p.fleet.words("upd_revert")[-1]
+        assert got == slot and bare(body["to"]) == VERSION, "после сервера откат идёт не с последнего шлюза"
+        upd_ack(u.st, slot, body, "reverted", version=VERSION)
     u.st.tick("updates.fleet")
     for _ in range(3):
         u.st.clock.shift(minutes=20)

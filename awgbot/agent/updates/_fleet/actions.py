@@ -5,21 +5,24 @@
 числе ход переходного пакета, который держит замок установки), идёт ход или меняются ключи линка, ход не
 начинается — отказ `busy`: он не хранится под ключом идемпотентности, и то же нажатие после конца занятости
 исполняется. Занятость проверяется раньше сети и раньше первой записи: после отказа запись хода и строки догонов
-прежние. Не узнать занятость — отказ службы хоста, а не «свободна». Повтор того же нажатия под тем же ключом
+прежние. Не узнать занятость — отказ службы хоста, а не «свободна». Не все шлюзы в строю (`ready`) — отказ с перечнем
+мешающих, тоже до первой записи. Повтор того же нажатия под тем же ключом
 идемпотентности отдаёт тот же номер хода (ключ ведёт диспетчер), второе нажатие с другим ключом — «ход уже идёт».
 """
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet import order, plan, rollback
+from awgbot.agent.updates._fleet import order, plan, ready, rollback
 from awgbot.agent.updates._fleet.state import run
 from awgbot.agent.updates._fleet.tick import kick, progress
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates._self import target as tg
 from awgbot.agent.updates.github.release import Release, parse_version
-from awgbot.agent.updates.model import CHANGED, CHECK, INSTALLING, LINE, LINKS, NOTHING, RUNNING, RunId
+from awgbot.agent.updates.model import CHANGED, CHECK, INSTALLING, LINE, LINKS, NOT_READY, NOTHING, RUNNING, RunId
 from awgbot.agent.updates.store import ACTIVE_RUN, ROLLBACK_FAILED, ROLLED_BACK
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
@@ -44,6 +47,15 @@ def _same(a: str, b: str) -> bool:
     return parse_version(a) is not None and parse_version(a) == parse_version(b)
 
 
+def _in_order(c: Ctx, tgt: Release) -> plan.Rows:
+    """Строки слотов этого нажатия, если каждый шлюз в строю; иначе — отказ с перечнем мешающих."""
+    rows = plan.once(c)
+    bad = ready.obstacles(c, rows(), tgt)
+    if bad:
+        raise own.failed(NOT_READY, gateways=[asdict(o) for o in bad])
+    return rows
+
+
 def _begin(c: Ctx, tgt: Release | None, tag: str) -> RunId:
     """Ход к цели, выбранной вызывающим под тем же замком (потолок поколения прочитан один раз — до первой
     записи): событие `started`, такт будится. Слово старта считается по черновику до записи хода: всё, что
@@ -52,8 +64,9 @@ def _begin(c: Ctx, tgt: Release | None, tag: str) -> RunId:
         raise own.failed(NOTHING)
     if not _same(tgt.tag, tag):
         raise own.failed(CHANGED)
+    rows = _in_order(c, tgt)
     r = order.draft(c, tgt)
-    e = progress(c, r, "started", plan.once(c))
+    e = progress(c, r, "started", rows)
     rid = order.begin(c, r)
     c.events.emit(e.kind, e.variant, e.fields)
     return rid
@@ -84,16 +97,6 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
     return rid
 
 
-def _stands(c: Ctx) -> Release | None:
-    """Цель повтора, когда выше сервера ничего нет: откат не удался, и сервер остался на выпуске хода — вернувшиеся шлюзы
-    догоняют его ходом. Иначе — `None`: парк стоял бы вразнобой до следующего выпуска, а команд без повтора нет."""
-    r = run(c)
-    tag = str(r.get("tag") or "")
-    if r.get("state") != ROLLBACK_FAILED or plan.behind(own_release.VERSION, parse_version(tag) or ()):
-        return None
-    return aim.release_of(c, tag)
-
-
 def fleet_retry(c: Ctx) -> RunId | None:
     _installing(c)
     with c.mem.lock:
@@ -102,7 +105,9 @@ def fleet_retry(c: Ctx) -> RunId | None:
         if rolled:
             _links(c)                                    # до сброса догонов: отказ ничего не трогает
             # поколение — до первой записи: его отказ не закрывает откатившийся ход и не сбрасывает догоны
-            tgt = aim.target(c, aim.ceiling(c)) or _stands(c)
+            tgt = aim.target(c, aim.ceiling(c)) or ready.stands(c)
+            if tgt is not None:
+                _in_order(c, tgt)                        # тоже до сброса
         r = rollback.retry_reset(c)
         if not rolled:
             kick(c)                                      # хода нет: сброшенные догоны ведёт такт, не их срок

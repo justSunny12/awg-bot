@@ -3,8 +3,8 @@
 Каждый выпуск — всему парку: цель шлюза в ходе — сам выпуск хода, вне хода — выпуск набора (версия сервера), оба —
 из сохранённого списка; «версии шлюзов в выпуске», отдельной от версии сервера, нет.
 
-Участник хода — шлюз на связи (сессия канала открыта), своей линии выпуска (`Slot.usable`; шлюз другой линии —
-«голая карточка», никогда не участник) и на сборке из выпуска; прочие никого не держат. Порядок хода — резервные
+В ходе — все шлюзы (`ready`). Участник набора вне хода — шлюз на связи (сессия канала открыта), своей линии выпуска
+(`Slot.usable`; шлюз другой линии — «голая карточка», никогда не участник) и на сборке из выпуска. Порядок — резервные
 по номеру слота, активный последним.
 """
 from __future__ import annotations
@@ -141,8 +141,7 @@ def progress(c: Ctx, run: Rec, rows: Rows) -> tuple[int, int]:
     main = any(s[0] == "main" for s in steps)
     left = 0
     if tgt is not None:
-        left = sum(1 for g in rows() if g["participant"] and g["slot"] not in gw_done
-                   and behind(g["version"], tgt.version))
+        left = sum(1 for g in rows() if g["slot"] not in gw_done and behind(g["version"], tgt.version))
     server_left = 1 if not main and server_step(c, tgt, None) is not None else 0
     done = len(gw_done) + (1 if main else 0)
     total = max(1, done + left + server_left)

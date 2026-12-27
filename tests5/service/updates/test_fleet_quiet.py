@@ -1,13 +1,13 @@
 """Такт набора без дела не идёт: ожидание шлюза вне хода держит такт, пока его сессия открыта; шлюз без сессии
-посреди своей команды держит очередь вне хода и ход, начатый тем временем, не дольше `LOST_AFTER_S` от обрыва — такт
+посреди своей команды держит очередь вне хода не дольше `LOST_AFTER_S` от обрыва — такт
 нужен, чтобы отметить обрыв и чтобы по сроку отпустить очередь, а внутри срока не нужен; после неудавшегося отката такт шлюзам не
-нужен. Решение из потока слушателя канала говорится сразу. Вернувшийся шлюз хода дополняет слово хода; старт хода —
+нужен. Решение из потока слушателя канала говорится сразу. Шлюз, которого ход ждал, вернувшись, дополняет слово хода; старт хода —
 поход на GitHub в счёт отметки проверки; поля и действия без дела убраны из договора.
 
 Цена ошибки: шлюз, который не вернётся, навсегда держит такт — чтение службы хоста и опрос каналов слотов раз в 30 с;
 второй шлюз ждёт возвращения первого вечно или, наоборот, получает команду, пока первый ещё ставится (сессия рвётся
 ровно тогда, когда установщик шлюза останавливает агент); уведомление о догоне теряется перезапуском до такта; сообщение хода стоит со
-старым «шлюз пропал», пока не случится другой повод; кнопка хода ходит на GitHub мимо правила «не чаще интервала».
+старым «не на связи», пока не случится другой повод; кнопка хода ходит на GitHub мимо правила «не чаще интервала».
 """
 from __future__ import annotations
 
@@ -59,7 +59,8 @@ def _stand(make, record: dict, *, online: bool = False):
 
 @pytest.mark.parametrize("hold", [False, True])
 def test_a_lost_gateway_does_not_hold_the_tick_until_its_session_opens(make, hold):
-    u = _stand(make, {"state": "lost", "lost_from": "accepted", "hold": hold})
+    u = _stand(make, {"state": "accepted", "freed": True, "off_since": moment(T0 - timedelta(minutes=20)),
+                      "hold": hold})
     assert _quiet(u) == (0, 0), "пропавший шлюз держит такт: служба хоста или каналы читаются каждый такт"
     u.p.fleet.gws[1].online = True
     rider(u.st).opened(1, VERSION)
@@ -158,63 +159,6 @@ def _wakes(u) -> int:
     return u.st.sched.requests.count(("wake", JOB, 0, 0))
 
 
-@pytest.mark.parametrize("kind", ["follow", "back"])
-def test_a_gateway_gone_mid_command_outside_holds_a_run_started_meanwhile(make, kind):
-    """Ход, начатый, пока шлюз без сессии посреди своей команды вне хода, ждёт его тем же правилом, что очередь вне
-    хода: ни команды хода другому шлюзу, ни ступени сервера до срока `LOST_AFTER_S` от обрыва (окно — от обрыва, а не
-    от старта хода); по сроку ход идёт дальше. Закрытие сессии будит такт и у сданного возврата."""
-    u, first, _word, _sent = _first_of_two(make, kind)
-    other = 2 if first == 1 else 1
-    c = u.api._c
-    if kind == "follow":
-        u.p.gh.add(NEWER)
-    accept_apply(u.p)
-    u.p.fleet.gws[first].online = False
-    wakes = _wakes(u)
-    rider(u.st).closed(first)
-    assert _wakes(u) > wakes, "закрытие сессии посреди команды не разбудило такт"
-    u.st.tick(JOB)                                       # обрыв отмечен вне хода
-    u.st.clock.shift(minutes=5)
-    assert u.api.fleet_start("v" + NEWER)
-    u.st.tick(JOB)
-
-    def run_words() -> list[int]:
-        return [s for s, b in u.p.fleet.words("upd") if s == other]
-    assert run_words() == [], "ход дал команду второму шлюзу, пока первый ставится"
-    assert u.p.host.calls_of("update.apply") == [], "ступень сервера пошла, пока шлюз ставится"
-    wait = u.api.plan().wait
-    assert wait is not None and wait.why == "outside" and wait.slot == first
-    u.st.clock.shift(seconds=LOST_AFTER_S - 5 * 60 - 60)
-    u.st.tick(JOB)
-    assert run_words() == [] and u.p.host.calls_of("update.apply") == [], "ход отпустил шлюз раньше срока"
-    u.st.clock.shift(seconds=60)
-    u.st.tick(JOB)
-    if kind == "follow":
-        assert run_words() == [other], "по сроку ход не дал команду следующему шлюзу"
-    else:
-        assert len(u.p.host.calls_of("update.apply")) == 1, "по сроку ступень сервера не пошла"
-    assert gw(c, first).get("freed"), "отпуск по сроку не отмечен в записи шлюза"
-
-
-def test_a_handed_in_revert_after_the_server_holds_the_run_while_the_gateway_is_online(make):
-    """Сданный возврат вслед за сервером у шлюза на связи держит ход до ответа (причина стоянки — версия, на которую
-    он возвращается); ответ `reverted` — ход идёт дальше."""
-    u, first, _word, _sent = _first_of_two(make, "back")
-    accept_apply(u.p)
-    assert u.api.fleet_start("v" + NEWER)
-    u.st.tick(JOB)
-    assert u.p.fleet.words("upd") == [] and u.p.host.calls_of("update.apply") == [], \
-        "ход пошёл, пока шлюз возвращается вслед за сервером"
-    wait = u.api.plan().wait
-    assert wait is not None and wait.why == "outside" and wait.slot == first
-    assert bare(wait.target) == VERSION, f"причина стоянки называет не версию возврата: {wait.target!r}"
-    (_s, body), = u.p.fleet.words("upd_revert")
-    upd_ack(u.st, first, body, "reverted", version=VERSION)
-    u.p.fleet.gws[first].version = VERSION
-    u.st.tick(JOB)
-    assert [s for s, _ in u.p.fleet.words("upd")] == [first], "после ответа ход не повёл вернувшийся шлюз"
-
-
 def test_a_revert_not_yet_handed_in_neither_holds_the_run_nor_wakes_on_close(make):
     """Возврат вслед за сервером, ещё не сданный в сессию (`pending`), — не «посреди своей команды»: ход идёт сразу,
     а закрытие сессии такт не будит (повторить слово ход всё равно не стал бы)."""
@@ -234,8 +178,7 @@ def test_a_revert_not_yet_handed_in_neither_holds_the_run_nor_wakes_on_close(mak
     assert u.api.fleet_start("v" + NEWER)
     u.st.tick(JOB)
     assert u.p.fleet.order(), "несданный возврат держит ход"
-    wait = u.api.plan().wait
-    assert wait is None or wait.why != "outside"
+    assert u.api.plan().wait is None
 
 
 def test_closing_a_session_without_a_command_in_flight_does_not_wake_the_tick(make):
@@ -274,7 +217,7 @@ def test_a_quiet_tick_reads_the_run_at_most_twice(make, monkeypatch):
     assert len(seen) <= 2, f"такт без хода читает ход {len(seen)} раз"
 
 
-_STATES = ("", "sent", "done", "lost", "reverting", "failed")
+_STATES = ("", "sent", "done", "reverting", "failed")
 _FLAGS = ((False, False), (True, False), (False, True), (True, True))         # удержание, несданное слово
 _NEXT = ("", "past", "future")
 _RUNS = (None, "done", "rolled_back", "rollback_failed")
@@ -318,26 +261,31 @@ def test_when_the_tick_is_not_needed_it_does_nothing_to_a_gateway(make):
         case = (state, hold, pending, nxt, mine, run_state, online, age, off)
         assert not out.send and not out.emits and not out.server, f"такт без надобности действует: {case}"
         assert store.gw(1) == before, f"такт без надобности меняет запись шлюза: {case}"
-    assert cases > 900
+    assert cases > 750
 
 
-def test_a_lost_gateway_of_the_run_coming_back_updates_the_run_word(make):
+def test_a_gateway_the_run_waited_for_coming_back_updates_the_run_word(make):
     u = make(Gw(1), Gw(2))
     u.p.gh.add(VERSION)
     u.p.gh.add(NEWER)
     assert u.api.fleet_start("v" + NEWER)
     u.st.tick(JOB)
-    (s1, _), = u.p.fleet.words("upd")
-    store = Store(u.st.kernel)
-    st = store.gw(s1)
-    st["lost_from"], st["state"] = st["state"], "lost"
-    store.gw_put(s1, st)
-    u.st.tick(JOB)
-    before = len(u.st.events.of("evt_softwareUpdate_fleet_progress"))
-    rider(u.st).opened(s1, VERSION)
-    u.st.tick(JOB)
-    said = u.st.events.of("evt_softwareUpdate_fleet_progress")[before:]
-    assert [e.variant for e in said] == ["step"], "вернувшийся шлюз хода не дополнил слово хода"
+
+    def words() -> int:
+        return len(u.st.events.of("evt_softwareUpdate_fleet_progress"))
+    before = words()
+    u.p.fleet.gws[2].online = False
+    wakes = _wakes(u)
+    rider(u.st).closed(2)
+    assert _wakes(u) > wakes, "обрыв шлюза, до которого ход ещё не дошёл, такт не разбудил"
+    for _ in range(2):
+        u.st.tick(JOB)
+    assert words() == before + 1, "ожидание шлюза сказано не один раз"
+    u.p.fleet.gws[2].online = True
+    rider(u.st).opened(2, VERSION)
+    for _ in range(2):
+        u.st.tick(JOB)
+    assert words() == before + 2, "вернувшийся шлюз не дополнил слово хода"
 
 
 def test_starting_a_run_notes_the_check(make):

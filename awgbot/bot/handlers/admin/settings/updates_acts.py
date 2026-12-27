@@ -29,7 +29,9 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
+from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
+from awgbot.agent.updates.model import NOT_READY
 from awgbot.bot import dialog, errors, live, outcome, show, tidy
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import NoteCB, SetCB, UpdateCB
@@ -42,8 +44,11 @@ from awgbot.bot.tg import answers
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.bot.tg import send as tg
 from awgbot.proto.errors import RemoteError
+from awgbot.render import hosts as host_words
+from awgbot.render.gateways import terms as gw_words
 from awgbot.render.settings import updates_acts as words
 from awgbot.render.textfmt.atoms import fail, toast_cap
+from awgbot.render.textfmt.base import _e
 
 SCREEN: Final = (kb.kind(kb.UPDATES), 0)
 
@@ -62,6 +67,21 @@ def _refused(e: RemoteError) -> str:
     kind = errors.unsure(e) or errors.kind_of(e)
     errors.note(e, kind)
     return errors.line(kind)
+
+
+async def _not_ready(link: Link, e: RemoteError, tag: str) -> str | None:
+    """Не все шлюзы в строю: кто и чем мешает — именами; имён не прочитать или отказ не об этом — `None`."""
+    found = e.data.get("gateways")
+    if e.data.get("why") != NOT_READY or not isinstance(found, list):
+        return None
+    try:
+        names = {int(s.id): str(s.name) for s in await link.of(slots_api.Api, "slots").list()}
+    except RemoteError as lost:
+        errors.note(lost, errors.kind_of(lost))
+        return None
+    who = [host_words.obstacle(_e(gw_words.name(int(g["slot"]), names[int(g["slot"])])), str(g["why"]), str(g["version"]))
+           for g in found if int(g["slot"]) in names]
+    return "\n".join(host_words.not_ready(tag, who)) if who else None
 
 
 def _now(ctx: Mapping[str, Any]) -> str:
@@ -87,7 +107,8 @@ async def _shown(cb: CallbackQuery, db: Db, state: FSMContext, ctx: dict[str, An
     await done(cb, db, SCREEN, ctx, toast=toast, state=state)
 
 
-async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, Any], start: Start, *, early: bool) -> None:
+async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, Any], start: Start, *, early: bool,
+                  tag: str = "") -> None:
     bot, place, mid = show.origin(cb)
     anew = await db.run(nav.live, place) != mid
     if early:
@@ -102,7 +123,7 @@ async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, A
     except RemoteError as e:
         if errors.unsure(e) is None and not live.cancel(db, place.chat, running.PREFIX):
             note = None                                   # в него легла строка хода, начатого другим администратором
-        text = _refused(e)
+        text = await _not_ready(ctx["link"], e, tag) or _refused(e)
         if not early:
             await cb.answer()
         if note is None or not (await tg.edit(bot, place.chat, note, text, hide_only(), pace=pace)).done:
@@ -122,10 +143,10 @@ async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, A
 
 
 async def _pressed(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, data: dict[str, Any], start: Start, *,
-                   early: bool) -> None:
+                   early: bool, tag: str = "") -> None:
     try:
         async with dialog.pressing(state, show.origin(cb)[2]):
-            await _launch(cb, state, db, dict(data, link=link), start, early=early)
+            await _launch(cb, state, db, dict(data, link=link), start, early=early, tag=tag)
     except dialog.Taken:
         await cb.answer(toast_cap(words.RUNNING), show_alert=True)
 
@@ -134,7 +155,7 @@ async def on_begin(cb: CallbackQuery, callback_data: UpdateCB, state: FSMContext
                    **data: Any) -> None:
     async def start() -> str | None:
         return str(await _api(link).fleet_start(callback_data.tag))
-    await _pressed(cb, state, db, link, data, start, early=True)
+    await _pressed(cb, state, db, link, data, start, early=True, tag=callback_data.tag)
 
 
 async def on_retry(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **data: Any) -> None:

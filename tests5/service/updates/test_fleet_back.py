@@ -1,10 +1,8 @@
-"""Шлюз, вернувшийся на связь: после действия сервера строки слотов читаются заново (откат после отказа ступени
-откатывает и вернувшегося, первым); вернувшемуся после срока ответа шлюзу — минута на сдачу готового ответа (в ходе,
+"""Шлюз, вернувшийся на связь: вернувшемуся после срока ответа шлюзу — минута на сдачу готового ответа (в ходе,
 в откате и вне хода); откат удержания после хода, сданный в сессию, молчащему шлюзу — «откат не удался» по сроку;
 невставшая ступень сервера в уже идущем откате его не держит.
 
-Цена ошибки: шлюз, вернувшийся, пока сервер качал архив, остаётся на новом выпуске с удержанием, а сказано «откат
-завершён»; готовый ответ шлюза, переподключившегося после долгой ступени, теряется — ход откатывается, догон
+Цена ошибки: готовый ответ шлюза, переподключившегося после долгой ступени, теряется — ход откатывается, догон
 записан неудачным при удавшемся обновлении; откат после хода без ответа держит такт набора навсегда (чтение службы
 хоста раз в такт); откат стоит лишний такт после того, как ступень сервера признана невставшей.
 """
@@ -15,9 +13,7 @@ from datetime import timedelta
 
 import pytest
 
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates.store import RUN, Store
-from awgbot.proto.errors import HostRefusal
 from tests5.kit import T0
 
 from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, moment, rider, upd_ack
@@ -50,29 +46,10 @@ def _variants(u, kind: str) -> list[str]:
     return [e.variant for e in u.st.events.of(kind)]
 
 
-# ── после действия сервера строки читаются заново ────────────────────────────
-
-def test_a_gateway_back_while_the_server_step_was_refused_is_reverted_first(make):
-    u = _fleet(make, Gw(1), Gw(2))
-    assert u.api.fleet_start("v" + NEWER)
-    for slot in (1, 2):
-        _done(u, slot, _step(u, slot))
-    fleet = u.p.fleet
-    fleet.gws[2].online = False                           # переподключается после своего обновления
-
-    def apply(*_a, **_k):
-        fleet.gws[2].online = True                        # вернулся, пока служба хоста принимала ступень
-        raise HostRefused(HostRefusal(op="update.apply", code="failed", why="spawn", detail="", path=""))
-    u.p.host.answer_with("update.apply", apply)
-    u.st.tick(JOB)
-    assert len(u.p.host.calls_of("update.apply")) == 1
-    reverts = [s for s, _ in fleet.words("upd_revert")]
-    assert reverts == [2], f"откат после отказа ступени судил вернувшийся шлюз по строкам до неё: {reverts}"
-    assert u.api.run().state == "rolling_back"
-
+# ── невставшая ступень сервера в уже идущем откате ───────────────────────────
 
 def test_a_server_step_found_not_applied_during_a_rollback_does_not_hold_it(make, caplog):
-    """Шлюз 2 пропал посреди шага, сервер начал ступень; шлюз вернулся и ответил неудачей — откат; ступень сервера
+    """Шлюзы обновились, сервер начал ступень; шлюз 2 вернул прежнюю версию и сказал о неудаче — откат; ступень сервера
     затем признана невставшей: откат идёт тем же тактом, «на ком упало» и причина — шлюза, о ступени — строка
     журнала службы."""
     u = _fleet(make, Gw(1), Gw(2))
@@ -80,21 +57,19 @@ def test_a_server_step_found_not_applied_during_a_rollback_does_not_hold_it(make
     assert u.api.fleet_start("v" + NEWER)
     _done(u, 1, _step(u, 1))
     c2 = _step(u, 2)
-    fleet.gws[2].online = False
+    _done(u, 2, c2)
     accept_apply(u.p)
     u.st.tick(JOB)
-    u.st.clock.shift(minutes=16)
-    u.st.tick(JOB)
-    assert len(u.p.host.calls_of("update.apply")) == 1, "ступень сервера не ушла после пропажи шлюза"
+    assert len(u.p.host.calls_of("update.apply")) == 1, "ступень сервера не ушла"
     u.st.clock.shift(minutes=2)
-    fleet.gws[2].online = True
+    fleet.gws[2].version = VERSION
     rider(u.st).opened(2, VERSION)
     upd_ack(u.st, 2, c2, "failed", version=VERSION, why=FAIL)
     assert u.api.run().state == "rolling_back"
     caplog.set_level(logging.WARNING, logger="awgbot.agent.updates")
     caplog.clear()
     u.st.tick(JOB)
-    assert [s for s, _ in fleet.words("upd_revert")] == [1], "откат ждал такт после невставшей ступени"
+    assert [s for s, _ in fleet.words("upd_revert")] == [2], "откат ждал такт после невставшей ступени"
     run = u.api.run()
     assert not run.failed_main and run.failed_slot == 2, "невставшая ступень сменила того, на ком упало"
     assert run.reason is not None and (run.reason.why, run.reason.code) == ("gateway", "install"), \
@@ -156,20 +131,6 @@ def test_in_a_run_a_gateway_back_after_the_term_gets_a_minute(make):
     run = u.api.run()
     assert run.state in ("rolling_back", "rolled_back") and run.reason is not None
     assert run.reason.why == "gw_no_answer"
-
-
-def test_a_command_outside_the_run_of_a_gateway_back_holds_the_run(make):
-    u = _fleet(make, Gw(1))
-    assert u.api.fleet_start("v" + NEWER)
-    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "follow", "target": "v" + NEWER,
-                                  "prev": "v" + VERSION, "state": "sent", "at": moment(T0 - timedelta(minutes=45))})
-    u.st.tick(JOB)
-    assert u.p.fleet.order() == [], "ход дал шлюзу вторую команду поверх его прежней"
-    wait = u.api.plan().wait
-    assert wait is not None and wait.why == "outside" and wait.slot == 1
-    u.st.clock.shift(seconds=61)
-    u.st.tick(JOB)
-    assert u.p.fleet.order() == [1], "молчащий минуту шлюз всё ещё держит ход"
 
 
 def test_in_a_rollback_a_gateway_back_after_the_term_gets_a_minute(make):

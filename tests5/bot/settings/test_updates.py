@@ -11,16 +11,18 @@ from __future__ import annotations
 import asyncio
 import threading
 from dataclasses import replace
+from typing import get_args
 
 import pytest
 
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
-from awgbot.agent.updates.model import (POLL_SCHEDULE, Blocked, Checked, FleetGw, GwStep, Installed, Plan, Reason, Run,
+from awgbot.agent.updates.model import (POLL_SCHEDULE, Blocked, Checked, FleetGw, GwStep, Installed, Obstacle, ObstacleWhy, Plan, Reason, Run,
                                         Skipped, UpdatesState)
 from awgbot.bot.callbacks import SetCB, UpdateCB
 from awgbot.bot.keyboards.settings import fleet
 from awgbot.bot.keyboards.settings import terms as kb
+from awgbot.render import hosts as host_words
 from awgbot.render.gateways import terms as gw_words
 from awgbot.render.settings import updates as words
 from awgbot.render.textfmt.atoms import TEXT_MAX
@@ -33,7 +35,7 @@ NOW = "2026-11-01T11:58:00+00:00"
 IDLE = UpdatesState(available="", muted=False, checked=NOW, skipped=[])
 FOUND = replace(IDLE, available="v5.0.1")
 HAS = Installed(version="5.0.0", digest="sha256:" + "ab" * 32, release_build=True, generation=1)
-PLAN = Plan(release="v5.0.0", tag="", body="", server="5.0.0", settled=True, wait=None, expect=None, blocked=None)
+PLAN = Plan(release="v5.0.0", tag="", body="", server="5.0.0", settled=True, wait=None, expect=None, blocked=None, obstacles=[])
 AIM = replace(PLAN, tag="v5.0.1", body="DUMMY changes")
 OPEN = SetCB(sec=kb.UPDATES)
 ROOT = "updates"
@@ -151,6 +153,34 @@ async def test_a_blocked_target_has_no_button_and_an_unknown_one_is_named(sockdi
         assert words.unknown("v5.0.1") in h.shown and not [d for d in _datas(h) if d.startswith("upd:")]
 
 
+@pytest.mark.parametrize("the_run, plan, state", [(None, AIM, FOUND), (run("rolled_back"), AIM, FOUND), (run("rollback_failed"), PLAN, IDLE)],
+                         ids=["start", "retry", "rollback-failed"])
+async def test_a_fleet_out_of_order_has_no_button_and_names_who_and_why(sockdir, the_run, plan, state):
+    bad = replace(plan, obstacles=[Obstacle(slot=1, why="offline", version="5.0.0"), Obstacle(slot=2, why="build", version="5.0.0+dev")])
+    slots = [GATEWAYS[0], replace(GATEWAYS[1], name="<b>gw2</b>")]
+    fleet_ = [gw(1, "5.0.0", online=False), gw(2, "5.0.0+dev", release=False)]
+    served = {**answers(state=state, plan=bad, the_run=the_run, fleet=fleet_), "slots": {"list": slots, "channels": []}}
+    async with stand(sockdir, served=SERVED, answers=served) as h:
+        await h.press(OPEN)
+        shown = h.shown
+        assert not [d for d in _datas(h) if d.startswith("upd:")], "кнопка обещает ход, который агент не начнёт"
+        assert host_words.not_ready("" if the_run is not None and the_run.state == "rollback_failed" else "v5.0.1", ["", ""])[0] in shown
+        assert "не на связи" in shown and "&lt;b&gt;gw2" in shown and "<b>gw2" not in shown
+        assert shown.count("собран не из выпуска") == 1, "один шлюз назван двумя строками"
+        assert words.ORDER not in shown
+
+
+def test_every_obstacle_has_words_and_a_long_list_is_counted():
+    assert set(host_words.OBSTACLES) == set(get_args(ObstacleWhy))
+    said = {why: host_words.obstacle("gw", why, "5.0.0", "1.12") for why in host_words.OBSTACLES}
+    assert len(set(said.values())) == len(said) and "1.12" in said["offline"] and "5.0.0" in said["version"]
+    assert host_words.obstacle("gw", "offline", "") == "gw " + host_words.OBSTACLES["offline"].format(seen="")
+    assert "  " not in host_words.obstacle("gw", "build", ""), "версии не узнать — сказано словами"
+    assert len(host_words.not_ready("v5.0.1", ["a"])) == 1
+    many = host_words.not_ready("v5.0.1", [f"gw{n}" for n in range(host_words.OBSTACLES_SHOWN + 5)])
+    assert len(many) == host_words.OBSTACLES_SHOWN + 2 and "5" in many[-1]
+
+
 async def test_gateway_rows_say_what_is_known(sockdir):
     slots = [GATEWAYS[0], replace(GATEWAYS[1], name="<b>gw2</b>", usable=False),
              replace(GATEWAYS[0], id=3, name="gw3"), replace(GATEWAYS[0], id=4, name="gw4")]
@@ -162,7 +192,7 @@ async def test_gateway_rows_say_what_is_known(sockdir):
         assert gw_words.OTHER_LINE in shown and "&lt;b&gt;gw2" in shown and "<b>gw2" not in shown
         assert words.UNKNOWN in shown
         assert words.other_build("", "", "5.0.0+dev").split(": ", 1)[1] in shown
-        assert words.OFFLINE_LATER in shown and len(h.modules["slots"].calls_of("channels")) >= 1
+        assert len(h.modules["slots"].calls_of("channels")) >= 1
 
 
 @pytest.mark.parametrize("fleet_, late", [
@@ -190,7 +220,7 @@ async def test_a_target_or_a_run_is_told_first(sockdir, the_run, state, plan):
 async def test_channels_are_not_read_when_every_gateway_is_online(sockdir):
     async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM, fleet=[gw(1), gw(2)])) as h:
         await h.press(OPEN)
-        assert h.modules["slots"].calls_of("channels") == [] and words.OFFLINE_LATER not in h.shown
+        assert h.modules["slots"].calls_of("channels") == []
 
 
 async def test_many_gateways_and_a_long_changelog_fit_one_message(sockdir):

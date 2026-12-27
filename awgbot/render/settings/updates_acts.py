@@ -17,6 +17,7 @@ NOTHING: Final = "Текущая версия актуальна"
 CHANGED: Final = f"Цель обновления изменилась — открой «{terms.UPDATES}» заново"
 LINE: Final = f"Выпуск другой линии — на него не обновить, открой «{terms.UPDATES}» заново"
 OLDER: Final = "Выпуск старше установленного — обновление идёт только вперёд"
+NOT_READY: Final = f"Не все шлюзы готовы к обновлению — открой «{terms.UPDATES}», там сказано, какие и почему"
 CHECK: Final = "Не удалось проверить релизы на GitHub — попробуй позже"
 AGAIN: Final = "Шлюзы попробую обновить ещё раз"          # повторять ход нечего — отставшие шлюзы пойдут заново
 MUTED: Final = "Уведомления об обновлениях выключены"
@@ -28,6 +29,7 @@ GW_NOTHING: Final = "Повторять нечего: шлюз уже обнов
 _FLEET: Final = {
     ("busy", "running"): RUNNING, ("busy", "links"): LINKS, ("busy", "installing"): INSTALLING,
     ("failed", "nothing"): NOTHING, ("failed", "changed"): CHANGED, ("failed", "line"): LINE, ("failed", "older"): OLDER,
+    ("failed", "not_ready"): NOT_READY,
     ("unavailable", "check"): CHECK,
 }
 _GATEWAY: Final = {("busy", "running"): RUNNING, ("busy", "installing"): INSTALLING, ("failed", "nothing"): GW_NOTHING}
@@ -43,5 +45,5 @@ def gateway_refused(name: str, why: object) -> str | None:
     return _GATEWAY.get((name, str(why)))
 
 
-__all__ = ["AGAIN", "CHANGED", "CHECK", "GW_AGAIN", "GW_NOTHING", "INSTALLING", "LINE", "LINKS", "MUTED", "NOTHING",
+__all__ = ["AGAIN", "CHANGED", "CHECK", "GW_AGAIN", "GW_NOTHING", "INSTALLING", "LINE", "LINKS", "MUTED", "NOTHING", "NOT_READY",
            "OLDER", "RUNNING", "STARTING", "gateway_refused", "refused"]

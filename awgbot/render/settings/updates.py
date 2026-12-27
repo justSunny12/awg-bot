@@ -30,7 +30,6 @@ ROLLBACK_FAILED: Final = "⚠️ Откат не удался — пока не 
 ORDER: Final = ("Шлюзы обновятся по одному: сначала резервные, последним — активный, за ними сервер AWG. Линк шлюза на "
                 "время его обновления ненадолго пропадёт. Не удастся обновить один из шлюзов — все вернутся на прежнюю "
                 "версию")
-OFFLINE_LATER: Final = ". Шлюзы не на связи обновятся, когда выйдут на связь"
 # срок проверки выпусков: слово ключа → как его говорит строка, и подпись кнопки слоя
 EVERY: Final = {"day": "раз в день", "week": "раз в неделю", "month": "раз в месяц"}
 PICKS: Final = (("day", "День"), ("week", "Неделя"), ("month", "Месяц"))
@@ -109,10 +108,6 @@ def unknown(tag: str) -> str:
     return f"⚠️ Можно ли сейчас обновиться до {_v(tag)}, не узнать: служба хоста не ответила"
 
 
-def order(offline: bool) -> str:
-    return ORDER + (OFFLINE_LATER if offline else "")
-
-
 def visible(page: str) -> int:
     """Сколько знаков экрана видит Telegram: без разметки."""
     return len(html.unescape(_TAG.sub("", page)))
@@ -139,7 +134,7 @@ def schedule_layer(word: str) -> str:
     return rich.para(f"📅 <b>Проверка выпусков</b> · сейчас {every(word)}")
 
 
-__all__ = ["CHECKING", "EVERY", "FAILED", "LAST", "MORE", "NEVER", "NOTIFY", "NOTIFY_SAID", "OFFLINE_LATER", "OK",
+__all__ = ["CHECKING", "EVERY", "FAILED", "LAST", "MORE", "NEVER", "NOTIFY", "NOTIFY_SAID", "OK",
            "ORDER", "PICKS", "ROLLBACK_FAILED", "SCHEDULE", "SKIPPED_SHOWN", "UNKNOWN", "arrow", "available", "back",
-           "blocked", "changes", "every", "gateway", "late", "more", "order", "other_build", "running", "schedule_layer",
+           "blocked", "changes", "every", "gateway", "late", "more", "other_build", "running", "schedule_layer",
            "schedule_said", "skipped", "start", "unknown", "version", "visible"]

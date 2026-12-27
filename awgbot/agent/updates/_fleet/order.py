@@ -3,23 +3,27 @@
 Решает такт: что отправить шлюзам, что сделать серверу, что сказать. Такт не ходит в сеть и не шлёт сам. Состояние
 записано до того, как действие ушло: перезапуск посреди шага продолжает с записанного, а не повторяет.
 
-Порядок — внутри своей линии всегда шлюзы по одному (резервные, последним активный), затем сервер; условий одной
-роли на версию другой нет. Ход фиксируется, только когда сервер на выпуске хода: ступени нет, а сервер ниже его
-(выпуск хода стал недостижим после перечитанного списка — `plan.server_step`) — ход откатывается
-(`server_apply_failed`, код `changed`), удержания шлюзов возвращают их без сети. Следующий шаг — только по факту предыдущего: шлюз ответил `done` или стал недоступен
-(без сессии `LOST_AFTER_S`), сервер — новый процесс вышел на связь (сторож снят). Шлюз на связи, молчащий на
-шаг (`common.silent`: `GW_STEP_MAX_S` от команды и `BACK_GRACE_S` от первой сессии после срока, поле `back`), —
-неудача шага. Шлюз посреди своей команды вне хода (догон, следование, сданный в сессию возврат — вслед за сервером
-или из удержания после отката прошлого хода) ход держит
-тем же суждением, что очередь вне хода (`outside.holding`): на связи — пока не признан молчащим, без сессии — не дольше
-`LOST_AFTER_S` от обрыва; ни команды хода другому шлюзу, ни ступени сервера — два обновления разом шлюз не примет, а
-«по одному» касается и шлюзов, и сервера. Пока идёт установка (`update.state().busy`), новых команд шлюзам такт не шлёт;
-ступень сервера ждёт, пока установщик свободен и заданий службы хоста нет (`server.held`).
+В ходе — все шлюзы парка: без любого из них он не начинается (`ready`), и ошибка любого хоста возвращает весь парк.
+Порядок — шлюзы по одному (резервные, последним активный), затем сервер; после ступени сервера команд шлюзам нет.
+Ошибка шлюза (`_broken`):
+- ответил неудачей или на связи и молчит на шаг (`common.silent`: `GW_STEP_MAX_S` от команды и `BACK_GRACE_S` от первой
+  сессии после срока, поле `back`);
+- без сессии дольше `LOST_AFTER_S` — любой, а не только посреди своего шага. Срок — от замеченного обрыва (`off` записи
+  хода), а после перезапуска сервера — не раньше запуска процесса: сессий на старте нет ни у кого. Он больше окна сторожа
+  шлюза: медленный шлюз успевает вернуться сторожем и ответить сам;
+- на связи версией, которой у него в ходе быть не может: сделавший шаг (а после ступени сервера — любой) — не на выпуске
+  хода, прочий — не на версии, с которой ход его поведёт (`ready.fits`).
+Пока кто-то без сессии, шагов вперёд нет никому. Поэтому фиксация — только когда сервер на выпуске хода и каждый шлюз
+открыл сессию нынешнему процессу этим же выпуском.
 
-После перезапуска сервера посреди хода (и вперёд, и в откате) ход сначала ждёт переподключения шлюзов (`awaited`):
-после своего шага — бывших на связи участников по записи `expect` (`LOST_AFTER_S`), без неё или исчерпав её — всех,
-кто участвовал бы, будь на связи, первые `START_GRACE_S` жизни процесса. Не вернувшийся к концу окна судится как
-обычно: недоступный ход не держит.
+Ожидания хода конечны: выпуска хода нет в списке — `STEP_MAX_S` (`unlisted_at`), служба хоста занята или не отвечает
+перед шагом любого хоста — `BUSY_WAIT_S` (`server.held`); срок вышел — откат. Ступени нет, а сервер ниже выпуска хода
+(выпуск стал недостижим после перечитанного списка — `plan.server_step`) — тоже откат (`server_apply_failed`, код
+`changed`).
+
+В откате после перезапуска сервера ход сначала ждёт переподключения шлюзов (`awaited`): бывших на связи перед шагом
+сервера — по записи `expect` (`LOST_AFTER_S`), без неё или исчерпав её — всех пригодных, первые `START_GRACE_S` жизни
+процесса. Не вернувшийся к концу окна откат не держит: своё он получит, выйдя на связь.
 
 Ответ шлюза вперёд (`accepted`, `done`, неудачи) на команду, откат которой уже сдан или рассужен (`reverting`,
 `reverted`, `revert_failed`), — устаревший: новая команда всегда с новым номером, а откат идёт тем же; решение об откате
@@ -41,9 +45,9 @@ from typing import Any, NamedTuple
 
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet import outcome, outside, plan, rollback, server
-from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, START_GRACE_S, Out, Rec,
-                                                Send, new_id, now_iso, silent, since, started, upd_body, v_, why_rec)
+from awgbot.agent.updates._fleet import outcome, outside, plan, ready, rollback, server
+from awgbot.agent.updates._fleet.common import (FAILURES, IN_FLIGHT, LOST, LOST_AFTER_S, NO_ANSWER, START_GRACE_S, STEP_MAX_S,
+                                                Out, Rec, Send, new_id, now_iso, silent, since, started, upd_body, v_, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import CHANGED, Reason
@@ -66,7 +70,15 @@ def draft(c: Ctx, tgt: Release) -> Rec:
 
 def begin(c: Ctx, r: Rec) -> str:
     """Записать ход `r` из `draft` (замок — у вызывающего); ответ — номер хода. Запись заменяет прежнюю целиком:
-    откатившийся ход закрывается этой же записью."""
+    откатившийся ход закрывается этой же записью. Команду, на которую шлюз за весь срок не ответил (моложе ход не начал
+    бы — `ready`), и несданный возврат ход не наследует: шлюз на связи и на нужной версии, дальше ведёт он."""
+    for slot in c.store.gw_slots():
+        st = gw(c, slot)
+        if st.get("state") in IN_FLIGHT + ("reverting",):
+            st["state"] = ""
+            if st.get("pending") == "upd_revert":
+                st["pending"] = ""
+            gw_set(c, slot, st)
     run_set(c, r)
     log.info("набор: ход до %s начат", r["tag"])
     return str(r["id"])
@@ -87,57 +99,32 @@ def tick(c: Ctx, busy: bool, why: str | None, rows: plan.Rows) -> Out:
 
 
 def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.Rows) -> Out:
-    if server.wait(c, r, out, each):
+    if server.wait(c, r, out):
         return out                                        # сервер посреди своего шага — ждём факта
     tgt = aim.release_of(c, str(r.get("tag") or ""))
     if tgt is None:
-        wait_note(c, r, {"why": "releases"})
-        return out
+        return _unlisted(c, r, out)
     rows = each()                                         # не раньше: сервер посреди шага каналов не читает
-    for g in rows:                                        # шаг шлюза в пути: ждём ответа или признаём недоступным
-        st = gw(c, g["slot"])
-        if st.get("run") != r["id"]:
-            if outside.holding(c, g, st):
-                if wait_note(c, r, {"why": "outside", "slot": g["slot"], "target": outside.heading(st)}):
-                    out.live = True
-                return out
-            continue
-        if st.get("state") not in IN_FLIGHT:
-            continue
-        if g["online"]:
-            if st.get("off_since"):
-                st["off_since"] = ""
-                gw_set(c, g["slot"], st)
-            if silent(c, st, g):
-                st["state"], st["error"] = "failed", why_rec(NO_ANSWER)
-                gw_set(c, g["slot"], st)
-                return rollback.begin(c, r, out, int(g["slot"]), NO_ANSWER)
-            return out
-        if not st.get("off_since"):
-            st["off_since"] = now_iso(c)
-            gw_set(c, g["slot"], st)
-            return out
-        if since(c, str(st["off_since"])) < LOST_AFTER_S:
-            return out
-        st["state"], st["lost_from"] = "lost", st.get("state") or ""
-        gw_set(c, g["slot"], st)
-        out.live = True
-        log.info("набор: шлюз слота %s пропал посреди обновления — ход идёт дальше", g["slot"])
-    if expecting(c, r, rows):
-        if wait_note(c, r, {"why": "reconnect"}):
-            out.live = True
+    _note(c, r, rows)
+    for g in rows:
+        broken = _broken(c, r, g, tgt)
+        if broken is not None:
+            return rollback.begin(c, r, out, int(g["slot"]), broken)
+    going = [g["slot"] for g in rows if _stepping(c, r, g["slot"])]
+    if any(not g["online"] and g["slot"] not in going for g in rows):
+        out.live = wait_note(c, r, {"why": "reconnect"})  # без любого шлюза шагов вперёд нет никому
         return out
-    wait_note(c, r, {})
+    if c.mem.waits.get(str(r.get("id") or "")):
+        out.live = wait_note(c, r, {})                    # дождались
+    if going:
+        return out                                        # шаг шлюза в пути — по одному
     for g in rows:                                        # по порядку хода: резервные, активный последним
-        if not g["participant"]:
-            continue
-        st = gw(c, g["slot"])
-        if st.get("run") == r["id"] and st.get("state") in ("done", "lost") + FAILURES:
-            continue
         if not plan.behind(g["version"], tgt.version):
-            continue                                      # на выпуске хода или новее его: вниз не ведём
-        if busy:
+            continue
+        if busy and server.held(c, r, out, why):
             return out                                    # идёт установка — новых команд не шлём
+        if r.pop("busy_at", None):
+            run_set(c, r)                                 # это ожидание кончилось: у следующего шага срок свой
         out.send.append(command(c, r, g, tgt, why="fleet", hold=True))
         out.live = True
         return out
@@ -155,9 +142,74 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
     if plan.behind(own_release.VERSION, tgt.version):
         # ступени нет, а сервер ниже выпуска хода: выпуск стал недостижим (список перечитан после старта) —
         # фиксация сняла бы удержания при сервере на прежней версии; парк возвращается целиком
-        log.warning("набор: ход до %s — выпуск хода серверу больше недостижим, ход откатывается", r.get("tag"))
-        return rollback.begin(c, r, out, "main", Reason(why="server_apply_failed", code=CHANGED))
+        return _unreachable(c, r, out)
     return commit(c, r, out, rows)
+
+
+def _unreachable(c: Ctx, r: Rec, out: Out) -> Out:
+    log.warning("набор: ход до %s — выпуск хода серверу больше недостижим, ход откатывается", r.get("tag"))
+    return rollback.begin(c, r, out, "main", Reason(why="server_apply_failed", code=CHANGED))
+
+
+def _unlisted(c: Ctx, r: Rec, out: Out) -> Out:
+    """Выпуска хода нет в сохранённом списке: ждём, пока список перечитают, — не дольше `STEP_MAX_S`."""
+    if not r.get("unlisted_at"):
+        r["unlisted_at"] = now_iso(c)
+        run_set(c, r)
+    if since(c, str(r["unlisted_at"])) >= STEP_MAX_S:
+        return _unreachable(c, r, out)
+    wait_note(c, r, {"why": "releases"})
+    return out
+
+
+def _note(c: Ctx, r: Rec, rows: list[Rec]) -> None:
+    """Обрывы шлюзов — в запись хода (`off`: слот — момент), вернувшимся — прочь; выпуск хода в списке — его срок снят."""
+    was = r.get("off") or {}
+    off = {str(g["slot"]): was.get(str(g["slot"])) or now_iso(c) for g in rows if not g["online"]}
+    if off != was or r.get("unlisted_at"):
+        r["off"] = off
+        r.pop("unlisted_at", None)
+        run_set(c, r)
+
+
+def lost_at(c: Ctx, r: Rec, slot: int) -> datetime:
+    """Когда шлюз без сессии признаётся пропавшим; обрыв ещё не отмечен или момент не разобран — срок от «сейчас»."""
+    try:
+        off = c.clock.parse(str((r.get("off") or {}).get(str(slot)) or ""))
+    except (TypeError, ValueError):
+        off = c.clock.now()
+    return max(off, started(c)) + timedelta(seconds=LOST_AFTER_S)
+
+
+def _stepping(c: Ctx, r: Rec, slot: int) -> bool:
+    """Шлюз посреди своего шага этого хода."""
+    st = gw(c, slot)
+    return st.get("run") == r["id"] and st.get("state") in IN_FLIGHT
+
+
+def _broken(c: Ctx, r: Rec, g: Rec, tgt: Release) -> Reason | None:
+    """Ошибка шлюза, видная без его ответа; нет — `None`."""
+    slot = int(g["slot"])
+    st = gw(c, slot)
+    going = _stepping(c, r, slot)
+    if not g["online"]:
+        if lost_at(c, r, slot) > c.clock.now():
+            return None
+        if going:
+            st["freed"] = True                            # ответа не ждём; вернётся — рассудят приветствие и факты
+            gw_set(c, slot, st)
+        return LOST
+    if going:
+        if not silent(c, st, g):
+            return None
+        st["state"], st["error"] = "failed", why_rec(NO_ANSWER)
+        gw_set(c, slot, st)
+        return NO_ANSWER
+    if (st.get("run") == r["id"] and st.get("state") == "done") or any(s[0] == "main" for s in r.get("steps") or []):
+        fits = parse_version(g["version"]) == tgt.version
+    else:
+        fits = ready.fits(g["version"], tgt.version)
+    return None if fits else Reason(why="gw_version", key=str(g["version"] or ""))
 
 
 def wait_note(c: Ctx, r: Rec, why: Rec) -> bool:
@@ -172,9 +224,9 @@ def wait_note(c: Ctx, r: Rec, why: Rec) -> bool:
 
 
 def expect(c: Ctx, r: Rec, rows: list[Rec]) -> None:
-    """Сервер перезапускается своим шагом: участники, доступные сейчас, переподключатся к новому процессу — их
-    ждём (факт — их приветствие), не дольше `LOST_AFTER_S`; без этого новый процесс счёл бы их недоступными."""
-    r["expect"] = [g["slot"] for g in rows if g["participant"]]
+    """Сервер перезапускается своим шагом: шлюзы на связи переподключатся к новому процессу — откат их ждёт (факт — их
+    приветствие), не дольше `LOST_AFTER_S`; без этого новый процесс счёл бы их недоступными."""
+    r["expect"] = [g["slot"] for g in rows if g["online"]]
     r["expect_at"] = now_iso(c)
 
 
@@ -218,10 +270,10 @@ def _by_record(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
 
 
 def _by_start(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
-    """Окно старта: первые `START_GRACE_S` жизни процесса — любой идущий ход (перезапуск посреди хода не своим шагом:
-    сбой, перезагрузка, ручной перезапуск — главный случай). Сессий на старте ещё нет ни у кого, и судить шлюзы
-    недоступными в первые секунды — суждение без факта. Ждём слоты, которые участвовали бы, будь они на связи (своя
-    линия, сборка из выпуска), до конца окна (`window_ends`); ничего не пишется — окно считается от запуска процесса."""
+    """Окно старта: первые `START_GRACE_S` жизни процесса (перезапуск посреди отката не своим шагом: сбой, перезагрузка,
+    ручной перезапуск). Сессий на старте ещё нет ни у кого, и судить шлюзы недоступными в первые секунды — суждение без
+    факта. Ждём слоты своей линии на сборке из выпуска до конца окна (`window_ends`); ничего не пишется — окно считается
+    от запуска процесса."""
     until = window_ends(c, r)[1]
     if until <= c.clock.now():
         return None
@@ -230,14 +282,18 @@ def _by_start(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
 
 
 def awaited(c: Ctx, r: Rec, each: plan.Rows) -> Awaited | None:
-    """Кого ход ждёт после перезапуска сервера и до какого момента; не ждёт — `None`. Сначала — запись `expect`;
+    """Кого откат ждёт после перезапуска сервера и до какого момента; не ждёт — `None`. Сначала — запись `expect`;
     без неё или исчерпав её — окно старта. Строки слотов (`each` — сборщик) читаются, только если какое-то окно
     не кончилось."""
     return _by_record(c, r, each) or _by_start(c, r, each)
 
 
 def expect_view(c: Ctx, r: Rec, each: plan.Rows) -> tuple[list[int], Any] | None:
-    """`awaited` для плана: кого ждём и момент конца окна."""
+    """Кого ход ждёт и до какого момента — для плана: вперёд — шлюзов без сессии по записи хода (каналы
+    не читаются), кроме посреди своего шага, до первого срока пропажи; в откате — `awaited`."""
+    if r.get("state") == RUNNING:
+        away = [slot for slot in sorted(map(int, r.get("off") or {})) if not _stepping(c, r, slot)]
+        return (away, c.clock.moment(min(lost_at(c, r, s) for s in away))) if away else None
     got = awaited(c, r, each)
     return None if got is None else (got.slots, c.clock.moment(got.until))
 
@@ -262,7 +318,7 @@ def command(c: Ctx, r: Rec, g: Rec, tgt: Release, *, why: str, hold: bool, tries
 
 
 def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
-    """Все доступные на выпуске хода — фиксация: прежнее у хостов прочь — и у шлюза, не вернувшегося в отменённом
+    """Весь парк на выпуске хода — фиксация: прежнее у хостов прочь — и у шлюза, не вернувшегося в отменённом
     ходе и в этом уже стоявшего на выпуске (`outside.leftover`), и у сервера, даже если его шага в ходе не было (после
     неудавшегося отката он стоит на выпуске с удержанием; нечего снимать — установщик выходит сразу)."""
     r["state"] = DONE
@@ -270,7 +326,7 @@ def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
     run_set(c, r)
     for g in rows:
         st = gw(c, g["slot"])
-        if st.get("run") == r["id"] and st.get("hold") and st.get("state") == "done" and g["online"]:
+        if st.get("run") == r["id"] and st.get("hold") and st.get("state") == "done":
             out.send.append((g["slot"], "upd_commit", {"id": st["id"]}))
             st["pending"] = "upd_commit"                  # удержание снимет только сданная в сессию фиксация
             gw_set(c, g["slot"], st)
@@ -334,5 +390,5 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out | None:
         return out
 
 
-__all__ = ["ack", "begin", "command", "commit", "expect", "expect_view", "expecting", "tick", "wait_note",
+__all__ = ["ack", "begin", "command", "commit", "expect", "expect_view", "expecting", "lost_at", "tick", "wait_note",
            "window_ends"]

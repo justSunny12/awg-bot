@@ -9,7 +9,7 @@
 шлюз признан «не обновился», в ходе — откат всего парка вместе с сервером; мерцающая сессия бесконечно отодвигает
 итог; повтор отката после повторённого шага срока не получает; шлюз, вернувшийся после отмены хода, ставит отменённый
 выпуск, чтобы тут же его снять, или получает команду, когда после неудавшегося отката команд быть не должно; у шлюза
-мигнула связь — повторённый ход даёт ему команду, пока он занят прежней, «занят» откатывает весь ход; шлюз, доделавший
+мигнула связь — его шаг снят, пока он его ведёт; шлюз, доделавший
 отменённый шаг, теряет удержание и возвращается с ложным «последовал вниз»; обещан повтор, которого не будет.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from awgbot.agent.updates.store import RUN, Store
 from awgbot.proto import events as ev
 from tests5.kit import T0
 
-from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, bare, moment, rider, upd_ack
+from ._make import NEWER, OLDER, VERSION, Gw, bare, moment, rider, upd_ack
 from .test_fleet_back import FAIL, _done, _fleet, _outside, _step, _variants
 
 JOB = "updates.fleet"
@@ -44,43 +44,24 @@ def _back(u, slot: int, version: str) -> list[tuple[str, dict]]:
 # ── срок от повтора ──────────────────────────────────────────────────────────
 
 def test_in_a_run_a_late_hello_gives_the_resent_command_its_own_term(make):
-    """Следование ушло, сессия оборвалась, ход отпустил шлюз по сроку и повёл второй; шлюз вернулся на 29:30 от
-    команды и ещё проверяет: повтор тем же номером даёт срок от себя — через минуту ход не даёт ему новой команды и
-    стоит за ним, ступени сервера нет."""
-    u = make(Gw(1, version=OLDER), Gw(2, version=VERSION))
-    for v in (OLDER, VERSION):
-        u.p.gh.add(v)
-    u.api.check()
+    """Шаг ушёл, сессия оборвалась; шлюз вернулся на 14-й минуте и ещё проверяет: повтор тем же номером даёт срок от
+    себя — через полчаса от команды ход его не откатывает, через полчаса от повтора — да."""
+    u = _fleet(make, Gw(1))
     c = u.api._c
-    u.st.tick(JOB)
-    (_s, first), = u.p.fleet.words("upd")
+    assert u.api.fleet_start("v" + NEWER)
+    first = _step(u, 1)
     u.p.fleet.gws[1].online = False
     rider(u.st).closed(1)
     u.st.tick(JOB)
-    u.p.gh.add(NEWER)
-    accept_apply(u.p)
-    assert u.api.fleet_start("v" + NEWER)
-    u.st.tick(JOB)
-    u.st.clock.shift(minutes=16)
-    u.st.tick(JOB)
-    (s2, step2), = u.p.fleet.words("upd")[1:]
-    assert s2 == 2, "ход не повёл второй шлюз после отпуска первого"
-    u.st.clock.shift(minutes=13, seconds=30)
-    upd_ack(u.st, 2, step2, "accepted", version=VERSION)
-    assert _back(u, 1, OLDER) == [("upd", dict(first))], "приветствие не повторило команду тем же номером"
+    u.st.clock.shift(minutes=14)
+    assert _back(u, 1, VERSION) == [("upd", dict(first))], "приветствие не повторило команду тем же номером"
     assert gw(c, 1)["at"] == _now(u), "повтор не дал срока от себя"
+    u.st.clock.shift(minutes=29)
     u.st.tick(JOB)
-    u.st.clock.shift(seconds=61)
+    assert u.api.run().state == "running", "срок ответа — от команды, которой шлюз мог не получить"
+    u.st.clock.shift(minutes=1)
     u.st.tick(JOB)
-    upd_ack(u.st, 2, step2, "done", version=NEWER)
-    u.p.fleet.gws[2].version = NEWER
-    u.st.tick(JOB)
-    assert len(u.p.fleet.words("upd")) == 2, "ход дал команду шлюзу, повтор которому ещё в сроке"
-    assert gw(c, 1)["id"] == first["id"] and gw(c, 1)["state"] == "sent"
-    wait = u.api.plan().wait
-    assert wait is not None and wait.why == "outside" and wait.slot == 1
-    assert u.p.host.calls_of("update.apply") == [], "ступень сервера пошла, пока шлюз ведёт свою команду"
-    assert u.api.run().state == "running"
+    assert u.api.run().reason.why == "gw_no_answer"
 
 
 def test_outside_a_run_a_late_hello_gives_the_resent_command_its_own_term(make):
@@ -133,10 +114,9 @@ def test_a_revert_handed_in_after_a_resent_step_gets_its_own_resent_term(make):
 
 # ── шаг хода, который его больше не ведёт ────────────────────────────────────
 
-def _lost_step(make, run_state: str, version: str = VERSION, *, was: str = "lost"):
-    """Ход r1 до NEWER в состоянии `run_state`; шлюз 1 посреди его шага с удержанием (`was`): `lost` — пропал посреди
-    хода (из `sent`); `freed` — срок от обрыва вышел вне хода; `sent` — не пропадал: ход ушёл в откат по неудаче другого
-    шлюза, а сессия лишь мигнула."""
+def _lost_step(make, run_state: str, version: str = VERSION, *, was: str = "freed"):
+    """Ход r1 до NEWER в состоянии `run_state`; шлюз 1 посреди его шага с удержанием (`was`): `freed` — без сессии дольше
+    срока; `sent` — не пропадал: ход ушёл в откат по неудаче другого шлюза, а сессия лишь мигнула."""
     u = _fleet(make, Gw(1, version=version, online=False))
     u.api.check()
     store = Store(u.st.kernel)
@@ -144,16 +124,12 @@ def _lost_step(make, run_state: str, version: str = VERSION, *, was: str = "lost
                          "steps": [["gw", 2, "v" + NEWER]], "undo": 0, "revert_failed": [], "failed_on": 2,
                          "reason": ""})
     store.gw_put(1, {"id": "c1", "run": "r1", "why": "fleet", "target": "v" + NEWER, "prev": "v" + VERSION,
-                     "state": "lost", "lost_from": "sent", "hold": True, "at": moment(T0 - timedelta(hours=1))})
-    if was != "lost":
-        rec = store.gw(1)
-        rec.pop("lost_from")
-        store.gw_put(1, {**rec, "state": "sent", **({"freed": True, "off_since": moment(T0 - timedelta(minutes=50))}
-                                                    if was == "freed" else {})})
+                     "state": "sent", "hold": True, "at": moment(T0 - timedelta(hours=1)),
+                     **({"freed": True} if was == "freed" else {})})
     return u, store
 
 
-@pytest.mark.parametrize("was, left", [("lost", ""), ("freed", ""), ("sent", "sent")])
+@pytest.mark.parametrize("was, left", [("freed", ""), ("sent", "sent")])
 @pytest.mark.parametrize("run_state", ["rolling_back", "rolled_back", "rollback_failed"])
 def test_a_hello_drops_a_step_of_a_run_that_no_longer_leads_to_it(make, run_state, was, left):
     """Шлюзу, которого не было дольше срока, — сброс; не пропадавшему — ни повтора, ни сброса: он занят этим шагом."""
@@ -194,7 +170,7 @@ def test_a_step_of_a_replaced_run_is_dropped_then_committed_and_caught_up(make):
     store.put_dict(RUN, {"id": "r2", "tag": "v" + VERSION, "prev": "v" + OLDER, "state": "done", "steps": [],
                          "undo": 0, "revert_failed": []})
     store.gw_put(1, {"id": "c0", "run": "r1", "why": "fleet", "target": "v" + VERSION, "prev": "v" + OLDER,
-                     "state": "lost", "lost_from": "sent", "hold": True, "at": moment(T0 - timedelta(hours=1))})
+                     "state": "sent", "freed": True, "hold": True, "at": moment(T0 - timedelta(hours=1))})
     assert _back(u, 1, OLDER) == [], "приветствие повторило шаг сменившегося хода"
     u.st.tick(JOB)
     assert [dict(b) for _, b in u.p.fleet.words("upd_commit")] == [{"id": "c0"}]
@@ -222,27 +198,22 @@ def test_a_hello_resends_a_step_of_the_last_run_that_is_done(make):
 # ── шлюз не пропадал: ждём его ответа ────────────────────────────────────────
 
 def _cancelled_under(make, *gws: Gw, active: int | None = None, gone: int, busy: int):
-    """Ход до NEWER: шлюзы идут по порядку, `gone` пропал посреди своего шага и отпущен по сроку, шаг ушёл `busy`;
-    `gone` вернулся с неудачей — ход уходит в откат, пока `busy` ведёт свой шаг. Ответ — стенд, хранилище, шаг
-    `busy`."""
+    """Ход до NEWER: шлюзы идут по порядку до `busy`; пока он ведёт свой шаг, `gone` пропал со связи дольше срока — ход
+    уходит в откат. Ответ — стенд, хранилище, шаг `busy`."""
     u = make(*gws, active=active)
     for v in (OLDER, VERSION, NEWER):
         u.p.gh.add(v)
     assert u.api.fleet_start("v" + NEWER)
     u.st.tick(JOB)
     s, cmd = u.p.fleet.words("upd")[-1]
-    while s != gone:
+    while s != busy:
         _done(u, s, cmd)
         u.st.tick(JOB)
         s, cmd = u.p.fleet.words("upd")[-1]
     u.p.fleet.gws[gone].online = False
     u.st.tick(JOB)
-    u.st.clock.shift(minutes=16)
-    step = _step(u, busy)
-    _back(u, gone, VERSION)
-    upd_ack(u.st, gone, cmd, "failed", version=VERSION, why=FAIL)
-    assert u.api.run().state == "rolling_back"
-    return u, Store(u.st.kernel), step
+    u.st.clock.shift(minutes=15)
+    return u, Store(u.st.kernel), cmd
 
 
 def test_a_gateway_with_a_blinked_session_finishes_the_cancelled_step_and_is_reverted_quietly(make):
@@ -265,18 +236,6 @@ def test_a_gateway_with_a_blinked_session_finishes_the_cancelled_step_and_is_rev
     u.st.tick(JOB)
     assert u.st.events.of(ev.evt_gateway_followed) == [], "тихий откат удержания дал слово"
     assert not store.gw(2)["hold"]
-
-
-def test_a_retried_run_waits_for_the_gateway_still_busy_with_the_cancelled_step(make):
-    u, _store, _cmd = _cancelled_under(make, Gw(1), Gw(2), gone=1, busy=2)
-    u.st.tick(JOB)
-    assert _back(u, 2, VERSION) == []
-    sent = len(u.p.fleet.words("upd"))
-    assert u.api.fleet_retry()
-    u.st.tick(JOB)
-    assert len(u.p.fleet.words("upd")) == sent, "повторённый ход дал команду, пока шлюз занят прежней"
-    wait = u.api.plan().wait
-    assert wait is not None and wait.why == "outside" and wait.slot == 2
 
 
 def test_the_word_of_a_rollback_names_the_gateway_being_reverted(make):

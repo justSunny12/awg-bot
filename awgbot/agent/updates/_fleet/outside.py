@@ -16,12 +16,11 @@ GitHub, сервер на нём по базе хотфикса — шлюзов
 пути или сданный в сессию возврат — вслед за сервером или из удержания после отката хода), новых не начинаем — на связи
 он или нет: сессия рвётся ровно тогда, когда установщик шлюза останавливает его агент. Без сессии очередь держится не
 дольше `LOST_AFTER_S` от обрыва (отметка `off_since`); по сроку — отметка `freed`, команду получает следующий, а шлюз,
-вернувшись, сдаёт свой ответ, как прежде. То же суждение (`holding`) держит и ход, начатый, пока шлюз посреди своей
-команды вне хода: ни команды хода другому шлюзу, ни ступени сервера до его ответа или до срока; будильник закрытия
-сессии (`away`), надобность такта и порт довоза I1 (`in_flight`, со сроком — запись с `freed` не держит) — по нему же.
+вернувшись, сдаёт свой ответ, как прежде. По тому же «посреди своей команды» (`_away`) — отказ начать ход (`ready`),
+будильник закрытия сессии (`away`), надобность такта и порт довоза I1 (`in_flight`, со сроком — запись с `freed` не держит).
 После неудавшегося отката набор стоит до «🔁 Повторить»: новых команд нет (приветствие повторяет лишь команду вне хода,
 по которой ждёт ответа), обрывы и сроки не отмечаются — шлюз посреди своей команды держит довоз I1 до ответа или «🔁
-Повторить» (повторённый ход отметит обрыв сам). Пока идёт установка — новых тоже не начинаем. Исключение — сам возврат
+Повторить». Пока идёт установка — новых тоже не начинаем. Исключение — сам возврат
 из удержания после отката хода: его шлюз получает сразу, как вышел на связь, никого не ожидая (путь к доказанному
 состоянию без сети, как шаги отката хода, — так же в 4.2.0); сданный — держит очередь, как любая команда. Удержание
 прошлого хода доводится тем же путём: фиксация — `upd_commit`, откат — `upd_revert`. Итог отката из удержания судится,
@@ -89,14 +88,6 @@ def leads(st: Rec, r: Rec) -> bool:
     return not st.get("run") or (st["run"] == r.get("id") and r.get("state") in (RUNNING, DONE))
 
 
-def heading(st: Rec) -> str:
-    """Куда шлюз идёт своей командой: у возврата из удержания после отката хода — `prev` (цель записи — версия,
-    с которой он уходит), иначе — `target`."""
-    if st.get("state") == "reverting" and st.get("why") != "back":
-        return str(st.get("prev") or "")
-    return str(st.get("target") or "")
-
-
 def in_flight(c: Ctx) -> bool:
     """Какой-либо шлюз посреди своей команды (`_away`) — в ходе набора или вне его — и держит очередь: запись с
     `freed` (без сессии дольше `LOST_AFTER_S` от обрыва) не держит; после неудавшегося отката набора обрыв не
@@ -107,15 +98,6 @@ def in_flight(c: Ctx) -> bool:
 def away(c: Ctx, slot: int) -> bool:
     """Шлюз `slot` посреди своей команды (`_away`) — чтение записи без строки слота: будильнику закрытия сессии."""
     return _away(gw(c, slot))
-
-
-def holding(c: Ctx, g: Rec, st: Rec) -> bool:
-    """Шлюз (`g` — строка слота, `st` — его запись) посреди своей команды держит очередь: на связи — пока не молчит
-    (`silent`), без сессии — не дольше `LOST_AFTER_S` от обрыва (`_held_away`). Одно суждение для очереди вне хода и
-    для хода."""
-    if not _away(st):
-        return False
-    return not silent(c, st, g) if g["online"] else _held_away(c, int(g["slot"]), st)
 
 
 def _held_away(c: Ctx, slot: int, st: Rec) -> bool:
@@ -217,7 +199,7 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             if r.get("state") == ROLLED_BACK and st.get("state") == "reverting" and st.get("pending") == "upd_revert" \
                     and ver is not None and ver == prev:
                 st["state"], st["pending"] = "", ""       # несданный откат, а шлюз уже на прежней — слать нечего
-            if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
+            if st.get("state") in IN_FLIGHT + ("reverting",):
                 continue
             if st["run"] != r.get("id"):                  # ход сменился другим, шлюз не посреди его шага
                 out.send.append((slot, "upd_commit", {"id": st["id"]}))
@@ -232,7 +214,7 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             # цель сменилась, пока слово лежало): снять без слова, дальше — как у шлюза без команды
             st.update(state="", pending="", at=now_iso(c))
             gw_set(c, slot, st)
-        if st.get("state") in IN_FLIGHT + ("reverting", "lost"):
+        if st.get("state") in IN_FLIGHT + ("reverting",):
             continue
         if want is None or ver is None:
             continue
@@ -265,7 +247,7 @@ def leftover(c: Ctx, g: Rec, st: Rec, top: tuple[int, ...]) -> Send | None:
     `top` — версии, до которой дошёл парк. Номер — тот, который шлюз знает (`kept`), а не номер записи: возврат вслед
     за сервером мог до шлюза не дойти. Нечего или рано — `None`."""
     ver = parse_version(g["version"])
-    if not st.get("kept") or not g["participant"] or st.get("state") in IN_FLIGHT + ("reverting", "lost") \
+    if not st.get("kept") or not g["participant"] or st.get("state") in IN_FLIGHT + ("reverting",) \
             or ver is None or ver > top:
         return None
     st["pending"] = "upd_commit"
@@ -286,7 +268,7 @@ def _down(g: Rec, st: Rec, want: Release, ver: tuple[int, ...] | None) -> bool:
     if ver is None or ver <= want.version or not g["online"]:
         return False
     state = st.get("state")
-    if state in IN_FLIGHT + ("lost",):
+    if state in IN_FLIGHT:
         return False
     return state != "reverting" or (st.get("why") == "back" and st.get("pending") == "upd_revert")
 
@@ -336,4 +318,4 @@ def delivered(c: Ctx, slot: int, what: str, body: Rec) -> bool:
         return what == "upd_commit"
 
 
-__all__ = ["away", "delivered", "heading", "holding", "in_flight", "leads", "leftover", "needs_tick", "outside"]
+__all__ = ["away", "delivered", "in_flight", "leads", "leftover", "needs_tick", "outside"]

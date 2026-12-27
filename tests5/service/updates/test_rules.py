@@ -101,7 +101,7 @@ def test_the_reasons_of_the_pair_are_gone():
     for name in ("Held", "HeldWhy", "AWAY", "HOSTING", "WAITING", "RESERVE_BUSY", "PeerName"):
         assert not hasattr(updates_model, name), f"тип или код пары {name} вернулся в договор обновлений"
     assert set(get_args(updates_model.FleetWhy)) == {
-        "gw_no_answer", "gw_revert_no_answer", "gateway", "server_step_late", "server_step_not_applied",
+        "gw_no_answer", "gw_lost", "gw_version", "gw_revert_no_answer", "gateway", "server_step_late", "server_step_not_applied",
         "server_silent", "server_apply_failed", "server_not_back", "server_no_prev"}, "откат снова ждёт пары"
     assert "peer" not in updates_model.Reason.__dataclass_fields__
 

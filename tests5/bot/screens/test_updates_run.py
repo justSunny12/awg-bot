@@ -3,7 +3,7 @@
 откат), итоги «отменено» и «откат не удался», «🔁 Повторить» и «В меню» с итога, прежняя кнопка повтора раздела. Ход
 идёт настоящий: команда шлюзу словом канала, ступень у установщика его хоста, перезапуск роли, ответ серверу, такт
 набора сервера; строку хода рисует построитель, зарегистрированный самим модулем действий в процессе бота. NASPi несёт
-трафик и на связи, Pi4 подключён, но с сервером не на связи — в ход не входит. Отказ GitHub и «🔕 Не уведомлять» —
+трафик и обновляется после резервного Pi4; оба на связи: без любого шлюза ход не начинается. Отказ GitHub и «🔕 Не уведомлять» —
 на стенде одной роли: их вид от шлюзов не зависит.
 
 Цена ошибки: администратор нажал «Обновить», а сообщение хода не появилось или встало вторым рядом с «запускаю»;
@@ -41,14 +41,15 @@ from tests5.bot.screens.kit.world import ADMIN, World
 from tests5.bot.screens.test_admin_main import named_host  # noqa: F401 — фикстура
 
 PI4 = "Pi4"                                    # второй шлюз эталонов: устройство администратора
+SERVER, NASPI, RESERVE = -1, 0, 1                          # роли пары; NASPi несёт трафик — последним
 GO = UpdateCB(action=fleet.BEGIN, tag="v" + U.TARGET).pack()
 RETRY = UpdateCB(action=fleet.RETRY).pack()
 MENU = UpdateCB(action=fleet.MENU).pack()
 MUTE = UpdateCB(action=fleet.MUTE).pack()
 OLD_RETRY = "set:upd:do:retry:"                # кнопка повтора раздела прежнего образца
 OPENED = (start(""), press("set:root:open::"), press("set:upd:open::"))
-# стенд двух ролей снимка: пара, её выпуски и открытые сессии NASPi (шаги снимка — функции мира без пары)
-CUR = SimpleNamespace(p=None, releases=None, online=None)
+# стенд двух ролей снимка: пара, её выпуски и открытые сессии ролей (шаги снимка — функции мира без пары)
+CUR = SimpleNamespace(p=None, releases=None, online={})
 
 
 def _p() -> Pair:
@@ -60,35 +61,46 @@ async def _tick(p: Pair) -> None:
     await asyncio.to_thread(p.server.agent.tick, "updates.fleet")      # в своём потоке, как у планировщика
 
 
-async def online(p: Pair, gateways: tuple[int, ...] | None = (0,)) -> None:
-    """NASPi с сервером на связи: сессии сервера и шлюзов `gateways` (`None` — обоих) идут до `offline`, линк NASPi
-    рукопожался к `NOW`. Pi4 с сервером не на связи: его сессий нет или его линк молчит."""
-    stack = contextlib.ExitStack()
-    stack.enter_context(p.sessions(U.RUN, gateways=gateways))
-    CUR.online = stack
-    p.wires[0].link.beat(p.now())
+def _open(p: Pair, *roles: int) -> None:
+    """Сессии ролей `roles` (`SERVER` или номер шлюза) идут до `_shut` — у каждой свои: перезапускается один шлюз, прочие
+    остаются на связи."""
+    for role in roles:
+        stand_ = p.server if role == SERVER else p.gateways[role]
+        stack = contextlib.ExitStack()
+        stack.enter_context(stand_.agent.tasks(U.RUN))
+        CUR.online[role] = stack
+
+
+def _shut(*roles: int) -> None:
+    for role in roles or sorted(CUR.online, reverse=True):         # шлюзы — раньше сервера
+        CUR.online.pop(role).close()
+
+
+async def _restart(p: Pair, gateway: int, how: Callable[[], Awaitable[Any]]) -> None:
+    """Установщик перезапустил роль шлюза (`how`), и она снова на связи."""
+    _shut(gateway)
+    await how()
+    _open(p, gateway)
+    await _linked(p)
+
+
+async def _linked(p: Pair) -> None:
+    for wire in p.wires.values():
+        wire.link.beat(p.now())
     slots = p.server.agent.api("slots")
-    nas = slots.list()[0].id
-    await WP.until("NASPi на связи с сервером", lambda: slots.channel(nas).online)
-
-
-def offline() -> None:
-    if CUR.online is not None:
-        CUR.online.close()
-        CUR.online = None
+    ids = [s.id for s in slots.list()]
+    await WP.until("шлюзы на связи с сервером", lambda: all(slots.channel(n).online for n in ids))
 
 
 async def _world(p: Pair, releases: U.Releases) -> None:
     """Типичная установка с трафиком через оба шлюза; на GitHub вышел новый выпуск, администратор его видел."""
     w = p.server.world
-    stack = contextlib.ExitStack()
-    stack.enter_context(p.sessions(U.RUN))
-    CUR.online = stack
+    _open(p, SERVER, NASPI, RESERVE)
     await A.base(w)
     await A.routing(w)
     nas = await P.device(w, w.admin, A.ADM, A.GATEWAY)
     pi4 = await P.device(w, w.admin, A.ADM, PI4)
-    nas_slot = await WP.join(p, 0, device=nas.id)
+    await WP.join(p, 0, device=nas.id)
     await WP.alive(p)
     await WP.join(p, 1, device=pi4.id)
     await WP.alive(p, 1)
@@ -98,10 +110,7 @@ async def _world(p: Pair, releases: U.Releases) -> None:
     await w.wire(w.admin, updates_api.Api, "updates", "check")
     await A.finish(w)
     await W.seen(w, w.admin, "Admin")
-    # «на связи» у сервера — сессия открыта и рукопожатие линка свежее: NASPi рукопожался к `NOW`, Pi4 молчит
-    p.wires[0].link.beat(p.now())
-    slots = p.server.agent.api("slots")
-    await WP.until("NASPi на связи с сервером", lambda: slots.channel(nas_slot).online)
+    await _linked(p)
 
 
 # ── шаги хода: что случилось у сервера и шлюза между нажатиями ─────────────────────────────────────────────────
@@ -111,18 +120,20 @@ def _act(fn: Callable[[Pair], Awaitable[None]]) -> Callable[[World], Awaitable[N
     return run
 
 
-async def _stepped(p: Pair) -> None:
-    """Такт набора отдал команду NASPi, тот прошёл проверки и отдал ступень установщику."""
-    await _tick(p)
-    await U.staged(p)
+def _stepped(gateway: int) -> Callable[[Pair], Awaitable[None]]:
+    """Такт набора отдал команду шлюзу, тот прошёл проверки и отдал ступень установщику."""
+    async def run(p: Pair) -> None:
+        await _tick(p)
+        await U.staged(p, gateway)
+    return run
 
 
-async def _gw_done(p: Pair) -> None:
-    """Установщик NASPi поставил выпуск и перезапустил роль; сервер получил «готово»."""
-    offline()
-    await U.installed(p)
-    await online(p)
-    await U.answered(p, 0, "done")
+def _gw_done(gateway: int) -> Callable[[Pair], Awaitable[None]]:
+    """Установщик шлюза поставил выпуск и перезапустил роль; сервер получил «готово»."""
+    async def run(p: Pair) -> None:
+        await _restart(p, gateway, lambda: U.installed(p, gateway))
+        await U.answered(p, gateway, "done")
+    return run
 
 
 async def _server_step(p: Pair) -> None:
@@ -133,30 +144,38 @@ async def _server_step(p: Pair) -> None:
 
 
 async def _undoing(p: Pair) -> None:
-    """Ступень сервера не удалась (юнит установщика не запускается) — набор откатывается, NASPi возвращает прежнее."""
+    """Ступень сервера не удалась (юнит установщика не запускается) — набор откатывается, NASPi, обновлённый
+    последним, возвращает прежнее первым."""
     assert p.server_installer is not None
     p.server_installer.spawn = False
-    await U.reverting(p)
+    await U.reverting(p, NASPI)
 
 
-async def _undone(p: Pair) -> None:
-    """Установщик NASPi вернул прежний выпуск и перезапустил роль на нём; сервер получил «вернул», такт закрыл ход."""
-    installer = p.installers[0]
+async def _returned(p: Pair, gateway: int) -> None:
+    """Установщик шлюза вернул прежний выпуск и перезапустил роль на нём; сервер получил «вернул»."""
+    installer = p.installers[gateway]
 
     def back() -> None:
         installer.version, installer.held, installer.busy = installer.held or VERSION, "", False
-    offline()
-    await p.restart(0, stopped=back)
-    await online(p)
-    await U.answered(p, 0, "reverted")
+    await _restart(p, gateway, lambda: p.restart(gateway, stopped=back))
+    await U.answered(p, gateway, "reverted")
+
+
+async def _undone(p: Pair) -> None:
+    """Вернулись оба, последний обновлённый — первым; такт закрыл ход."""
+    await _returned(p, NASPI)
+    await U.reverting(p, RESERVE)
+    await _returned(p, RESERVE)
     await _until_run(p, "rolled_back")
 
 
 async def _stuck(p: Pair) -> None:
-    """Ступень сервера не удалась, а NASPi вернуться не на что (прежнее не удержано) — откат не удался."""
+    """Ступень сервера не удалась, а NASPi вернуться не на что (прежнее не удержано); Pi4 вернулся — откат не удался."""
     assert p.server_installer is not None
     p.server_installer.spawn = False
-    p.installers[0].held = ""
+    p.installers[NASPI].held = ""
+    await U.reverting(p, RESERVE)
+    await _returned(p, RESERVE)
     await _until_run(p, "rollback_failed")
 
 
@@ -170,11 +189,12 @@ async def _until_run(p: Pair, state: str) -> None:
     await WP.until_async(f"ход набора: {state}", got)
 
 
-STEPPED = call("такт набора: команда шлюзу", _act(_stepped))
-GW_DONE = call("шлюз обновлён", _act(_gw_done))
+STEPPED = call("такт набора: команда шлюзу", _act(_stepped(RESERVE)))
 UNDOING = call("ступень сервера не удалась", _act(_undoing))
-UNDONE = call("шлюз вернул прежний выпуск", _act(_undone))
-RAN = (*OPENED, press(GO), STEPPED, GW_DONE)    # шлюз обновлён, шаг сервера впереди
+UNDONE = call("шлюзы вернули прежний выпуск", _act(_undone))
+# шлюзы обновлены, шаг сервера впереди
+RAN = (*OPENED, press(GO), STEPPED, call("резервный обновлён", _act(_gw_done(RESERVE))),
+       call("такт набора: команда NASPi", _act(_stepped(NASPI))), call("NASPi обновлён", _act(_gw_done(NASPI))))
 
 
 def _under(data: str) -> Callable[[Stand], int]:
@@ -212,10 +232,10 @@ PAIR_SHOTS = (
     _shot("adm.upd.go", (press(GO),), OPENED,
           title="«⬆️ Обновить» — сообщение хода под меню без звука, экран «идёт обновление»"),
     _shot("adm.fleet.live", (STEPPED,), (*OPENED, press(GO)),
-          title="ход: шлюз обновляется, второй не на связи, сервер AWG ждёт"),
+          title="ход: шлюз обновляется, второй и сервер AWG ждут"),
     _shot("adm.ev.fleet.tick", (call("такт набора", _act(_server_step)),), RAN),
     _shot("adm.fleet.rolling_back", (UNDOING,), RAN,
-          title="откат: ступень сервера AWG не удалась — шлюз возвращается"),
+          title="откат: ступень сервера AWG не удалась — шлюзы возвращаются"),
     _shot("adm.fleet.rolled_back", (UNDONE,), (*RAN, UNDOING),
           title="набор откатился: причина и шлюз, «🔁 Повторить» · «⬅️ В меню»"),
     _shot("adm.fleet.rollback_failed", (call("такт набора", _act(_stuck)),), RAN),
@@ -281,7 +301,7 @@ async def test_the_fleet_run_is_what_the_admin_sees(shot, tmp_path, monkeypatch,
             await _world(p, releases)
             block = await take(shot, p.server)
         finally:
-            offline()
+            _shut()
             CUR.p = CUR.releases = None
     catalog.check("admin", {shot.id: block})
 

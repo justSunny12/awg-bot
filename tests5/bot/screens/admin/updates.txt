@@ -228,11 +228,10 @@
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
+<p>⛔ Обновить до v1.3.0 сейчас нельзя: шлюз <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button> не на связи с 15.09 11:52</p>
 <details><summary>📋 Что нового в v1.3.0</summary>
 <blockquote expandable>DUMMY changes v1.3.0</blockquote>
 </details>
-<blockquote expandable>Шлюзы обновятся по одному: сначала резервные, последним — активный, за ними сервер AWG. Линк шлюза на время его обновления ненадолго пропадёт. Не удастся обновить один из шлюзов — все вернутся на прежнюю версию. Шлюзы не на связи обновятся, когда выйдут на связь</blockquote>
-<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]
 
 ### adm.upd.go — «⬆️ Обновить» — сообщение хода под меню без звука, экран «идёт обновление»
@@ -247,7 +246,7 @@
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 ждёт очереди</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 не на связи с 15.09 11:52, обновится позже</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 ждёт очереди</td></tr>
 <tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
@@ -256,38 +255,45 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 не на связи с 15.09 11:52, обновится позже</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>
 
-### adm.fleet.live — ход: шлюз обновляется, второй не на связи, сервер AWG ждёт
+### adm.fleet.live — ход: шлюз обновляется, второй и сервер AWG ждут
 > call такт набора: команда шлюзу
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 не на связи с 15.09 11:52, обновится позже</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 обновляется</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 обновляется</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>
 
-### adm.fleet.rolling_back — откат: ступень сервера AWG не удалась — шлюз возвращается
+### adm.fleet.rolling_back — откат: ступень сервера AWG не удалась — шлюзы возвращаются
 > call ступень сервера не удалась
 = edit #2
-<p>⏳ <b>Обновление до v1.3.0 не удалось — возвращаю шлюз на v1.2.3</b></p>
+<p>⏳ <b>Обновление до v1.3.0 не удалось — возвращаю шлюзы на v1.2.3</b></p>
 <table compact striped>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">✅ v1.3.0</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">↩️ возвращается на v1.2.3</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 не на связи с 15.09 12:00, остался на v1.2.3</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">⚠️ не обновился, остался на v1.2.3: обновление сервера AWG не запустилось</td></tr>
 </table>
 
 ### adm.fleet.rolled_back — набор откатился: причина и шлюз, «🔁 Повторить» · «⬅️ В меню»
-> call шлюз вернул прежний выпуск
+> call шлюзы вернули прежний выпуск
 = edit #2
-<p>⚠️ <b>Обновление до v1.3.0 отменено</b> — шлюз вернулся на v1.2.3</p>
+<p>⚠️ <b>Обновление до v1.3.0 отменено</b> — шлюзы вернулись на v1.2.3</p>
 <table compact striped>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">↩️ вернул v1.2.3</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">↩️ вернул v1.2.3</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 не на связи с 15.09 12:00, остался на v1.2.3</td></tr>
+<tr><td>🖥 Сервер AWG</td><td align="right">⚠️ не обновился, остался на v1.2.3: обновление сервера AWG не запустилось</td></tr>
+</table>
+= edit #2
+<p>⚠️ <b>Обновление до v1.3.0 отменено</b> — шлюзы вернулись на v1.2.3</p>
+<table compact striped>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">↩️ вернул v1.2.3</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">↩️ вернул v1.2.3</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">⚠️ не обновился, остался на v1.2.3: обновление сервера AWG не запустилось</td></tr>
 </table>
   [🔁 Повторить | upd:retry] [⬅️ В меню | upd:menu]
@@ -295,9 +301,9 @@
 ### adm.fleet.rollback_failed — откат не прошёл: шлюз остался на новой, команд нет до «🔁 Повторить»
 > call такт набора
 = edit #2
-<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
+<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Шлюз — v1.2.3. Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
 = edit #2
-<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
+<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Шлюз — v1.2.3. Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
   [🔁 Повторить | upd:retry] [⬅️ В меню | upd:menu]
 
 ### adm.upd.retry — «🔁 Повторить» на итоге — новый ход, итог прошлого остаётся в истории
@@ -312,7 +318,7 @@
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 ждёт очереди</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 не на связи с 15.09 12:00, обновится позже</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 ждёт очереди</td></tr>
 <tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
@@ -323,7 +329,7 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 не на связи с 15.09 12:00, обновится позже</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>
@@ -381,7 +387,7 @@
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 ждёт очереди</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 не на связи с 15.09 12:00, обновится позже</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 ждёт очереди</td></tr>
 <tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
@@ -390,7 +396,7 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 не на связи с 15.09 12:00, обновится позже</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>

@@ -198,7 +198,8 @@ class Api(Protocol):
         номер. Отказы: `busy{why}` — `installing` (идёт установка, фиксация или откат — в том числе
         ход переходного пакета; не узнать — отказ службы хоста), `running` (ход уже идёт), `links`;
         все три — до сети и до первой записи; `failed{why}` — `nothing`, `changed`, `line` (`tag` —
-        выпуск другой линии), `older`. Событие `evt_softwareUpdate_fleet_progress.started`. Ходит в
+        выпуск другой линии), `older`, `not_ready` — не все шлюзы в строю (`gateways` — кто и чем мешает,
+        `Obstacle`), до первой записи. Событие `evt_softwareUpdate_fleet_progress.started`. Ходит в
         сеть и к службе хоста."""
 
     @act
@@ -207,7 +208,7 @@ class Api(Protocol):
         """Набор откатился или откат не прошёл — ход заново с того, что стоит (сервер остался на выпуске хода —
         вернувшиеся шлюзы догоняют его); догоны, исчерпавшие повторы, и возвраты вслед за сервером — заново. Ответ — номер нового хода, `None` — повторять было нечего.
         Отказы: `busy{why}` — `installing`, `links` (только когда ход откатился; до сброса догонов);
-        `failed{why}` — `nothing`, `changed`."""
+        `failed{why}` — `nothing`, `changed`, `not_ready` (как у `fleet_start`)."""
 
     @act
     @rule(ADMINS, via=CHAT)

@@ -2,19 +2,20 @@
 
 Ход (`fleet_target`): {"id", "tag", "prev", "digest", "why", "at", "state", "steps", "undo", "failed_on", "reason",
 "revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at", "busy_at", "revert_at",
-"commit_at"}; `prev` — тег версии сервера до хода (она же — выпуск парка до хода: откат сервера идёт к ней, шлюз
+"commit_at", "off", "unlisted_at"}; `prev` — тег версии сервера до хода (она же — выпуск парка до хода: откат сервера идёт к ней, шлюз
 без своей записи `prev` — тоже), `server` — шаг сервера в пути, `main_undone` —
-сервер уже откачен; `busy_at` — первое «занято» перед ступенью сервера (живёт до принятой ступени или отката);
+сервер уже откачен; `busy_at` — первое «занято» перед шагом (живёт до команды шлюзу, принятой ступени сервера или
+отката); `off` — обрывы шлюзов в ходе вперёд: {"слот": момент}; `unlisted_at` — выпуска хода не стало в списке;
 `revert_at` — первая попытка отката сервера (от неё — срок повторов запуска); `commit_at` — фиксация сервера не
 принята службой хоста (такт повторяет её до срока); `state` — running | rolling_back | done | rolled_back |
 rollback_failed (словарь — `store`); `steps` — что сделано вперёд по порядку
 ([["gw", слот, тег], ["main", тег]]), `undo` — сколько из них ещё не откачено (откат идёт с конца).
 
 Шлюз (`gwupd_<слот>`): {"id", "run", "target", "prev", "state", "step", "error", "why", "hold", "tries", "at",
-"off_since", "next_at", "final", "digest", "lost_from", "pending", "kept", "back", "resent", "commit_said", "committed",
+"off_since", "next_at", "final", "digest", "pending", "kept", "back", "resent", "commit_said", "committed",
 "busy_said", "freed"}; `run` — номер хода (пусто — догон или следование вне хода); `off_since` — первый такт, заставший
-шлюз без сессии посреди его команды; `freed` — у команды вне хода срок `LOST_AFTER_S` от обрыва вышел, очередь за шлюзом
-отпущена — и вне хода, и ходу (`outside.holding`), и довозу I1 (`outside.in_flight`); обе отметки снимает приветствие;
+шлюз без сессии посреди его команды вне хода; `freed` — шлюз без сессии посреди своей команды дольше `LOST_AFTER_S`: ход
+откатился, вне хода очередь за шлюзом отпущена, довоз I1 (`outside.in_flight`) — тоже; обе отметки снимает приветствие;
 `hold` — шлюз держит прежнее до фиксации или отката этого хода (снятое догадкой «откат сюда не дошёл» возвращает ответ
 шлюза на шаг — `order.ack`); `kept` — откат из удержания не удался: прежнее у шлюза могло остаться, а сервер его больше
 не ведёт (`hold` снят) — снимет его фиксация, когда парк дойдёт до версии шлюза (`outside.leftover`); значение — номер
@@ -35,8 +36,7 @@ rollback_failed (словарь — `store`); `steps` — что сделано 
 команды: запас нужен на одну доставку, и шлюз, чья сессия рвётся раньше минуты, новыми сессиями её не продлевает;
 новый срок команды (новый момент `at`) — новая минута.
 
-Первые `START_GRACE_S` жизни процесса любой идущий ход ждёт шлюзы без сессии (`order.awaited`; главный случай —
-перезапуск посреди хода): шлюз переподключается за секунды, и такт на старте иначе счёл бы недоступными всех.
+Первые `START_GRACE_S` жизни процесса откат ждёт шлюзы без сессии (`order.awaited`): шлюз переподключается за секунды, и такт на старте иначе счёл бы недоступными всех.
 """
 from __future__ import annotations
 
@@ -52,14 +52,16 @@ from awgbot.proto.types import Moment
 FAILURES: Final = ("failed", "rolled_back", "refused")  # неудача доступного шлюза — откат набора
 IN_FLIGHT: Final = ("queued", "sent", "accepted")       # шаг шлюза ещё не закончен
 
-LOST_AFTER_S: Final = 15 * 60          # шлюз без сессии посреди своей команды столько — ход, очередь и I1 идут дальше
+# шлюз без сессии столько — ход откатывается, а вне хода очередь и I1 идут дальше; больше окна сторожа шлюза
+LOST_AFTER_S: Final = 15 * 60
 GW_STEP_MAX_S: Final = 30 * 60         # шлюз на связи без ответа на шаг столько — шаг не удался
 SPAWN_GRACE_S: Final = 90              # установщик успевает взять замок
 STEP_MAX_S: Final = 20 * 60            # ступень сервера (с ядром) или его откат дольше — не удались
 BACK_GRACE_S: Final = 60               # вернувшемуся после срока ответа шлюзу — на сдачу готового ответа
-START_GRACE_S: Final = 60              # первые секунды процесса: идущий ход ждёт переподключения шлюзов
+START_GRACE_S: Final = 60              # первые секунды процесса: откат ждёт переподключения шлюзов
 
 NO_ANSWER: Final = Reason(why="gw_no_answer")
+LOST: Final = Reason(why="gw_lost")
 REVERT_NO_ANSWER: Final = Reason(why="gw_revert_no_answer")
 
 Rec = dict[str, Any]
@@ -220,6 +222,6 @@ def rec_reason(value: Any) -> Reason | None:
                   n=n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0)
 
 
-__all__ = ["BACK_GRACE_S", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST_AFTER_S", "NO_ANSWER", "Out",
-           "REVERT_NO_ANSWER", "Rec", "SPAWN_GRACE_S", "START_GRACE_S", "STEP_MAX_S", "Send", "after", "due", "new_id", "now_iso",
+__all__ = ["BACK_GRACE_S", "Emit", "FAILURES", "GW_STEP_MAX_S", "IN_FLIGHT", "LOST", "LOST_AFTER_S", "NO_ANSWER",
+           "Out", "REVERT_NO_ANSWER", "Rec", "SPAWN_GRACE_S", "START_GRACE_S", "STEP_MAX_S", "Send", "after", "due", "new_id", "now_iso",
            "rec_reason", "silent", "since", "started", "unhold", "upd_body", "v_", "why_rec"]

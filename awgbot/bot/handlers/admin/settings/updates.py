@@ -144,9 +144,10 @@ def _gw_said(g: FleetGw, st: hosts.Gw, s: Seen, clock: Clock) -> str:
                               again="" if st.next_at is None else clock.tg_r(st.next_at))
 
 
-def _gateways(s: Seen, aim: str, clock: Clock) -> tuple[list[tuple[str, str]], list[str], bool, bool]:
-    """(строки шлюзов, строки «не из выпуска», есть отстающий не на связи, нужен повтор)."""
-    run, rows, others, offline, again = hosts.active(s.run), [], [], False, False
+def _gateways(s: Seen, aim: str, clock: Clock) -> tuple[list[tuple[str, str]], list[str], bool]:
+    """(строки шлюзов, строки «не из выпуска», нужен повтор)."""
+    run, rows, others, again = hosts.active(s.run), [], [], False
+    named = {int(o.slot) for o in s.plan.obstacles} if s.plan is not None else set()
     fleet_want = str(s.plan.tag or s.plan.release) if s.plan is not None else str(s.state.available)
     for g in s.fleet:
         slot = s.slots.get(int(g.slot))
@@ -161,21 +162,36 @@ def _gateways(s: Seen, aim: str, clock: Clock) -> tuple[list[tuple[str, str]], l
         # «не вернулся» в записи хода — итог того хода: повторить его нечем, шлюз ведут дальше сами
         again = again or (run is None and st.state in _AGAIN and g.step is not None and not g.step.run)
         late = g.release and hosts.behind(str(g.version), aim)
-        offline = offline or (late and not g.online)
-        if not g.release and s.state.checked is not None:      # выпуски ещё не проверялись — из выпуска ли сборка, не узнать
+        # выпуски ещё не проверялись — из выпуска ли сборка, не узнать; мешающий начать ход назван своей строкой
+        if not g.release and s.state.checked is not None and int(g.slot) not in named:
             others.append(words.other_build(name, str(slot.label), str(g.version)))
         said = _gw_said(g, st, s, clock)
         value = words.arrow(str(g.version), aim) if late else words.version(str(g.version))
         rows.append((label, value + (f" · {said}" if said else "")))
     if len(rows) > SHOWN:
         rows = [*rows[:SHOWN], (words.MORE, words.more(len(rows) - SHOWN))]
-    return rows, others, offline, again
+    return rows, others, again
+
+
+def _obstacles(s: Seen, want: str, clock: Clock) -> list[str]:
+    """Кто не даёт начать ход к `want` (пусто — повтор к версии сервера); слот, снятый между чтениями, не в счёт."""
+    if s.plan is None or not s.plan.obstacles:
+        return []
+    who = []
+    for o in s.plan.obstacles:
+        slot = s.slots.get(int(o.slot))
+        if slot is None:
+            continue
+        seen = s.seen_at.get(int(o.slot)) if o.why == "offline" else None
+        name = kb.gateway(gw_words.name(int(slot.id), str(slot.name)), int(slot.id))
+        who.append(host_words.obstacle(name, o.why, str(o.version), "" if seen is None else clock.tg_dt(seen)))
+    return host_words.not_ready(want, who) if who else []
 
 
 def _retries(st: str, plan: Plan | None, again: bool) -> bool:
     """Есть ли что повторить: отменённому ходу нужна та же цель под потолком, неудавшемуся откату — нет (сервер мог на
     ней и остаться). Не узнать цели — кнопки нет: агент ответил бы отказом."""
-    if st == "running" or plan is None:
+    if st == "running" or plan is None or plan.obstacles:
         return False
     return st == "rbfail" or st == "back" and plan.blocked is None or again
 
@@ -185,7 +201,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
     aim = str(s.run.tag) if st == "running" and s.run is not None else want if st != "ok" else ""
     now = str(s.installed.version)
     server = words.arrow(now, aim) if aim and not hosts.same(now, aim) else words.version(now)
-    shown, others, offline, again = _gateways(s, aim, clock)
+    shown, others, again = _gateways(s, aim, clock)
     last = words.CHECKING if s.checking else words.NEVER if s.state.checked is None else clock.tg_r(s.state.checked)
     rows = [(host_words.SERVER, server), *shown, (words.NOTIFY, kb.mute(not s.state.muted)),
             (words.SCHEDULE, kb.schedule(words.every(s.v.text(POLL_SCHEDULE)))), (words.LAST, last)]
@@ -195,12 +211,14 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         lines.append(words.unknown(str(s.state.available)))
     elif not going and plan is not None and plan.blocked is not None:
         lines.append(words.blocked(want))
+    elif not going:
+        lines += _obstacles(s, "" if st == "rbfail" else want, clock)
     start = (not going and st in ("avail", "back_newer") and plan is not None and bool(plan.tag)
-             and plan.blocked is None)
+             and plan.blocked is None and not plan.obstacles)
     button = fleet.start(words.start(str(plan.tag)), str(plan.tag)) if start and plan is not None else (
         fleet.retry() if _retries(st, plan, again) else "")
     if start and any(g.release for g in s.fleet):
-        button = rich.quote(words.order(offline), more=True) + button
+        button = rich.quote(words.ORDER, more=True) + button
     tail = rich.para(*lines) if lines else ""
     folded = st in ("avail", "back", "back_newer", "rbfail") and plan is not None and bool(plan.tag)
     page = terms.page(sections.path(), terms.UPDATES, rows, lead=_lead(s, st), tail=tail + button)

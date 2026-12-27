@@ -17,12 +17,11 @@ from awgbot.agent.updates.model import FleetGw, GwStep, Plan, Reason, Run
 from awgbot.common import version as versions
 from awgbot.proto.types import Moment
 
-# done — на выпуске хода; updating — обновляется; queue — ждёт очереди; lost — пропал посреди обновления; outside — ведёт
-# команду вне хода, ход ждёт её; offline — не на связи, обновится позже; stayed — не на связи, ход отменён: на прежней;
+# done — на выпуске хода; updating — обновляется; queue — ждёт очереди; away — не на связи, ход его ждёт; offline — не на связи, обновится позже; stayed — не на связи, ход отменён: на прежней;
 # absent — откат его не застал: обновиться успел и ещё на новой; lost_back — пропал посреди обновления, а ход отменён; reverting, reverted — откат; failed — не
 # обновился и вернул прежнюю; rfailed — не вернулся; retry — не обновился вне хода, повтор назначен (`next_at`); given_up —
 # то же, повторов больше нет; old — ход его не тронул, на прежней
-GwState = Literal["", "done", "updating", "queue", "lost", "lost_back", "outside", "offline", "stayed", "absent", "reverting", "reverted",
+GwState = Literal["", "done", "updating", "queue", "lost_back", "away", "offline", "stayed", "absent", "reverting", "reverted",
                   "failed", "rfailed", "retry", "given_up", "old"]
 # next, last, turn — сервер ещё на новой версии и вернётся следующим, последним, в свою очередь; wait — ход стоит
 # (`Plan.wait`); failed — новая версия стояла, и её вернули; kept — не вставала: сервер прежней не покидал
@@ -71,14 +70,11 @@ def gateway(g: FleetGw, run: Run | None, want: str) -> Gw:
     """Шлюз `g` в ходе `run` (`None` — вне хода); `want` — выпуск, к которому ведётся парк."""
     if run is None:
         return _outside(g, want)
-    st = g.step
-    if st is not None and st.run == run.id:
-        mine = _step(g, st, run)
-        if mine is not None:
-            return mine
-    elif st is not None and st.state in _GOING and run.state == "running" and g.online:
-        return Gw("outside", tag=st.target, prev=st.prev)
-    return _untouched(g, run)
+    st = g.step if g.step is not None and g.step.run == run.id else None
+    if run.state == "running" and not g.online and (st is None or st.state not in _GOING):
+        return Gw("away", run.tag, g.version)             # и сделавший шаг: без любого шлюза ход дальше не идёт
+    mine = _step(g, st, run) if st is not None else None
+    return mine if mine is not None else _untouched(g, run)
 
 
 def _step(g: FleetGw, st: GwStep, run: Run) -> Gw | None:
@@ -95,12 +91,12 @@ def _step(g: FleetGw, st: GwStep, run: Run) -> Gw | None:
         return Gw("reverted", tag, prev)
     if st.state == "done":
         # после неудавшегося отката команд нет: пропустивший свой шаг остаётся на новой, даже вернувшись на связь
-        missed = run.state == "rollback_failed" and st.hold or run.state in _UNDOING and not g.online
+        # (не вернулся сервер — шлюзы остались с ним, и пропустивших откат нет)
+        missed = not run.revert_failed_main and (run.state == "rollback_failed" and st.hold
+                                                 or run.state in _UNDOING and not g.online)
         return Gw("absent" if missed else "done", tag, prev)
     if st.state in _GOING:
-        return Gw("updating", tag, prev)
-    if st.state == "lost":
-        return Gw("lost_back" if run.state in _UNDOING else "lost", tag, prev)
+        return Gw("lost_back" if run.state in _UNDOING and not g.online else "updating", tag, prev)
     return None
 
 
@@ -110,7 +106,7 @@ def _untouched(g: FleetGw, run: Run) -> Gw:
     if not g.online:
         if not late:
             return Gw("old" if g.version else "", g.version)
-        return Gw("offline" if run.state == "running" or run.state == "done" else "stayed", run.tag, g.version)
+        return Gw("offline" if run.state == "done" else "stayed", run.tag, g.version)
     if not g.participant:
         return Gw("")
     if late and run.state == "running":
@@ -129,8 +125,6 @@ def _outside(g: FleetGw, want: str) -> Gw:
     if st is not None and not st.run:
         if st.state in _GOING:
             return Gw("updating", st.target, st.prev)
-        if st.state == "lost":
-            return Gw("lost", st.target, st.prev)
         if st.state == "reverting":
             return Gw("reverting", *((st.prev, st.target) if st.why == "back" else (st.target, st.prev)))
         if st.state in _FAILED and behind(g.version, st.target):

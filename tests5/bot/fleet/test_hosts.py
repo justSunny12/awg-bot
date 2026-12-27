@@ -36,7 +36,7 @@ def run(state="running", steps=(), *, undo=None, server_step=None, **kw):
 
 
 def plan(server=OLD, *, settled=True, wait=None):
-    return Plan(release=OLD, tag=NEW, body="", server=server, settled=settled, wait=wait, expect=None, blocked=None)
+    return Plan(release=OLD, tag=NEW, body="", server=server, settled=settled, wait=wait, expect=None, blocked=None, obstacles=[])
 
 
 @pytest.mark.parametrize("state, g, want", [
@@ -46,12 +46,11 @@ def plan(server=OLD, *, settled=True, wait=None):
     ("running", gw(step("accepted")), "updating"),
     ("running", gw(step("accepted"), online=False), "updating"),            # перезагружается посреди установки
     ("running", gw(step("done"), version=NEW), "done"),
-    ("running", gw(step("lost"), online=False), "lost"),
-    ("running", gw(step("sent", run="", why="catchup")), "outside"),
+    ("running", gw(step("done"), version=NEW, online=False), "away"),      # и сделавший шаг держит ход
     ("running", gw(step("done", run="old")), "queue"),                      # запись прежнего хода о нынешнем не судит
-    ("running", gw(online=False), "offline"),
+    ("running", gw(online=False), "away"),
     ("running", gw(version=NEW), "old"),
-    ("running", gw(version=NEW, online=False), "old"),
+    ("running", gw(version=NEW, online=False), "away"),
     ("running", gw(participant=False), ""),                                 # чужая линия или сборка не из выпуска
     ("running", gw(version="", participant=False), ""),
     ("rolling_back", gw(step("done"), version=NEW), "done"),                # до него откат ещё не дошёл
@@ -61,7 +60,7 @@ def plan(server=OLD, *, settled=True, wait=None):
     ("rolling_back", gw(step("failed", error=WHY)), "failed"),
     ("rolling_back", gw(), "old"),                                          # очереди больше нет
     ("rolling_back", gw(online=False), "stayed"),
-    ("rolling_back", gw(step("lost"), online=False), "lost_back"),          # на связи его вернут, а не доведут
+    ("rolling_back", gw(step("accepted"), online=False), "lost_back"),      # на связи его вернут, а не доведут
     ("rolled_back", gw(step("done", hold=True), version=NEW), "done"),
     ("rollback_failed", gw(step("done", hold=True), version=NEW), "absent"),    # откат пропустил, хоть и вернулся на связь
     ("rolled_back", gw(step("rolled_back", error=WHY)), "failed"),
@@ -74,13 +73,18 @@ def test_a_gateway_in_the_run(state, g, want):
     assert hosts.gateway(g, run(state), NEW).state == want
 
 
+def test_the_gateways_stay_with_the_server_that_did_not_return():
+    r = run("rollback_failed", (1, None), undo=0, revert_failed_main=True)
+    for online in (True, False):
+        assert hosts.gateway(gw(step("done", hold=True), version=NEW, online=online), r, NEW).state == "done"
+
+
 @pytest.mark.parametrize("g, want", [
     (gw(), ""),                                                             # отстал, но на связи: дойдёт очередь — скажет
     (gw(online=False), "offline"),
     (gw(version=NEW, online=False), ""),
     (gw(version="", online=False), ""),                                     # версии не знаем — «отстаёт» не говорим
     (gw(step("accepted", run="", why="catchup")), "updating"),
-    (gw(step("lost", run="", why="follow"), online=False), "lost"),
     (gw(step("failed", run="", error=WHY, next_at=AT)), "retry"),
     (gw(step("failed", run="", error=WHY, final=True)), "given_up"),
     (gw(step("failed", run="", error=WHY, final=True), version=NEW), ""),   # обновили руками

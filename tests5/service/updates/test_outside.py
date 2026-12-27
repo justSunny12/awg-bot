@@ -138,16 +138,20 @@ def test_after_its_restart_the_server_waits_for_the_gateways_to_reconnect(make):
     assert [s for s, _ in u.p.fleet.words("upd_commit")] == [1], "вернувшемуся шлюзу не сказано зафиксировать"
 
 
-def test_the_wait_for_reconnecting_gateways_ends_after_fifteen_minutes(make):
+def test_a_gateway_that_did_not_come_back_to_the_new_server_rolls_the_fleet_back(make):
     u = _to_server_step(make)
     u.p.fleet.gws[1].online = False
     _new_server(u)
+    u.p.host.answer("update.revert_ready", True)
+    u.p.host.answer("update.revert", None)
     u.st.tick("updates.fleet")
     assert u.api.run().state == "running"
     u.st.clock.shift(minutes=15, seconds=1)
     u.st.tick("updates.fleet")
-    assert u.api.run().state == "done", "ход ждёт пропавший шлюз дольше срока"
-    assert u.api.plan().expect is None
+    run = u.api.run()
+    assert (run.state, run.reason.why, run.failed_slot) == ("rolling_back", "gw_lost", 1)
+    assert u.p.host.ops().count("update.revert") == 1, "сервер не возвращается"
+    assert "update.commit" not in u.p.host.ops() and u.p.fleet.words("upd_commit") == []
 
 
 # ── «повторов больше нет» ────────────────────────────────────────────────────

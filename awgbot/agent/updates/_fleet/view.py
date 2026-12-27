@@ -6,7 +6,7 @@ from typing import Any, Literal, cast, get_args
 
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet import order, plan, server
+from awgbot.agent.updates._fleet import order, plan, ready, server
 from awgbot.agent.updates._fleet.common import Rec, rec_reason
 from awgbot.agent.updates._fleet.state import gw, run
 from awgbot.agent.updates._self import target as tg
@@ -85,10 +85,6 @@ def _wait(rec: Rec | None) -> Wait | None:
     why = str((rec or {}).get("why") or "")
     if why in ("releases", "reconnect"):
         return Wait(why=cast(Literal["releases", "reconnect"], why))
-    if why == "outside" and rec is not None:
-        slot = rec.get("slot")
-        return Wait(why="outside", slot=int(slot) if isinstance(slot, int) else None,
-                    target=str(rec.get("target") or ""))
     return None
 
 
@@ -102,8 +98,7 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
     r = run(c)
     state = r.get("state")
     settled = server.settled(c)
-    # откат ждёт переподключения тех же шлюзов тем же правилом, что ход вперёд (`rollback.backward`); посреди шага
-    # сервера ход стоит за ним и шлюзов не ждёт — такт тогда каналов не читает, план повторяет такт
+    # посреди шага сервера ход стоит за ним и шлюзов не ждёт — такт тогда каналов не читает, план повторяет такт
     expect = order.expect_view(c, r, plan.once(c)) if settled and state in ("running", "rolling_back") else None
     wait: Wait | None = None
     if state == "running":
@@ -112,10 +107,12 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
         # память причин пишет только ход вперёд; в откате ход стоит за сервером (это говорит `settled`) или за
         # переподключением — его называют факты, а не прежняя причина хода вперёд
         wait = Wait(why="reconnect")
+    goal = None if state in ("running", "rolling_back") else tgt or ready.stands(c)
+    bad = ready.obstacles(c, plan.gateways(c), goal) if goal is not None else []
     return Plan(release=aim.release(c), tag=tgt.tag if tgt is not None else "",
                 body=tgt.body if tgt is not None else "", server=tag_of(own_release.VERSION), settled=settled, wait=wait,
                 expect=Expect(slots=expect[0], until=expect[1]) if expect is not None else None,
-                blocked=tg.blocked(c, tgt, top))
+                blocked=tg.blocked(c, tgt, top), obstacles=bad)
 
 
 __all__ = ["current", "gateways", "one", "plan_of", "run_of", "step"]

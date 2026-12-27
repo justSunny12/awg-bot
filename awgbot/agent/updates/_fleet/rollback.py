@@ -1,8 +1,9 @@
 """rollback.py — откат набора, «🔁 Повторить» и откат сервера сторожем.
 
 Откат — шагами хода в обратном порядке, по одному: шлюз — `upd_revert` (прежнее у него в удержании, без сети), сервер —
-откат службой хоста и перезапуск, откат продолжает новый (прежний) процесс. Хост, не вернувшийся, — в `revert_failed`
-(прежнее у него осталось — `kept`: снимет фиксация хода, который дойдёт до его версии), остальные откатываются дальше;
+откат службой хоста и перезапуск, откат продолжает новый (прежний) процесс. Сервер не вернулся — откат кончается на нём
+(`server._revert_failed_run`): шлюзы остаются с ним на выпуске хода. Шлюз, не вернувшийся, — в `revert_failed` (прежнее у
+него осталось — `kept`: снимет фиксация хода, который дойдёт до его версии), остальные откатываются дальше;
 кто остался, решает один раз вердикт — шлюз, вернувшийся поздним ответом до итога, и снятый слот не остались; остался
 хоть кто-то — итог `rollback_failed`, и автоматических команд шлюзам нет до «🔁 Повторить» (приветствие повторяет лишь
 команду вне хода, по которой ждёт ответа). Удержание сервера одно на ход и держит самое первое прежнее: сервер
@@ -53,7 +54,7 @@ def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: 
 def backward(c: Ctx, r: Rec, out: Out, each: plan.Rows) -> Out:
     """Шаги отката по одному; строки слотов — сборщика такта (откат после отказа ступени — тем же тактом)."""
     from awgbot.agent.updates._fleet import order, server
-    if server.wait(c, r, out, each):
+    if server.wait(c, r, out):
         return out                                        # откат сервера ещё идёт — ждём факта
     steps = r.get("steps") or []
     rows = each()
@@ -106,14 +107,14 @@ def backward(c: Ctx, r: Rec, out: Out, each: plan.Rows) -> Out:
         out.live = out.live or first                  # повтор шага слово хода не меняет
         return out
     # кто остался, решается здесь один раз: шлюз, успевший до итога ответить «вернулся», и снятый слот — не остались
-    r["revert_failed"] = [x for x in r.get("revert_failed") or [] if x == "main" or stayed(c, r, int(x)) is not None]
+    r["revert_failed"] = [x for x in r.get("revert_failed") or [] if stayed(c, r, int(x)) is not None]
     r["state"] = ROLLBACK_FAILED if r["revert_failed"] else ROLLED_BACK
     r["at"] = now_iso(c)
     run_set(c, r)
     out.live = out.final = True
     if r["revert_failed"]:
         log.warning("набор: откат хода до %s не удался — остались: %s", r.get("tag"),
-                    ", ".join(_named(c, r, x) for x in r["revert_failed"]))
+                    ", ".join(_named(c, r, int(x)) for x in r["revert_failed"]))
     log.info("набор: откат хода до %s — %s", r.get("tag"), r["state"])
     return out
 
@@ -129,9 +130,12 @@ def absent(c: Ctx, r: Rec, rows: list[Rec]) -> list[int]:
     """Слоты шлюзов, которых откат хода `r` не застал: обновились этим ходом, держат прежнее и не на связи. После
     отменённого хода такой шлюз получает откат, как только выйдет на связь участником (`outside`), поэтому слот здесь —
     пригодный и на опознанном выпуске. После неудавшегося отката команд нет до «🔁 Повторить»: пропустивший свой шаг
-    остаётся на новой версии, даже если к итогу вернулся на связь, — он тоже здесь. Пропавший
-    посреди шага (`lost`) не входит: успел ли он обновиться, сервер не знает."""
-    out = []
+    остаётся на новой версии, даже если к итогу вернулся на связь, — он тоже здесь. Не вернулся сам сервер —
+    откат до шлюзов не дошёл, и пропустивших его нет. Пропавший посреди шага не входит: успел ли он обновиться, сервер не
+    знает."""
+    out: list[int] = []
+    if "main" in (r.get("revert_failed") or []):
+        return out
     for g in rows:
         st = gw(c, int(g["slot"]))
         if (not g["online"] or r.get("state") == ROLLBACK_FAILED) and g["usable"] and g["release"] \
@@ -140,12 +144,11 @@ def absent(c: Ctx, r: Rec, rows: list[Rec]) -> list[int]:
     return out
 
 
-def _named(c: Ctx, r: Rec, who: int | str) -> str:
+def _named(c: Ctx, r: Rec, slot: int) -> str:
     """Оставшийся и код его причины — строке журнала."""
-    main = who == "main"
-    why = rec_reason(r.get("reason_main") if main else (stayed(c, r, int(who)) or {}).get("error"))
+    why = rec_reason((stayed(c, r, slot) or {}).get("error"))
     code = "?" if why is None else why.why + (f":{why.code}" if why.code else "")
-    return f"{'сервер' if main else f'слот {who}'} ({code})"
+    return f"слот {slot} ({code})"
 
 
 def revert_answered(c: Ctx, r: Rec, slot: int, state: str) -> None:
@@ -206,6 +209,7 @@ def rolled(c: Ctx) -> Out:
         mark = c.host.rolled()
         if not mark:
             return out
+        from awgbot.agent.updates._fleet import server
         from awgbot.agent.updates._self.apply import guard_minutes, rolled_of
         ver = str(mark.get("version") or "")
         minutes = guard_minutes(c, mark)
@@ -217,11 +221,8 @@ def rolled(c: Ctx) -> Out:
             if not c.host.rolled_put({**mark, "taken": True, "tag": tag}):
                 c.host.rolled_drop(str(mark.get("at") or ""))    # сказать — одна попытка: второй разбор хуже
             if r.get("state") == RUNNING:
-                steps = r.get("steps") or []
-                if steps and steps[-1][0] == "main":
-                    steps.pop()
+                server.drop_step(r)
                 r.pop("server", None)
-                r["undo"] = len(steps)
                 out.merge(begin(c, r, Out(), "main", Reason(why="server_silent", minutes=minutes)))
         got = rolled_of(c, mark)
         if got.at is None:

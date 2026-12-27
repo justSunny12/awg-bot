@@ -118,9 +118,8 @@ SHOTS = (RUN_MAIN,)                            # для потолка «эта�
 
 
 async def _mid_run(p: Pair, releases: U.Releases) -> None:
-    """NASPi несёт трафик и в ходе: на связи, сделал шаг, перезапущен на новом выпуске и ответил «готово»; Pi4
-    подключён после серии NASPi (резерв ещё проверяется) и с сервером не на связи — в ход не входит, а после шага
-    NASPi сессий не начинает; сервер на прежнем выпуске — его шаг впереди. Люди — типичной установки с трафиком
+    """NASPi несёт трафик, Pi4 подключён после серии NASPi (резерв ещё проверяется); оба на связи. Ход начал резервный
+    Pi4: сделал шаг, перезапущен на новом выпуске и ответил «готово»; впереди шаги NASPi и сервера. Люди — типичной установки с трафиком
     через шлюзы. Сессии закрыты."""
     w = p.server.world
     with p.sessions(U.RUN):
@@ -128,22 +127,23 @@ async def _mid_run(p: Pair, releases: U.Releases) -> None:
         await A.routing(w)
         nas = await P.device(w, w.admin, A.ADM, A.GATEWAY)
         pi4 = await P.device(w, w.admin, A.ADM, PI4)
-        nas_slot = await WP.join(p, 0, device=nas.id)
+        await WP.join(p, 0, device=nas.id)
         await WP.alive(p)
         await WP.join(p, 1, device=pi4.id)
         await WP.alive(p, 1)
         P.poll(w)                              # первый опрос со слотами ставит таблицу учёта
         await A.crowd(w, rf=True)
-        # «на связи» у сервера — сессия открыта и рукопожатие линка свежее: линк NASPi рукопожался к `NOW`
-        # (keepalive), Pi4 молчит с последнего такта живости — в ход не входит
-        p.wires[0].link.beat(p.now())
+        # «на связи» у сервера — сессия открыта и рукопожатие линка свежее: линки рукопожались к `NOW` (keepalive)
+        for wire in p.wires.values():
+            wire.link.beat(p.now())
         slots = p.server.agent.api("slots")
-        await WP.until("NASPi на связи с сервером", lambda: slots.channel(nas_slot).online)
+        ids = [s.id for s in slots.list()]
+        await WP.until("шлюзы на связи с сервером", lambda: all(slots.channel(n).online for n in ids))
         await U.fleet(p, releases, gateway=None)
-        await U.staged(p)
-    await U.installed(p)
-    with p.sessions(U.RUN, gateways=(0,)):
-        await U.answered(p, 0, "done")
+        await U.staged(p, 1)
+    await U.installed(p, 1)
+    with p.sessions(U.RUN):
+        await U.answered(p, 1, "done")
     await A.finish(w)
     await W.seen(w, w.admin, "Admin")
 
@@ -154,7 +154,7 @@ async def test_the_admin_main_mid_run_is_what_he_saw(tmp_path, monkeypatch, sock
                     gateway_nets={"updates": releases}) as p:
         await _mid_run(p, releases)
         block = await take(RUN_MAIN, p.server)
-        installed = (p.gateway.agent.api("updates").installed().version,
+        installed = (p.gateways[1].agent.api("updates").installed().version,
                      p.server.agent.api("updates").installed().version)
     assert installed == (U.TARGET, VERSION)
     catalog.check("admin", {RUN_MAIN.id: block})

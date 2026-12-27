@@ -206,7 +206,7 @@
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right"><tg-button type="callback_data" style="link" data="go:traffic">6,7 ГБ</tg-button></td></tr>
 <tr><td>└ 🇷🇺 РФ-доступ</td><td align="right">614 МБ</td></tr>
-<tr><td>🟡 Обновление до v1.3.0</td><td align="right"><tg-button type="callback_data" style="link" data="go:upd">2 из 2</tg-button></td></tr>
+<tr><td>🟡 Обновление до v1.3.0</td><td align="right"><tg-button type="callback_data" style="link" data="go:upd">2 из 3</tg-button></td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
   [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]

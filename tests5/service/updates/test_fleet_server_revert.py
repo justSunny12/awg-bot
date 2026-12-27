@@ -12,13 +12,12 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.agent.updates._fleet.common import STEP_MAX_S
+from awgbot.agent.updates._fleet.common import START_GRACE_S, STEP_MAX_S
 from awgbot.agent.updates.store import RUN, Store
 
 from ._make import NEWER, NEWEST, OLDER, VERSION, Gw, accept_apply, release_as, rider, upd_ack
 
 JOB = "updates.fleet"
-FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
 
 def _calls(u, op: str) -> int:
@@ -26,15 +25,16 @@ def _calls(u, op: str) -> int:
 
 
 def _server_stepped(make, *gws: Gw):
-    """Ход: шлюз 1 обновился, сервер сделал свою ступень и встал новым процессом (фиксация принимается)."""
+    """Ход: шлюзы обновились, сервер сделал свою ступень и встал новым процессом."""
     u = make(*gws)
     for v in (OLDER, VERSION, NEWER):
         u.p.gh.add(v)
     assert u.api.fleet_start("v" + NEWER)
     accept_apply(u.p)
-    u.st.tick(JOB)
-    (s1, c1), = u.p.fleet.words("upd")
-    upd_ack(u.st, s1, c1, "done", version=NEWER)
+    for _ in gws:
+        u.st.tick(JOB)
+        slot, cmd = u.p.fleet.words("upd")[-1]
+        upd_ack(u.st, slot, cmd, "done", version=NEWER)
     u.st.tick(JOB)
     assert _calls(u, "update.apply") == 1, "ступень сервера не ушла"
     release_as(u.monkeypatch, NEWER)
@@ -51,31 +51,45 @@ def _up(u) -> None:
 
 
 def _to_server_revert(make):
-    """Шлюз 2 вышел на связь после ступени сервера и отказал: следующий такт откатывает сервер."""
-    u = _server_stepped(make, Gw(1), Gw(2, online=False))
+    """Сервер обновлён, ход ждёт шлюз 2: его ошибка (`_fail_second`) откатывает сервер."""
+    u = _server_stepped(make, Gw(1), Gw(2))
     u.p.host.answer("update.commit", None)
+    u.p.fleet.gws[2].online = False
     _up(u)
-    u.p.fleet.gws[2].online = True
-    rider(u.st).opened(2, VERSION)
     u.st.tick(JOB)
-    s2, c2 = u.p.fleet.words("upd")[-1]
-    assert s2 == 2, "шлюз 2 не получил шага после сервера"
-    return u, c2
+    assert u.api.run().state == "running", "ход не дождался шлюза 2"
+    return u
 
 
-def _fail_second(u, c2) -> None:
-    upd_ack(u.st, 2, c2, "failed", version=VERSION, why=FAIL)
+def _fail_second(u) -> None:
+    """Шлюз 2 вернулся на связь прежней версией — откат начинает и ведёт один такт."""
+    u.p.fleet.gws[2].online, u.p.fleet.gws[2].version = True, VERSION
+    rider(u.st).opened(2, VERSION)
     u.st.tick(JOB)
 
 
 # ── откат сервера ────────────────────────────────────────────────────────────
 
+def test_the_server_returns_at_once_though_another_gateway_is_still_away(make):
+    """Ступень сервера удалась, и ждать по записи об обрыве больше некого: шлюз 2 ошибся — сервер возвращается тем же
+    тактом, а не через четверть часа, пока откат ждал бы шлюз 3."""
+    u = _server_stepped(make, Gw(1), Gw(2), Gw(3))
+    u.p.fleet.gws[2].online = u.p.fleet.gws[3].online = False
+    _up(u)
+    u.st.tick(JOB)
+    u.st.clock.shift(seconds=START_GRACE_S + 1)
+    u.p.host.answer("update.revert_ready", True)
+    u.p.host.answer("update.revert", None)
+    _fail_second(u)
+    assert _calls(u, "update.revert") == 1
+
+
 def test_a_refused_revert_ready_is_asked_again_by_the_next_tick(make):
-    u, c2 = _to_server_revert(make)
+    u = _to_server_revert(make)
     u.p.host.refuse("update.revert_ready", "unavailable", why="connect")
     u.p.host.answer("update.revert_ready", True)
     u.p.host.answer("update.revert", None)
-    _fail_second(u, c2)
+    _fail_second(u)
     assert _calls(u, "update.revert_ready") == 1, "за такт откат сервера спрошен не один раз"
     u.st.tick(JOB)
     run = u.api.run()
@@ -85,9 +99,9 @@ def test_a_refused_revert_ready_is_asked_again_by_the_next_tick(make):
 
 
 def test_no_previous_version_is_only_the_answer_no(make):
-    u, c2 = _to_server_revert(make)
+    u = _to_server_revert(make)
     u.p.host.answer("update.revert_ready", False)
-    _fail_second(u, c2)
+    _fail_second(u)
     run = u.api.run()
     assert run.revert_failed_main is True and run.reason_main is not None
     assert run.reason_main.why == "server_no_prev"
@@ -96,11 +110,11 @@ def test_no_previous_version_is_only_the_answer_no(make):
 
 @pytest.mark.parametrize("code, why", [("unavailable", "connect"), ("busy", "job"), ("failed", "spawn")])
 def test_a_revert_not_started_goes_again_on_the_next_tick(make, code, why):
-    u, c2 = _to_server_revert(make)
+    u = _to_server_revert(make)
     u.p.host.answer("update.revert_ready", True)
     u.p.host.refuse("update.revert", code, why=why)
     u.p.host.answer("update.revert", None)
-    _fail_second(u, c2)
+    _fail_second(u)
     assert _calls(u, "update.revert") == 1, "за такт откат сервера запущен не один раз"
     u.st.tick(JOB)
     assert _calls(u, "update.revert") == 2, "отказ запуска отката не повторён"
@@ -108,21 +122,21 @@ def test_a_revert_not_started_goes_again_on_the_next_tick(make, code, why):
 
 
 def test_a_revert_with_an_unknown_outcome_is_not_repeated(make):
-    u, c2 = _to_server_revert(make)
+    u = _to_server_revert(make)
     u.p.host.answer("update.revert_ready", True)
     u.p.host.refuse("update.revert", "timeout")
     u.p.host.answer("update.revert", None)
-    _fail_second(u, c2)
+    _fail_second(u)
     u.st.tick(JOB)
     assert _calls(u, "update.revert") == 1, "откат с неузнанным исходом запущен второй раз"
     assert u.api.run().server_step == "revert", "отметка шага отката снята — судить факт нечем"
 
 
 def test_a_revert_refused_past_the_step_term_ends_server_not_back(make):
-    u, c2 = _to_server_revert(make)
+    u = _to_server_revert(make)
     u.p.host.answer("update.revert_ready", True)
     u.p.host.refuse("update.revert", "failed", why="spawn")
-    _fail_second(u, c2)
+    _fail_second(u)
     u.st.clock.shift(seconds=STEP_MAX_S + 1)
     u.st.tick(JOB)
     run = u.api.run()
@@ -211,14 +225,14 @@ def test_a_restart_between_the_start_step_and_the_tick_still_reverts_the_server(
 
 
 def test_a_busy_server_revert_is_one_call_per_tick_and_one_run_word(make):
-    u, c2 = _to_server_revert(make)
+    u = _to_server_revert(make)
     u.p.host.answer("update.revert_ready", True)
     u.p.host.refuse("update.revert", "busy", why="job")
 
     def rolling() -> int:
         return len([e for e in u.st.events.of("evt_softwareUpdate_fleet_progress") if e.variant == "rolling_back"])
     before = rolling()
-    _fail_second(u, c2)
+    _fail_second(u)
     assert _calls(u, "update.revert") == 1, "за такт откат сервера запущен не один раз"
     u.st.tick(JOB)
     u.st.tick(JOB)
@@ -226,30 +240,26 @@ def test_a_busy_server_revert_is_one_call_per_tick_and_one_run_word(make):
     assert rolling() - before == 1, "повтор отката сервера дополняет слово хода тем же"
 
 
-def test_a_gateway_failure_only_records_the_rollback_until_the_tick(make):
-    u, c2 = _to_server_revert(make)
-    upd_ack(u.st, 2, c2, "failed", version=VERSION, why=FAIL)
-    store = Store(u.st.kernel)
-    r = store.get_dict(RUN)
-    assert r["state"] == "rolling_back"
-    assert "server" not in r, "слово шлюза отметило шаг сервера вне такта"
-    assert all(store.gw(s).get("state") != "reverting" for s in store.gw_slots()), "откат шлюза начат вне такта"
-
-
-def test_the_retry_leads_the_gateways_to_the_server_that_stayed_on_the_release(make):
-    """Откатывать сервер некуда: он на выпуске хода, и новее ничего нет. Без хода к этому же выпуску парк стоял бы
-    вразнобой до следующего: до «🔁 Повторить» команд шлюзам нет."""
-    u, c2 = _to_server_revert(make)
+def test_the_server_that_did_not_return_keeps_the_gateways_with_it(make):
+    """Возвращать сервер некуда: он на выпуске хода, и вернуть шлюзы — разорвать парк. Итог сразу, шлюзам команд нет;
+    «🔁 Повторить» — ход к этому же выпуску: новее ничего нет, а без него парк остался бы под удержанием."""
+    u = _to_server_revert(make)
     u.p.host.answer("update.revert_ready", False)
-    _fail_second(u, c2)
-    s1 = next(s for s, _ in u.p.fleet.words("upd_revert"))
-    upd_ack(u.st, s1, u.p.fleet.words("upd_revert")[-1][1], "reverted", version=VERSION)
-    u.p.fleet.gws[s1].version = VERSION
-    u.st.tick(JOB)
+    _fail_second(u)
     old = u.api.run()
-    assert old.state == "rollback_failed" and old.revert_failed_main and not u.api.plan().tag
+    assert old.state == "rollback_failed" and old.revert_failed_main and old.revert_failed == []
+    assert u.p.fleet.words("upd_revert") == [], "шлюзы возвращены, а сервер остался на новой версии"
+    for _ in range(3):
+        u.st.clock.shift(hours=1)
+        u.st.tick(JOB)
+    assert u.p.fleet.words("upd_revert") == [] and u.p.fleet.words("upd_commit") == []
     before = len(u.p.fleet.words("upd"))
-    again = u.api.fleet_retry()
-    assert again and again != old.id, "повтор не открыл хода"
+    assert not u.api.plan().tag and u.api.fleet_retry() != old.id
     u.st.tick(JOB)
-    assert len(u.p.fleet.words("upd")) == before + 1 and u.p.fleet.words("upd")[-1][1]["target"].endswith(NEWER)
+    (slot, cmd), = u.p.fleet.words("upd")[before:]
+    assert slot == 2 and cmd["target"].endswith(NEWER), "повтор ведёт не отставший шлюз"
+    upd_ack(u.st, slot, cmd, "done", version=NEWER)
+    u.st.tick(JOB)
+    u.st.tick(JOB)
+    assert u.api.run().state == "done" and _calls(u, "update.commit") == 1
+    assert sorted(s for s, _ in u.p.fleet.words("upd_commit")) == [1, 2], "удержание осталось у шлюза"

@@ -3,13 +3,15 @@
 Шаг отмечается в ходе до того, как ушёл установщик (вид, ожидаемая версия, процесс, момент): иначе такт, пришедший,
 пока установщик ещё собирает ядро (минуты, сторожа ещё нет), запустил бы второй. Ждём факта: тот же процесс — пока
 установка идёт (`update.state().busy`) или идут первые `SPAWN_GRACE_S` после запуска; новый процесс — пока сторож
-обновления взведён. Факт — установленная версия: ожидаемая — шаг сделан; другая или `STEP_MAX_S` без конца — шаг
-не удался (ступень — откат набора, откат — сервер не вернулся).
+обновления взведён. Факт — установленная версия: ожидаемая — шаг сделан; другая — шаг не удался (ступень — откат набора,
+откат — сервер не вернулся). Пока установщик держит замок, срок не судится: он конечен сам, а откат шлюзов при живом
+установщике разорвал бы парк. Срок `STEP_MAX_S` — для занятости, которую не прочесть; сторож, пролежавший дольше своего
+окна и `STEP_MAX_S`, — брошенный: судит версия.
 
 Ступень начинается, только когда установщик свободен и заданий службы хоста нет (`update.state`, одно чтение такта):
 иначе шаг не отмечается и архив не качается, ход ждёт; опрашивает такт набора по своему расписанию, а к концу срока
 приходит сам (`tick._deadline`). Момент первого «занято» (`busy_at`) пишется в запись хода (переживает перезапуск) и
-живёт до принятой ступени: «свободно» между ними его не снимает, снимают только принятая ступень (и «исход не узнан»)
+живёт до принятой ступени (у шага шлюза — до его команды): «свободно» между ними его не снимает, снимают только принятая ступень (и «исход не узнан»)
 и откат набора. Через `BUSY_WAIT_S` от него — откат набора (`server_apply_failed` с кодом причины опроса, на котором
 срок вышел: `busy`, или `host`, когда занятость не прочиталась). Отказ `apply` «не начато, временно»
 (`kernel.host.later`: занято — гонка с проверкой) возвращает в то же ожидание с прежним первым «занято» и тем же
@@ -31,7 +33,8 @@
 отмечается, повтор — следующим тактом; «некуда» (`server_no_prev`) — только ответ `False`. Отказ `revert` «не начато»
 (временно или окончательно) — тоже повтор следующим тактом; «исход не узнан» — ждать факта, как у ступени. Повторы
 запуска — не дольше `STEP_MAX_S` от первой попытки (`revert_at` в записи хода), затем `server_not_back`; принятый откат
-и «исход не узнан» судятся своим сроком от принятия (отметка шага). Фиксация записана вместе с итогом хода — пометка
+и «исход не узнан» судятся своим сроком от принятия (отметка шага). Сервер не вернулся — откат на этом кончается: сервер возвращается раньше шлюзов, все они ещё на выпуске
+хода под удержанием, и вернуть их — разорвать парк; «🔁 Повторить» его дофиксирует. Фиксация записана вместе с итогом хода — пометка
 `commit_at`, снимает её принятие службой хоста: такт повторяет её до принятия (`commit_due` в такте вне хода, под его
 замком и по его записи), не дольше `STEP_MAX_S` (затем строка журнала; удержанное снимет фиксация следующего хода — она
 уходит серверу и из хода без его шага).
@@ -45,13 +48,13 @@ from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import rollback
-from awgbot.agent.updates._fleet.common import SPAWN_GRACE_S, STEP_MAX_S, Out, Rec, now_iso, since, why_rec
+from awgbot.agent.updates._fleet.common import SPAWN_GRACE_S, STEP_MAX_S, Out, Rec, now_iso, since, started, why_rec
 from awgbot.agent.updates._fleet.plan import Rows
-from awgbot.agent.updates._fleet.state import busy, run, run_set
+from awgbot.agent.updates._fleet.state import read, run, run_set
 from awgbot.agent.updates._self import apply as own
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.model import BUSY_WAIT_S, ReleaseRef, Reason
-from awgbot.agent.updates.store import DONE, ROLLING_BACK, RUNNING
+from awgbot.agent.updates.store import DONE, ROLLBACK_FAILED, ROLLING_BACK, RUNNING
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.updates")
@@ -74,13 +77,19 @@ def _no_restart(r: Rec) -> None:
     r["expect"], r["expect_at"] = [], ""
 
 
+def drop_step(r: Rec) -> None:
+    """Последняя ступень сервера — прочь из шагов хода: на сервере её нет."""
+    steps = r.get("steps") or []
+    mine = [i for i, s in enumerate(steps) if s[0] == "main"]
+    if mine:
+        steps.pop(mine[-1])
+    r["undo"] = len(steps)
+
+
 def _unstep(r: Rec) -> None:
     """Ступень сервера не встала: отметка шага и сам шаг прочь — на сервере откатывать нечего."""
     r.pop("server", None)
-    steps = r.get("steps") or []
-    if steps and steps[-1][0] == "main":
-        steps.pop()
-    r["undo"] = len(steps)
+    drop_step(r)
 
 
 APPLY_OP: Final = "update.apply"                          # операция службы хоста, отдающая архив установщику
@@ -100,23 +109,34 @@ def _late_refusal(c: Ctx, r: Rec, rows: Rows) -> Out:
     return rollback.backward(c, r, Out(), rows)
 
 
-def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
+def _guarded(c: Ctx, got: Rec) -> bool:
+    """Сторож обновления взведён и ещё в силе: файл, переживший своё окно и `STEP_MAX_S`, снимать уже некому."""
+    if not c.host.guard_armed():
+        return False
+    begun = str(got.get("at") or "") or c.clock.moment(started(c))
+    return since(c, begun) < own.guard_minutes(c, {}) * 60 + STEP_MAX_S
+
+
+def wait(c: Ctx, r: Rec, out: Out) -> bool:
     """`True` — сервер посреди шага (ждём факта) или шаг только что признан неудавшимся (`out` несёт откат); в уже
     идущем откате невставшая ступень — `False`: откат идёт дальше тем же тактом."""
-    if c.host.guard_armed():
-        return True
     got = r.get("server") or {}
+    if _guarded(c, got):
+        return True
     if not got:
         return False
     age = since(c, str(got.get("at") or ""))
     same = got.get("proc") == c.mem.proc
-    if age < STEP_MAX_S and (busy(c) or (same and age < SPAWN_GRACE_S)):
+    seen = read(c)
+    if seen is not None and seen.busy:
+        return True                                       # установщик жив: чем кончит — скажет версия
+    if age < STEP_MAX_S and (seen is None or (same and age < SPAWN_GRACE_S)):
         return True
     want = parse_version(str(got.get("want") or ""))
     ok = want is not None and cache.installed() == want
     r.pop("server", None)
-    if same:
-        _no_restart(r)                                    # тот же процесс — перезапуска не было
+    if same or (ok and got.get("kind") == "apply"):
+        _no_restart(r)                                    # перезапуска не было — или новый процесс ждёт шлюзы сам (`off`)
     run_set(c, r)
     if ok:
         return False
@@ -131,14 +151,14 @@ def wait(c: Ctx, r: Rec, out: Out, rows: Rows) -> bool:
         out.merge(rollback.begin(c, r, Out(), "main", why))
         return True
     else:
-        out.merge(_revert_failed_run(c, r, Reason(why="server_not_back"), rows))
+        out.merge(_revert_failed_run(c, r, Reason(why="server_not_back")))
     return True
 
 
 def held(c: Ctx, r: Rec, out: Out, why: str | None) -> bool:
-    """Перед ступенью сервера: `why` — чем занято по чтению такта (`state.occupied`). `True` — занято (ход ждёт,
+    """Перед шагом хоста (команда шлюзу, ступень сервера): `why` — чем занято по чтению такта (`state.occupied`). `True` — занято (ход ждёт,
     ничего не отмечено и не качалось) или ждали `BUSY_WAIT_S` от первого «занято» (`out` несёт откат); `False` —
-    свободно, ступень можно отмечать: срок при этом не снимается (снимают принятая ступень и откат). Замок — у
+    свободно, шаг можно отмечать: срок при этом не снимается (снимают команда шлюзу, принятая ступень и откат). Замок — у
     вызывающего."""
     if why is None:
         return False
@@ -146,10 +166,10 @@ def held(c: Ctx, r: Rec, out: Out, why: str | None) -> bool:
     if not first:
         r["busy_at"] = first = now_iso(c)
         run_set(c, r)
-        log.info("набор: ступень сервера ждёт — служба хоста занята (%s)", why)
+        log.info("набор: следующий шаг ждёт — служба хоста занята (%s)", why)
     if since(c, first) < BUSY_WAIT_S:
         return True
-    log.warning("набор: ступень сервера не начата — служба хоста занята дольше %s с (%s)", BUSY_WAIT_S, why)
+    log.warning("набор: следующий шаг не начат — служба хоста занята дольше %s с (%s)", BUSY_WAIT_S, why)
     out.merge(rollback.begin(c, r, Out(), "main", Reason(why="server_apply_failed", code=why)))
     return True
 
@@ -236,9 +256,9 @@ def act(c: Ctx, out: Out, rows: Rows) -> Out:
             ready = c.host.revert_ready()
         except HostRefused as e:
             log.warning("набор: есть ли куда откатить сервер — не узнать, повторю тактом: %s", e)
-            return _revert_again(c, rows)
+            return _revert_again(c)
         if not ready:
-            return revert_failed(c, Reason(why="server_no_prev"), rows)
+            return revert_failed(c, Reason(why="server_no_prev"))
         try:
             c.host.revert()
         except HostRefused as e:
@@ -246,11 +266,11 @@ def act(c: Ctx, out: Out, rows: Rows) -> Out:
                 log.warning("набор: исход отката сервера не узнан — сужу по факту: %s", e)
                 return Out()
             log.warning("набор: откат сервера не запущен — повторю тактом: %s", e)
-            return _revert_again(c, rows)
+            return _revert_again(c)
     return Out()
 
 
-def _revert_again(c: Ctx, rows: Rows) -> Out:
+def _revert_again(c: Ctx) -> Out:
     """Откат сервера не начат: отметка шага и «сервер откачен» прочь, шаг сервера снова впереди — его отметит
     следующий такт. Повторы запуска — не дольше `STEP_MAX_S` от первой попытки, затем сервер не вернулся; принятый
     откат и «исход не узнан» судятся своим сроком от принятия."""
@@ -260,7 +280,7 @@ def _revert_again(c: Ctx, rows: Rows) -> Out:
             return Out()
         r.pop("server", None)
         if since(c, str(r.get("revert_at") or "")) >= STEP_MAX_S:
-            return _revert_failed_run(c, r, Reason(why="server_not_back"), rows)
+            return _revert_failed_run(c, r, Reason(why="server_not_back"))
         r["main_undone"] = False
         r["undo"] = int(r.get("undo") or 0) + 1
         _no_restart(r)
@@ -317,22 +337,24 @@ def failed(c: Ctx, reason: Reason, rows: Rows, data: Rec | None = None) -> Out:
         return rollback.backward(c, r, rollback.begin(c, r, Out(), "main", reason, data), rows)   # тем же тактом
 
 
-def revert_failed(c: Ctx, reason: Reason, rows: Rows) -> Out:
-    """Откатить сервер нечем или нельзя — остальные откатываются дальше."""
+def revert_failed(c: Ctx, reason: Reason) -> Out:
+    """Откатить сервер нечем или нельзя."""
     with c.mem.lock:
         r = run(c)
         if r.get("state") != ROLLING_BACK:
             return Out()
         r.pop("server", None)
-        return _revert_failed_run(c, r, reason, rows)
+        return _revert_failed_run(c, r, reason)
 
 
-def _revert_failed_run(c: Ctx, r: Rec, reason: Reason, rows: Rows) -> Out:
-    if "main" not in r.setdefault("revert_failed", []):
-        r["revert_failed"].append("main")
-    r["reason_main"] = why_rec(reason)
+def _revert_failed_run(c: Ctx, r: Rec, reason: Reason) -> Out:
+    """Сервер не вернулся — итог хода; шлюзы остаются на его выпуске под удержанием."""
+    r["revert_failed"], r["reason_main"] = ["main"], why_rec(reason)
+    r["state"], r["at"] = ROLLBACK_FAILED, now_iso(c)
     run_set(c, r)
-    return rollback.backward(c, r, Out(live=True), rows)
+    log.warning("набор: откат хода до %s не удался — сервер не вернулся (%s), шлюзы остаются на выпуске хода",
+                r.get("tag"), reason.why)
+    return Out(live=True, final=True)
 
 
-__all__ = ["act", "commit_due", "failed", "held", "mark", "revert_failed", "settled", "wait"]
+__all__ = ["act", "commit_due", "drop_step", "failed", "held", "mark", "revert_failed", "settled", "wait"]

@@ -170,7 +170,7 @@ async def test_the_updates_are_what_the_admin_sees(shot, named_host, tmp_path, m
     catalog.check(shot.role, {shot.id: block})
 
 
-async def test_the_updates_with_a_gateway_off_the_link_say_it_updates_later(tmp_path, monkeypatch, sockdir):
+async def test_the_updates_with_a_gateway_off_the_link_say_who_holds_them(tmp_path, monkeypatch, sockdir):
     releases = Releases()
     async with pair(tmp_path, monkeypatch, sockdir, gateways=2, server_host=A.HOST, zone=FOUND.zone,
                     nets={"updates": releases}, gateway_nets={"updates": releases}) as p:

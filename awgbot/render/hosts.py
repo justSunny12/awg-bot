@@ -2,7 +2,7 @@
 Состояния считает бот (`bot/fleet/hosts.py`); экран «⬆️ Обновления» и живое сообщение хода говорят одними словами."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final
 
 from awgbot.render.words import esc_q, ver
@@ -10,11 +10,17 @@ from awgbot.render.words import esc_q, ver
 SERVER: Final = "🖥 Сервер AWG"
 QUEUE: Final = "🟡 ждёт очереди"
 UPDATING: Final = "🟡 обновляется"
-LOST: Final = "🟡 пропал посреди обновления, доведётся на связи"
-OUTSIDE: Final = "🟡 выполняет другую команду, жду её итога"
 # чего ждёт ход — после «ждёт: »
 WAIT_RELEASES: Final = "список выпусков ещё не перечитан"
 WAIT_BACK: Final = "шлюзы ещё не вышли на связь"
+# чем шлюз не даёт начать ход (`updates.model.ObstacleWhy`, полноту сверяет тест): `{v}` — его версия, `{seen}` — с какого момента
+OBSTACLES: Final[Mapping[str, str]] = {
+    "line": "на другой линии выпусков — обнови его на самом шлюзе", "offline": "не на связи{seen}",
+    "build": "агент {v} собран не из выпуска — обнови его на самом шлюзе", "updating": "ещё обновляется",
+    "returning": "ещё возвращается на прежнюю версию", "version": "на {v} — не на версии сервера AWG",
+}
+OBSTACLES_SHOWN: Final = 10                  # мешающих шлюзов строками; сверх — счётом
+UNREAD_VERSION: Final = "неизвестной версии"
 
 
 def _v(version: str) -> str:
@@ -37,6 +43,8 @@ def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen
         return f"✅ {_v(tag)}"
     if state == "old":
         return f"✅ {_v(tag)}"
+    if state == "away":
+        return f"{_away(seen)}, жду его"
     if state == "offline":
         return f"{_away(seen)}, обновится позже"
     if state == "stayed":
@@ -57,7 +65,7 @@ def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen
         return f"⚠️ не обновился{_why(reason)}" + (f" — повтор {again}" if again else "")
     if state == "given_up":
         return f"⚠️ не обновился{_why(reason)}"
-    return {"updating": UPDATING, "queue": QUEUE, "lost": LOST, "outside": OUTSIDE}.get(state, "")
+    return {"updating": UPDATING, "queue": QUEUE}.get(state, "")
 
 
 def server(state: str, *, tag: str, prev: str, reason: str = "", wait: str = "") -> str:
@@ -104,17 +112,28 @@ def prior(version: str, many: bool) -> str:
     return _v(version) if version else "прежние версии" if many else "прежнюю версию"
 
 
-def wait_outside(names: Sequence[str]) -> str:
-    """Ход ждёт шлюз, занятый командой вне хода; `names` — готовый HTML имён, пусто — имени нет."""
-    return f"{names[0] if names else 'шлюз'} выполняет другую команду"
-
-
 def wait_back(names: Sequence[str]) -> str:
-    """После перезапуска сервера ход ждёт переподключения шлюзов; `names` — готовый HTML имён."""
+    """Ход ждёт шлюзы не на связи; `names` — готовый HTML имён."""
     if not names:
         return WAIT_BACK
     return f"{', '.join(names)} — ещё не на связи"
 
 
-__all__ = ["LOST", "OUTSIDE", "QUEUE", "SERVER", "UPDATING", "WAIT_BACK", "WAIT_RELEASES", "gateway", "prior", "returned", "server",
-           "wait_back", "wait_outside", "who"]
+def obstacle(name: str, why: str, v: str, seen: str = "") -> str:
+    """Шлюз, с которым ход не начать: `name` — готовый HTML имени, `seen` — когда был на связи (готовый HTML; пусто — не
+    узнать)."""
+    said = OBSTACLES.get(why, OBSTACLES["updating"])
+    return f"{name} " + said.format(v=_v(v) if v else UNREAD_VERSION, seen=f" с {seen}" if seen else "")
+
+
+def not_ready(tag: str, who: Sequence[str]) -> list[str]:
+    """Ход к `tag` не начать: `who` — строки `obstacle`; один — той же строкой, больше — перечнем."""
+    lead = f"⛔ Обновить до {_v(tag)} сейчас нельзя" if tag else "⛔ Повторить сейчас нельзя"
+    if len(who) == 1:
+        return [f"{lead}: шлюз {who[0]}"]
+    rest = [f"• и ещё {len(who) - OBSTACLES_SHOWN}"] if len(who) > OBSTACLES_SHOWN else []
+    return [f"{lead}, мешают шлюзы:", *(f"• {w}" for w in who[:OBSTACLES_SHOWN]), *rest]
+
+
+__all__ = ["OBSTACLES", "OBSTACLES_SHOWN", "QUEUE", "SERVER", "UPDATING", "WAIT_BACK", "WAIT_RELEASES",
+           "gateway", "not_ready", "obstacle", "prior", "returned", "server", "wait_back", "who"]
