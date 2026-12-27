@@ -59,7 +59,7 @@ def held(monkeypatch):
     """Заявка слота 2 и её команда; `held["join"]` — что ответит `slots.join`, `held["cmd"]` — `slots.join_command`."""
     monkeypatch.setattr(screens, "_BUILDERS", dict(screens._BUILDERS))
 
-    async def listed(_ref, **_):
+    async def listed(_ref, *, link, clock, **_):         # без умолчаний, как у настоящих разделов: забытое имя — не экран
         return rich.para("probe-list"), common.under(at_root=True)
     monkeypatch.setitem(screens._BUILDERS, (kb.LIST_KIND, ADMIN), listed)
     return {"join": _join(), "cmd": CMD, "kind": "new"}
@@ -327,15 +327,17 @@ async def test_a_join_not_read_before_the_code_keeps_the_input(sockdir, held):
         assert await h.waiting() and h.modules["slots"].calls_of("join_code") == []
 
 
-async def test_the_code_button_takes_the_prompt_of_the_menu_away(sockdir, held):
+@pytest.mark.parametrize("action, join", [("code", _join("connected", hosts=1)), ("cancel", _join("waiting", "replace"))],
+                         ids=["code", "cancel"])
+async def test_the_message_of_the_join_takes_the_prompt_of_the_menu_away(sockdir, held, action, join):
     """В меню открыт свой ввод (подпись, порт): присланное после «Ввести код» ушло бы агенту кодом, а не туда."""
     async with stand(sockdir, served=SERVED) as h:
         _wire(h, held)
-        held["join"] = _join("connected", hosts=1)
+        held["join"] = join
         ctx = h.dp.fsm.get_context(bot=h.s.bot, chat_id=UID, user_id=UID)
         await ctx.update_data(ctx_kind=kb.LIST_KIND, ctx_ref=0)
         nav.set_live(h.s.db, Place(UID), 4100)
         content.add(h.s.db, Place(UID), 4100)
-        await h.press(GwJoinCB(action="code", slot=2, jid=JID), mid=NOTE_MID)
+        await h.press(GwJoinCB(action=action, slot=2, jid=JID), mid=NOTE_MID)
         assert "probe-list" in _on(h, 4100)[-1] and not content.asked(h.s.db, Place(UID), 4100)
-        assert await h.waiting()
+        assert await h.waiting() is (action == "code")

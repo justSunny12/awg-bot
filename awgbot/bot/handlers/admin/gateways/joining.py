@@ -77,7 +77,8 @@ async def on_code(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContext,
     if text is None:
         await _gone(cb)
         return
-    await show.close_input(cb.bot, db, show.origin(cb)[1], state, data)     # ввод в меню закрыт — и вид его тоже
+    await show.close_input(cb.bot, db, show.origin(cb)[1], state,
+                           dict(data, link=link, clock=clock))                  # ввод в меню закрыт — и вид его тоже
     await state.set_state(GatewayJoinCode.value)
     await dialog.opened(state, CODE_KIND, slot)
     await state.update_data({SLOT: slot, JID: jid, MID: _mid(cb)})
@@ -198,7 +199,7 @@ async def on_cancel(cb: CallbackQuery, callback_data: GwJoinCB, state: FSMContex
     if text is None:
         await _gone(cb)
         return
-    await show.close_input(cb.bot, db, show.origin(cb)[1], state, data)
+    await show.close_input(cb.bot, db, show.origin(cb)[1], state, dict(data, link=link, clock=clock))
     await dialog.opened(state, ASK_KIND, slot)
     await state.update_data({SLOT: slot, JID: jid})
     await joining.put(cb.bot, show.origin(cb)[1].chat, _mid(cb), text)
