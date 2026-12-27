@@ -30,6 +30,7 @@ from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan.kinds import Body, Json
 from awgbot.agent.wire.gwchan.link import clean_hex, feeds_hash
 from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason
+from awgbot.core.lan.model import ListsState
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.lan")
@@ -39,14 +40,30 @@ NO_HELPER: Final = "script"                      # причина службы �
 
 
 def applied(ctx: Ctx) -> str:
-    """Отпечаток фидов, применённых из канала; пусто — не применяли."""
-    return str(ctx.store.feeds().get("hash") or "")
+    """Отпечаток фидов, применённых из канала; пусто — не применяли либо фида доменов на диске уже нет (выключение
+    VPN-транзита его стирает, а запись о доставке остаётся). Служба хоста не ответила — по записи."""
+    digest = str(ctx.store.feeds().get("hash") or "")
+    return _standing(digest, _state(ctx)) if digest else ""
+
+
+def _standing(digest: str, state: ListsState | None) -> str:
+    return digest if state is None or state.domains else ""
+
+
+def _state(ctx: Ctx) -> ListsState | None:
+    """Списки со слов хоста; не узнать — `None`."""
+    try:
+        return ctx.host.lists_state()
+    except HostRefused as e:
+        log.warning("шлюз: итог списков не прочитан: %s", e)
+        return None
 
 
 def fresh(ctx: Ctx) -> bool:
-    """Фиды возит канал — своя задача никуда не ходит."""
+    """Фиды возит канал — своя задача никуда не ходит. Последние привезённые не встали по временной причине
+    (`missed`) — ходит: сервер то же самое за сессию второй раз не пришлёт."""
     rec = ctx.store.feeds()
-    if not rec.get("hash"):
+    if rec.get("missed") or not applied(ctx):
         return False
     try:
         if ctx.channel.state().online:
@@ -104,18 +121,25 @@ def collect(ctx: Ctx, body: Body) -> str | None:
     return whole
 
 
-def _no_helper(ctx: Ctx) -> bool:
-    """Помощника списков на диске нет (`ListsState.lists_helper`). Не узнать — «есть»: решит отказ самого
-    обновления."""
-    try:
-        return not ctx.host.lists_state().lists_helper
-    except HostRefused as e:
-        log.warning("шлюз: итог списков не прочитан: %s", e)
-        return False
-
-
 def apply(ctx: Ctx, digest: str, z: str) -> Reason | None:
-    """Применить фиды из канала; `None` — применены (или уже стояли), иначе причина ответа серверу."""
+    """Применить фиды из канала; `None` — применены (или уже стояли), иначе причина ответа серверу. Не встали из-за
+    службы хоста (помощник на месте) — отметка `missed`: обновит своя задача."""
+    why = _apply(ctx, digest, z)
+    missed(ctx, why is not None and why.c == "host" and why.k != NO_HELPER)
+    return why
+
+
+def missed(ctx: Ctx, on: bool) -> None:
+    """Поставить или снять отметку «привезённое не встало»; то же — без записи."""
+    if bool(ctx.store.feeds().get("missed")) == on:
+        return
+    with ctx.store.tx():
+        rec = ctx.store.feeds()
+        rec.pop("missed", None)
+        ctx.store.feeds_put({**rec, "missed": True} if on else rec)
+
+
+def _apply(ctx: Ctx, digest: str, z: str) -> Reason | None:
     try:
         env = ctx.gwhost.env()
     except (HostRefused, ApiError) as e:
@@ -123,7 +147,8 @@ def apply(ctx: Ctx, digest: str, z: str) -> Reason | None:
         return Reason("host", d=str(e)[:200])
     if not env.lan_mode:
         return Reason("off")
-    if _no_helper(ctx):
+    state = _state(ctx)
+    if state is not None and not state.lists_helper:     # не узнать — «есть»: решит отказ самого обновления
         # класть фиды некуда применять: ответ — тот же, что дала бы служба хоста на обновление без помощника
         log.warning("шлюз: помощника списков нет — фиды из канала не применены")
         return Reason("host", k=NO_HELPER)
@@ -141,7 +166,7 @@ def apply(ctx: Ctx, digest: str, z: str) -> Reason | None:
         return Reason("damaged")
     if feeds_hash(domains, nets) != digest:
         return Reason("damaged", k="hash")
-    if digest == applied(ctx):
+    if digest == _standing(str(ctx.store.feeds().get("hash") or ""), state):
         now = str(ctx.clock.moment())
         rec = ctx.store.feeds()
         rec.update({"at": now, "confirmed": now})
@@ -178,4 +203,4 @@ def ack(digest: str, why: Reason | None) -> dict[str, Json]:
     return out
 
 
-__all__ = ["FEED_MAX", "NO_HELPER", "ack", "applied", "apply", "collect", "confirmed", "fresh", "touch"]
+__all__ = ["FEED_MAX", "NO_HELPER", "ack", "applied", "apply", "collect", "confirmed", "fresh", "missed", "touch"]

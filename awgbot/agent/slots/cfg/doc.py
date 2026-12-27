@@ -3,7 +3,9 @@
 Поколение растёт только при смене отпечатка документа: его пересчитывают действия, сменившие вход документа, и
 такт (`settle`); само по себе оно ничего не решает — шлюз применяет по отпечаткам. Что уедет, решает расхождение
 отпечатков снимка с желаемым, а не событие на сервере: не временный отказ на тот же документ держится до смены
-отпечатка — повтор дал бы тот же отказ. Снимка с отпечатками нет — документ не уходит: сверять не с чем.
+отпечатка — повтор дал бы тот же отказ. Раздел не собран из-за временного отказа чтения (`Want.blind`) — прежние
+поколение и отпечаток стоят и документ в этот ход не уходит: без раздела он был бы «другим», шлюз забыл бы свой
+окончательный отказ и погнал бы неудавшуюся транзакцию снова. Снимка с отпечатками нет — документ не уходит: сверять не с чем.
 
 Ключи слота: `gwcfg_gen_N`, `gwcfg_hash_N` — поколение и отпечаток; `gwcfg_ack_N` — ответ шлюза `{gen, hash,
 applied, failed, retry, unreverted, at}` (`failed` — раздел → причина провода `{c, k, n, d}`; `unreverted` —
@@ -62,7 +64,7 @@ def settle(ctx: Ctx, row: SlotRow) -> tuple[desired.Want, int]:
         if ctx.store.rows.get(row.id) is None:
             return want, 0
         n, digest = gen(ctx, row.id)
-        if digest != want.digest or not n:
+        if not want.blind and (digest != want.digest or not n):
             n += 1
             ctx.store.state.put("gwcfg_gen", str(n), row.id)
             ctx.store.state.put("gwcfg_hash", want.digest, row.id)
@@ -114,6 +116,8 @@ def due(ctx: Ctx, row: SlotRow, settled: tuple[desired.Want, int] | None = None)
     if snap is None or snap.cfg is None:
         return None
     want, n = settled if settled is not None else settle(ctx, row)
+    if want.blind:
+        return None
     have = dict(snap.cfg.prints)
     was = ack(ctx, row.id)
     if not diff(was, want.prints, want.digest, have):
@@ -150,10 +154,10 @@ def read(ctx: Ctx, row: SlotRow) -> Cfg:
     digest, due_now = stored, list[SectionName]()
     if have is not None and _slot.usable(ctx, slot):
         want = desired.want(ctx, row)
-        digest = want.digest
+        digest = stored if want.blind else want.digest
         errs.update(want.errs)
-        due_now = diff(was, want.prints, want.digest, dict(have.prints))
-        if not due_now:
+        due_now = diff(was, want.prints, digest, dict(have.prints))
+        if not due_now and not want.blind:
             was = followed(was, digest, n) or was
     current = bool(was) and was.get("hash") == digest and not was.get("retry")
     failed_raw = was.get("failed") if current else None

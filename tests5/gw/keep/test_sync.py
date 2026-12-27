@@ -8,12 +8,18 @@
 """
 from __future__ import annotations
 
+import json
+from dataclasses import replace
+
 import pytest
 
 from awgbot.agent.gw.keep.model import TRAFFIC_EVERY_S
+from awgbot.agent.wire import envelope
 from awgbot.agent.wire.gwchan import keep
 
 from ._make import MONTH, OWN_FW, OWN_SAVED, SRV_FW, SRV_SAVED, TOUCHED, items
+
+ALLOW_MAX = 256                                 # записей списка входа у службы хоста
 
 
 def _takes_the_block_of_this_machine(rig) -> bool:
@@ -253,3 +259,15 @@ def test_the_own_block_carries_the_saved_ssh_access_but_not_the_port(rig):
     rig.tick()
     fw = keep.clean(rig.scene.blocks()[-1]["items"]).fw
     assert fw and set(fw) <= set(keep.FW_KEYS) and "SSH_PORT" not in fw, fw
+
+
+def test_the_longest_inbound_list_goes_to_the_copy_whole(rig):
+    """Фильтр уехал бы в копию, а его список — нет: возврат настроек включил бы фильтр с пустым списком."""
+    names = tuple(f"{i:03}." + ".".join(["a" * 60] * 4) + ".org" for i in range(ALLOW_MAX))
+    rig.scene.saved = replace(OWN_SAVED, allow=names)
+    rig.session("ok", "")
+    rig.tick()
+    word = rig.scene.blocks()[-1]
+    fw = keep.clean(word["items"]).fw
+    assert fw[keep.FW_KEYS[2]].split() == list(names) and max(map(len, names)) <= 253
+    assert len(json.dumps(word)) * 4 / 3 < envelope.MAX_LINE, "слово копии не укладывается в строку канала"

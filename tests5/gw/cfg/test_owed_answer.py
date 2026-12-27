@@ -265,3 +265,15 @@ def test_still_applying_over_a_refusal_keeps_the_refusal_memo(rig):
     assert note_codes(rig.events.of(APPLIED)[-1].fields) == ["env_settled"], "отказ у человека остался без закрытия"
     after = {s.name: s.state for s in rig.api.document().sections}
     assert set(after) == set(before) and after["env"] == "applied", (before, after)
+
+
+def test_what_the_first_pass_changed_is_told_when_the_repeat_comes_before_the_tick(rig):
+    """Повтор того же документа опередил такт: менять ему нечего, а о сменённом первым проходом ещё не сказано."""
+    d = document(link=NEW_LINK)
+    _owe(rig, d, STILL)
+    assert rig.events.of(APPLIED) == []
+    rig.scene.applied, rig.scene.owed = Applied(state="ok", changed=(), how=None), False
+    rig.send(d)
+    told = [s for e in rig.events.of(APPLIED) for s in e.fields["sections"]]
+    assert {"admin_ips", "link"} <= {str(s).lower() for s in told}, told
+    assert _paid_tick(rig) == []

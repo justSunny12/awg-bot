@@ -17,9 +17,10 @@ OWN_FILL_NEW: Final = f"{VAR_DIR}/own-fill.new"       # домены для `fil
 SERVICES_NEW: Final = f"{VAR_DIR}/peer-services.conf.new"
 DNSMASQ_D: Final = "/etc/awg-gw/dns/conf.d"         # дополнения своего экземпляра резолвера шлюза (awg-gw-dns.service)
 DNS_UNIT: Final = "awg-gw-dns.service"               # юнит своего экземпляра резолвера шлюза
+VPN_FEED: Final = "awg-gw-vpn-feed.conf"                         # фид доменов
 OWN_FILES: Final = ("awg-gw-vpn-user.conf", "awg-gw-ru-user.conf")   # свои списки: в туннель, напрямую
 SYNC_MARK: Final = "# awg-lan-domain: sync"           # метка в шапке помощника своих списков: умеет полный список
 SERVICES_OWNER: Final = "# awg-bot (шлюз): сервисы соседних сетей. Владелец — awg-lan-services.sh."
 
 __all__ = ["LAN_DOMAIN", "LAN_LISTS", "LAN_SERVICES", "VAR_DIR", "FEED_DIR", "LISTS_STATUS", "OWN_LISTS_NEW",
-           "OWN_FILL_NEW", "SERVICES_NEW", "DNSMASQ_D", "DNS_UNIT", "OWN_FILES", "SYNC_MARK", "SERVICES_OWNER"]
+           "OWN_FILL_NEW", "SERVICES_NEW", "DNSMASQ_D", "DNS_UNIT", "OWN_FILES", "VPN_FEED", "SYNC_MARK", "SERVICES_OWNER"]

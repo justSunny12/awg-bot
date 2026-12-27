@@ -4,7 +4,9 @@
 не по форме или повтор адреса и порта в применение не идёт — остальные применяются), записи — типом службе хоста,
 та сверяет форму ещё раз и собирает файл сама. Пустой список — записи снимаются. Помощника нет (обвязка старого
 образца) — обвязка перевыставляется (не чаще `REASSERT_GAP_S`), записи откладываются до такта: сервер второй раз за
-сессию то же не пришлёт. Строки юнита не прочитаны — ничего не трогается, повтор.
+сессию то же не пришлёт. Строки юнита не прочитаны или служба хоста занята — ничего не трогается, повтор по сроку
+поломки ввода-вывода `io` (как у своих списков). VPN-транзит выключен — его выключение стёрло файл записей, и
+принятое прежде забывается: иначе после включения сервер счёл бы записи стоящими.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from awgbot.agent.gw.channel.model import Broken, broken_of
 from awgbot.agent.gw.host.model import Env
 from awgbot.agent.gw.svc.ctx import Ctx, rows, service_rec
 from awgbot.agent.gw.svc.store import ERROR, PEER, PENDING
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, SvcWhy, pack_reason
 from awgbot.agent.wire.gwchan.services import MAX_PEER, Service, clean
@@ -58,7 +60,10 @@ def _store(ctx: Ctx, digest: str, items: list[dict[str, object]], failure: Failu
             ctx.store.put(ERROR, None)
         elif failure.why != "unread":                     # «не узнать» — не поломка: прежний итог остаётся, повтор
             ctx.store.put(ERROR, {"why": failure.why, "broken": failure.broken, "detail": failure.detail[:300]})
-    broken: Broken = failure.broken if failure is not None and failure.why == "write" else ""
+            if failure.why == "off":
+                ctx.store.put(PEER, None)
+    broken: Broken = "" if failure is None else failure.broken if failure.why == "write" else \
+        "io" if failure.why == "unread" else ""
     try:
         ctx.channel.retry_note("peer_svc", broken)
     except ApiError as e:
@@ -77,6 +82,8 @@ def _put(ctx: Ctx, items: list[Service], nets: list[str]) -> Failure | None:
             return Failure("form", "", r.why)
         if r.code == "failed" and r.why == "write":
             return Failure("write", broken_of(r.detail), r.detail)
+        if later(r):
+            return Failure("unread", "", r.detail or r.why)
         return Failure("host", "", r.detail or r.why)
     if ran.end != "ok":
         if ran.why == "input_write":
@@ -130,17 +137,19 @@ def retry(ctx: Ctx, env: Env | None) -> Outcome | None:
     серверу тем же отпечатком (он его ждёт). VPN-транзит выключили — отложенное теряет смысл. Тот же отказ не про
     помощника — второй раз не пробуем. `env` — строки юнита обхода такта: режим и подсети — из них."""
     pending = ctx.store.obj(PENDING)
-    if not pending:
-        return None
     if env is None:
         return None                                 # не узнать — отложенное не трогаем, следующим тактом
     if not env.lan_mode:
-        with ctx.store.tx():
-            ctx.store.put(PENDING, None)
+        if pending or ctx.store.obj(PEER):
+            with ctx.store.tx():
+                ctx.store.put(PENDING, None)
+                ctx.store.put(PEER, None)
+        return None
+    if not pending:
         return None
     got = apply(ctx, str(pending.get("hash") or ""), pending.get("items"), env)
-    if got.failure is not None and got.failure.why == "no_helper":
-        return None                                 # помощника всё ещё нет — ждём, серверу сказано при доставке
+    if got.failure is not None and got.failure.why in ("no_helper", "unread"):
+        return None                                 # помощника всё ещё нет или хост занят — ждём, серверу сказано
     if got.failure is not None:
         with ctx.store.tx():
             ctx.store.put(PENDING, None)

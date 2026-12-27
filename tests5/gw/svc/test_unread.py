@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from awgbot.agent.wire.gwchan import reasons
 
 from ._make import NAS, Scene, handler, peer_svc, record, svc_stand, refusal
@@ -75,3 +77,40 @@ def test_peer_records_refused_for_an_unread_unit_do_not_become_a_breakage(tmp_pa
     _, checks = st.api.observe(scene.probe())
     peers = [c for c in checks if c.code == "smb_peers"]
     assert all(c.ok is not False for c in peers), f"«не узнать» записано поломкой записей соседей: {peers}"
+
+
+def _transit(scene: Scene, on: bool) -> None:
+    _env_back(scene)
+    env = scene.gw_host.env()
+    scene.gw_host.reset("env").answer_with("env", lambda: replace(env, lan_mode=on))
+
+
+def test_records_erased_with_the_transit_are_forgotten(tmp_path):
+    """Выключение транзита стирает файл записей: помни шлюз прежний отпечаток — после включения сервер счёл бы записи
+    стоящими, и имена соседних сетей не открывались бы. Забывает и слово сервера, и такт."""
+    for by_word in (True, False):
+        st, scene, part = svc_stand(tmp_path / str(by_word))
+        handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
+        assert part.hello().get("svc_hash")
+        _transit(scene, False)
+        if by_word:
+            handler(part, "peer_svc")(peer_svc())
+        else:
+            st.api.observe(scene.probe())
+        assert part.hello().get("svc_hash") == "", f"by_word={by_word}"
+
+
+def test_an_unread_unit_and_a_busy_host_are_marked_for_a_retry(tmp_path):
+    """Сервер то же за сессию второй раз не шлёт — просит шлюз."""
+    st, scene, part = svc_stand(tmp_path)
+    _env_unread(scene)
+    handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
+    assert scene.notes()[-1] == "io"
+    _env_back(scene)
+    handler(part, "peer_svc")(peer_svc(record("192.168.60.10")))
+    assert scene.notes()[-1] == "", "применилось, а просьба осталась"
+    scene.refuse("lan.services_put", "busy", "job")
+    handler(part, "peer_svc")(peer_svc(record("192.168.60.11")))
+    assert scene.notes()[-1] == "io"
+    _, checks = st.api.observe(scene.probe())
+    assert all(c.ok is not False for c in checks), "«занято» записано поломкой"

@@ -240,3 +240,16 @@ def test_the_card_of_another_line_gets_no_feeds(w):
     w.transfer_slot(2, lan=["192.168.60.0/24"], lan_mode=True)
     w.slots.feeds_put(DOMAINS, NETS, _checked(w))
     assert w.slots.lan(2).lists.state == "none"
+
+
+def test_after_an_applied_env_the_print_of_the_hello_is_not_trusted(w):
+    """Раздел env мог выключить транзит и включить снова: принятое прежде стёрто, и «у тебя уже это» — неправда."""
+    w.slots.feeds_put(DOMAINS, NETS, _checked(w))
+    s = _gw(w, lists_hash=w.slots.feeds().hash)
+    d = first_doc(s)
+    s.settle()
+    start = len(s.got)
+    settled(s, d)
+    s.ack(d, applied=["env"])
+    s.settle()
+    assert [m.kind for m in s.got[start:] if m.kind.startswith("lists")] == ["lists"]

@@ -20,7 +20,7 @@ from awgbot.proto.types import Max
 
 V: Final = 1                                     # версия формы блока
 FW_KEYS: Final = ("ADMIN_IPS_EXTRA", "SSH_FILTER", "SSH_ALLOW")
-MAX_FW: Final = 2048
+MAX_FW: Final = 256 * 254                       # самый длинный список владельца (`core.fw`): 256 записей по 253 знака
 MONTH_RE: Final = r"\d{4}-\d{2}"
 
 KeepGroup = Literal["ssh_tunnel", "ssh_filter", "ssh_allow"]

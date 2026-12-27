@@ -86,7 +86,7 @@ def mark(ctx: Ctx, rec: Mapping[str, Json], why: str) -> bool:
         return True
 
 
-def _drop_made(ctx: Ctx, rec: Mapping[str, Json]) -> None:
+def drop_made(ctx: Ctx, rec: Mapping[str, Json]) -> None:
     """Устройство «Шлюз N», заведённое верным кодом, — прочь вместе с недоведённым сопряжением (в списке
     администратора не остаётся пира-сироты): откат составного действия. Не снялось — строка журнала: линк важнее."""
     for made in _rec.made(rec):
@@ -131,7 +131,7 @@ def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
     was = _rec.origin(rec)
     if was.get("kind") == "new":
         _drop_new_row(ctx, slot, rec)
-        _drop_made(ctx, rec)
+        drop_made(ctx, rec)
         if link_if == _slot.base_link(ctx):
             _run("link.slot_reset", ctx.host.slot_reset(link))
         else:
@@ -151,7 +151,7 @@ def _steps(ctx: Ctx, slot: int, rec: Mapping[str, Json]) -> None:
             ctx.devices.gateway_put(DeviceId(prev), True)
             _rec.put(ctx, slot, rec)
         _slot.later("сессии канала", lambda: ctx.parts.channel.drop(SlotId(int(slot))))
-    _drop_made(ctx, rec)
+    drop_made(ctx, rec)
     _slot.later("адреса в туннеле и таблица слота", lambda: ctx.parts.lan.ensure())
     _slot.later("документы слотов", lambda: touch(ctx, None))
 

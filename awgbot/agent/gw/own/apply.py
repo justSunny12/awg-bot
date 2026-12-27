@@ -19,7 +19,7 @@ from awgbot.agent.gw.channel.model import Broken, broken_of
 from awgbot.agent.gw.own import canon, edits, status
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.gw.own.store import BASE, DEFERRED, ERROR, FILES_PRINT, REJECTED, Rec
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host import HostRefused, later
 from awgbot.agent.wire.gwchan.kinds import Body, Json
 from awgbot.agent.wire.gwchan.link import clean_hex
 from awgbot.agent.wire.gwchan.ownlists import REJ_KEEP
@@ -93,7 +93,7 @@ def _store(ctx: Ctx, digest: str, base: Rec | None, failure: Failure | None, unf
             fp = str(ctx.host.files().digest)
         except HostRefused as e:
             log.warning("свои списки: отпечаток файлов после применения не прочитан: %s", e)
-    with ctx.store.tx():
+    with ctx.store.queue_tx():
         if unfilled is not None:
             status.mark_unfilled(ctx, unfilled)
         if base is not None:
@@ -133,8 +133,8 @@ def _retry_note(ctx: Ctx, failure: Failure | None) -> None:
 
 
 def _unread(ctx: Ctx, digest: str) -> Outcome:
-    """Служба хоста не ответила на чтение, без которого канон не применить: «не узнать» — не «выключено» и не
-    «старого образца». На шлюзе ничего не пишется и обвязка не перевыставляется; серверу — `host`; повтор по сроку."""
+    """Служба хоста не ответила на чтение, без которого канон не применить, или занята: «не узнать» — не «выключено»
+    и не «старого образца». На шлюзе ничего не пишется и обвязка не перевыставляется; серверу — `host`; повтор по сроку."""
     failure = Failure("host", unread=True)
     _retry_note(ctx, failure)
     return Outcome(hash=digest, ok=False, failure=failure)
@@ -165,7 +165,7 @@ def apply(ctx: Ctx, body: Body, mode: bool | None = None) -> Outcome:
         events = edits.events_of(p)
         first = bool(files) and (not base or gen != base.get("gen") or ver < _int(base.get("ver")))
         if first and not any(len(e) > 3 and e[3] is True for e in events):
-            with ctx.store.tx():
+            with ctx.store.queue_tx():
                 edits.add_events(ctx, sorted(files.items()), init=True)
             log.info("свои списки: первая синхронизация — %s доменов уходят серверу", len(files))
             return Outcome(hash=digest, ok=False, skipped="init")
@@ -186,8 +186,10 @@ def apply(ctx: Ctx, body: Body, mode: bool | None = None) -> Outcome:
         try:
             ran = ctx.host.sync(vpn, ru)
         except HostRefused as e:
-            return _store(ctx, digest, None, refused(e))
+            return _unread(ctx, digest) if later(e.refusal) else _store(ctx, digest, None, refused(e))
         if ran.end != "ok":
+            if ran.why == "lists_busy":                  # идёт сборка фидов: занято, а не поломка
+                return _unread(ctx, digest)
             if ran.why == "input_write":
                 return _store(ctx, digest, None, Failure("write", broken_of(ran.text), ran.text))
             return _store(ctx, digest, None, Failure("host", "", ran.text or str(ran.why or ran.end)))

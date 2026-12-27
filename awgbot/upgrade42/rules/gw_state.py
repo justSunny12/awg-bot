@@ -18,7 +18,7 @@ from .keys import (Around, Fates, Json, Put, Rule, arr, count, flag, from_epoch,
 from .st_service import RULES as _SAME_AS_SERVER
 
 _KINDS: Final = ("vpn", "ru")
-_HASH: Final = re.compile(r"[0-9a-f]{0,64}")
+_HASH: Final = re.compile(r"([0-9a-f]{64})?")
 _VERSION: Final = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){2,3}")
 _NAME_MAX: Final = 64
 _NETS_MAX: Final = 64

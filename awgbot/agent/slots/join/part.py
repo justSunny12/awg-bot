@@ -112,7 +112,7 @@ class Join:
             undo = _rec.undo(old)
             if real != "new":
                 c.parts.rekey.abort(SlotId(n))            # смена ключей каналом, если шла, — снята
-            mem.live.pop(n, None)                         # сессия прежней команды больше ничего не значит
+            held = mem.live.pop(n, None)                  # сессия прежней команды больше ничего не значит
             link = _keylink.slot_link(c, n, iface, port, cidr)
             try:
                 ran = c.host.slot_join(link, "stage", jid, real != "new")
@@ -120,7 +120,9 @@ class Join:
                 if unsure(e.refusal):
                     # вызов ушёл, ответа нет: шаг мог исполниться — линк назад, иначе штамп без заявки ждал бы такта
                     self._unstage(real, n, link, old)
-                raise                                     # прочие отказы: шаг не исполнялся — возвращать нечего
+                elif held is not None:
+                    mem.live[n] = held                    # шаг не исполнялся: прежняя команда цела, и код её — тоже
+                raise
             except BaseException:
                 self._unstage(real, n, link, old)         # исход шага не узнан — линк назад, как при отмене
                 raise

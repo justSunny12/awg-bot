@@ -27,7 +27,7 @@ AckKey = Literal["gwlink_lists", "gwlink_peer_svc", "gwlink_own_ack"]
 class Sess:
     agent: str
     lists_have: str
-    svc_have: str
+    svc_have: str | None                 # `None` — не знаем: записи уйдут, даже пустые
     own_have: str
     lists_sent: str = ""                 # «отпечаток@сверка» последней отправки фидов (или подтверждения)
     svc_sent: str | None = None          # отпечаток ушедших записей соседей; `None` — не слали

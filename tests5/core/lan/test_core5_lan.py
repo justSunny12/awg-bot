@@ -17,6 +17,7 @@ import os
 
 import pytest
 
+from awgbot.core.lan._res import VPN_FEED
 from awgbot.core.dns.model import SmbService
 from awgbot.core.lan.model import DOMAIN_S, DOMAINS, FEED_MAX, FILL_S, LISTS_S
 
@@ -75,9 +76,17 @@ def test_lists_state_before_any_run_is_empty_not_a_refusal(helpers, core_as):
 
 def test_lists_state_reads_the_summary_of_the_last_run(helpers, core_as):
     helpers.file(mk.STATUS, "updated_at=2026-11-19T12:00:00+00:00\ndomains=120\nnets=45\nrc=0\nsource=channel\n")
+    helpers.file(f"{mk.DNSMASQ_D}/{VPN_FEED}", "nftset=/video.example.net/inet#awg_lan#lan_vpn4\n")
     got = core_as("agent").call("lan.lists_state")
     assert (got.updated_at, got.domains, got.nets, got.ok, got.source) == \
         ("2026-11-19T12:00:00+00:00", 120, 45, True, "channel"), got
+
+
+def test_without_the_feed_on_disk_there_are_no_domains(helpers, core_as):
+    """Выключение VPN-транзита стирает фид, а итог прогона остаётся: прежнее число доменов — неправда."""
+    helpers.file(mk.STATUS, "updated_at=2026-11-19T12:00:00+00:00\ndomains=120\nnets=45\nrc=0\nsource=channel\n")
+    got = core_as("agent").call("lan.lists_state")
+    assert (got.domains, got.nets) == (0, 45), got
 
 
 def test_lists_state_of_a_partly_failed_run_is_not_ok(helpers, core_as):

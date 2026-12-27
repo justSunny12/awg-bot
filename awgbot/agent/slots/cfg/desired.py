@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Final, Mapping, Sequence, TypeVar
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.slots._ctx import Ctx, main_subnet
 from awgbot.agent.slots.model import CHANNEL_PORT, SlotId, Unbuilt
 from awgbot.agent.slots.store import SlotRow
@@ -68,11 +68,20 @@ T = TypeVar("T")
 @dataclass
 class Want:
     """Желаемое слота: разделы (нет — нет ключа), отпечатки по `doc.SECTIONS` (пусто — нет), отпечаток документа,
-    причины «не собрано» (ключ есть — причину писать; `None` — снять)."""
+    причины «не собрано» (ключ есть — причину писать; `None` — снять). `blind` — раздел не собран из-за временного
+    отказа чтения: это желаемое — не новый документ, а незнание."""
     sections: dict[SectionName, object] = field(default_factory=dict)
     prints: dict[SectionName, str] = field(default_factory=dict)
     digest: str = ""
     errs: dict[str, Unbuilt | None] = field(default_factory=dict)
+    blind: bool = False
+
+
+def passing(e: BaseException) -> bool:
+    """Чтение отказало на время: служба хоста занята, не ответила или перезапускается."""
+    if isinstance(e, HostRefused):
+        return later(e.refusal) or unsure(e.refusal)
+    return isinstance(e, ApiError) and e.name in ("busy", "timeout", "unavailable")
 
 
 # ── источники ────────────────────────────────────────────────────────────────
@@ -140,10 +149,11 @@ def _keepalive(ctx: Ctx) -> str:
     return ka if _KEEPALIVE.fullmatch(ka) else KEEPALIVE_DEFAULT
 
 
-def _link(ctx: Ctx, row: SlotRow, env: Mapping[EnvKey, str]) -> tuple[LinkConf | None, Unbuilt | None]:
+def _link(ctx: Ctx, row: SlotRow, env: Mapping[EnvKey, str], out: Want) -> tuple[LinkConf | None, Unbuilt | None]:
     try:
         side = ctx.host.slot_side(row.link_if)
     except (HostRefused, ApiError) as e:
+        out.blind |= passing(e)
         if ctx.live.tell_once(f"{row.id}:cfg_side:{e}"):
             log.warning("slots: документ слота %s — шлюзовая сторона линка не прочитана: %s", row.id, e)
         return None, "host"
@@ -174,7 +184,7 @@ def _link(ctx: Ctx, row: SlotRow, env: Mapping[EnvKey, str]) -> tuple[LinkConf |
     return LinkConf(conf=text), None
 
 
-def _uplink(ctx: Ctx, row: SlotRow) -> tuple[UplinkConf | None, bool]:
+def _uplink(ctx: Ctx, row: SlotRow, doc_: Want) -> tuple[UplinkConf | None, bool]:
     """Раздел `uplink` и прошёл ли он проверку шлюза (`False` — не прошёл: причина `conf`). Конфиг не собран
     (нижний отказал) — раздела нет, причина прежняя."""
     pair = ctx.devices.pair(DeviceId(row.device))
@@ -186,6 +196,7 @@ def _uplink(ctx: Ctx, row: SlotRow) -> tuple[UplinkConf | None, bool]:
     try:
         conf = ctx.configs.of_gateway(target.id)
     except Exception as e:                                # noqa: BLE001 — устройство без конфига: раздела нет
+        doc_.blind |= passing(e)
         if ctx.live.tell_once(f"{row.id}:cfg_uplink:{e}"):
             log.warning("slots: документ слота %s — аплинк не собран: %s", row.id, e)
         return None, True
@@ -232,7 +243,7 @@ def admin(ctx: Ctx) -> tuple[Entry, ...] | None:
         return None
 
 
-def watch(ctx: Ctx) -> WatchPut | None:
+def watch(ctx: Ctx, out: Want | None = None) -> WatchPut | None:
     """Раздел `watch` — значения сервера по `WATCH_FROM` и пояс показа
     (имя пояса, которого нет в базе поясов, — пусто: шлюз считает в поясе своего хоста). Хоть одно значение не прочитано или раздел не прошёл бы проверку
     шлюза — раздела нет: своё на шлюзе не трогается."""
@@ -240,6 +251,8 @@ def watch(ctx: Ctx) -> WatchPut | None:
         held = {h.key: json.loads(h.value) for h in ctx.settings.values(list(WATCH_FROM.values()))}
         zone = str(ctx.settings.zone().name)
     except Exception as e:                                # noqa: BLE001 — настройки не прочитаны: раздела нет
+        if out is not None:
+            out.blind |= passing(e)
         if ctx.live.tell_once(f"cfg_watch:{type(e).__name__}"):
             log.warning("slots: настройки наблюдения шлюзам не едут — не прочитаны: %s", e)
         return None
@@ -290,16 +303,17 @@ def want(ctx: Ctx, row: SlotRow) -> Want:
     env, env_err = _env(ctx, row)
     out.errs["env"] = env_err
     if env is None:
+        out.blind = env_err == "host"
         out.prints = {s: "" for s in doc.SECTIONS}
         out.digest = prints.doc_print(out.prints)
         return out
-    link, link_err = _link(ctx, row, env)
+    link, link_err = _link(ctx, row, env, out)
     out.errs["link"] = link_err
-    up, up_ok = _uplink(ctx, row)
+    up, up_ok = _uplink(ctx, row, out)
     if up is not None or not up_ok:
         out.errs["uplink"] = None if up_ok else "conf"
     secs: dict[SectionName, object | None] = {
-        "server": server(ctx), "env": env, "link": link, "watch": watch(ctx), "admin": admin(ctx),
+        "server": server(ctx), "env": env, "link": link, "watch": watch(ctx, out), "admin": admin(ctx),
         "uplink": up}
     out.sections = {k: v for k, v in secs.items() if v is not None}
     out.prints = section_prints(out.sections)

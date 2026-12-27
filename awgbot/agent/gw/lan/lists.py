@@ -61,6 +61,7 @@ def refresh(ctx: Ctx, *, tell: bool = False) -> Lists:
     if why:
         log.warning("шлюз: списки локальной сети не обновились: %s %s", why, detail)
         return Lists(ok=False, why=why, detail=detail)
+    feeds.missed(ctx, False)
     log.info("шлюз: списки локальной сети обновлены")
     return Lists(ok=True)
 

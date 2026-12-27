@@ -125,7 +125,7 @@ def reconcile_on(ctx: Ctx, on: bool | None) -> bool:
     files = local_on(ctx, on, got)
     if files is None:
         return False
-    with ctx.store.tx():
+    with ctx.store.queue_tx():
         ctx.store.put_text(FILES_PRINT, fp)
         base = ctx.store.obj(BASE)
         if not base:
@@ -155,10 +155,10 @@ def outgoing(ctx: Ctx) -> tuple[str, list[list[object]]]:
 
 def push(ctx: Ctx) -> bool:
     """Свои правки серверу пачками по `MAX_EVENTS`; пусто или сессии нет — ничего. Ответ — ушло ли что-нибудь."""
-    with ctx.store.tx():
-        run, events = outgoing(ctx)
-    if not events:
+    if not events_of(pending(ctx)):                # замок записи — только когда есть что отправить
         return False
+    with ctx.store.queue_tx():
+        run, events = outgoing(ctx)
     sent = False
     for i in range(0, len(events), MAX_EVENTS):
         rows: list[Json] = [[x if isinstance(x, (str, int, bool)) else str(x) for x in e]

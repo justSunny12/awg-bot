@@ -123,3 +123,16 @@ def test_an_installer_that_gave_up_before_the_restart_is_answered_without_a_sess
     assert w.p.until(_terminal(w)), "отказавший установщик оставил команду без ответа"
     w.p.halt()
     assert w.scene.acks(UPD_ID)[-1][1:] == ("failed", "not_applied")
+
+
+def test_a_long_download_does_not_eat_the_term_of_the_installer(w):
+    """Архив качался дольше окна запуска: установщик ещё не взял замок — «не встала» откатила бы весь парк."""
+    def answer(target, hold=""):
+        w.scene.clock.shift(seconds=upd_run.SPAWN_GRACE_S + 30)
+    w.scene.updates.reset("apply").answer_with("apply", answer)
+    w.p.word("upd", upd_word())
+    assert w.p.until(_terminal(w))
+    w.p.halt()
+    assert w.scene.acks(UPD_ID)[-1][1:] == ("failed", "not_applied")
+    waited = sum(s for s in w.p.waiter.asked if s == upd_model.BUSY_POLL_S)
+    assert waited >= upd_run.SPAWN_GRACE_S, "загрузка архива засчитана в окно запуска установщика"

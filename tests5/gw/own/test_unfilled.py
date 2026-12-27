@@ -180,9 +180,11 @@ def test_the_tick_neither_writes_the_mark_nor_takes_the_write_lock(tmp_path, mon
     monkeypatch.setattr(Store, "put", rec_put)
     monkeypatch.setattr(Store, "put_text", rec_put_text)
     monkeypatch.setattr(Kernel, "tx", rec_tx)
-    scene.vpn.add("b.example.org")                       # правка мимо агента: такту есть что писать
+    st.api.observe(scene.probe())
+    st.api.tick(None)
+    assert not any(immediate), "такт взял замок записи с первой строки"
+    scene.vpn.add("b.example.org")                       # правка мимо агента: такту есть что писать (очередь — под замком)
     st.api.observe(scene.probe())
     st.api.tick(None)
     assert keys, "опора: такт писал в хранилище"
     assert UNFILLED not in keys, f"такт записал отметку: {keys}"
-    assert not any(immediate), "такт взял замок записи с первой строки"

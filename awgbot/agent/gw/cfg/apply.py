@@ -125,7 +125,9 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
         if name is not None:
             rec["server"] = name
         rec["sections"] = [[s, st] for s, st in states]
-        owed.decided(rec, out, got.link is not None)
+        prior = owed.decided(rec, out, got.link is not None)
+        if prior and not out.failed:
+            changed = [*prior, *(c for c in changed if c not in prior)]
         ctx.store.doc_put(rec)
         if changed or out.notes:
             notes = [reply.note_fields(n) for n in out.notes]

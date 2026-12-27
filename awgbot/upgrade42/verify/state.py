@@ -95,7 +95,7 @@ GATEWAY: Final[Mapping[str, Form]] = {form: f._replace(point=27) for form, f in 
     "gw_lan_lists_fails": Form("st_gw_lan", lambda v, _a: e.Rec({"n": int(v)}), soft=True, to="lists_fails"),
     "gw_own_base": Form("st_gw_own", e.canon, to="base"),
     "gw_own_pending": Form("st_gw_own", e.own_edits, to="pending"),
-    "gw_own_fp": Form("st_gw_own", lambda v, _a: v if re.fullmatch("[0-9a-f]{0,64}", v) else None, to="files_print"),
+    "gw_own_fp": Form("st_gw_own", lambda v, _a: v if re.fullmatch("([0-9a-f]{64})?", v) else None, to="files_print"),
     "gw_own_rej": Form("st_gw_own", e.own_rejected, soft=True, to="rejected"),
     "gw_svc_local": Form("st_gw_svc", e.services, soft=True, to="local"),
     "gw_keep_synced": Form("st_gw_keep", _same, to="synced"),

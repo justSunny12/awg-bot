@@ -10,7 +10,8 @@ from __future__ import annotations
 import pytest
 
 from .._make import link_name
-from ._make import UNDO_NEW_FIRST, UNDO_REPLACE, accepted, link_steps
+from awgbot.agent.slots.join import _accept
+from ._make import UNDO_NEW_FIRST, UNDO_REPLACE, Session, accepted, code_for, first_of, link_steps
 
 
 def _cancel(w, j) -> None:
@@ -73,3 +74,34 @@ def test_a_refused_second_issue_closes_the_first_command(w):
     assert w.slots.join(1) is None, "линк возвращён, а прежняя заявка открыта"
     assert w.slots.join_command(1, old.id) is None
     assert w.slots.get(1).replacing is False
+
+
+def test_a_finished_replacement_over_an_unfinished_one_leaves_no_device_of_the_first_code(w):
+    """Первый код завёл устройство, ключи не встали; вторая замена доведена — «Шлюз N» первого кода с живым пиром и
+    занятым адресом остался бы в списке администратора."""
+    d = w.admin_device("Pi1")
+    w.slot(1, d)
+    accepted(w, kind="replace", slot=1)
+    first = w.slots.get(1).device
+    accepted(w, kind="replace", slot=1)
+    second = w.slots.get(1).device
+    assert len({d, first, second}) == 3
+    ctx = w.built.api._ctx
+    assert _accept.finish(ctx, ctx.parts.join._mem, 1) is True
+    left = {x.id for x in w.devices.all()}
+    assert first not in left and {d, second} <= left
+
+
+def test_a_second_issue_that_did_not_begin_keeps_the_code_of_the_first(w):
+    """Служба хоста занята — шаг не исполнялся: прежняя команда цела, и код с экрана шлюза принимается."""
+    w.slot(1)
+    j = w.issue("replace", 1).join
+    gw = w.gws[1]
+    s = Session(w, gw, 1)
+    eph = first_of(s.send(gw.join_hello(j.id)), "join_eph")
+    w.host_refuse("link.slot_join", "busy", why="job")
+    with pytest.raises(Exception):
+        w.issue("replace", 1)
+    w.host_heal("link.slot_join")
+    with w.acts():
+        assert w.slots.join_code(1, j.id, code_for(gw, eph, j.id)).result == "ok"

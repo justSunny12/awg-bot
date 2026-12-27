@@ -45,6 +45,11 @@ class Store:
     def tx(self) -> ContextManager[object]:
         return self._kernel.tx(owner=MODULE)
 
+    def queue_tx(self) -> ContextManager[object]:
+        """Транзакция очереди правок: замок записи — сразу. Очередь читается и пишется целиком, и правка, добавленная
+        другим потоком между чтением и записью, пропала бы: сверка её больше не увидит — файлы уже те."""
+        return self._kernel.tx(immediate=True, owner=MODULE)
+
     def obj(self, key: str) -> Rec:
         return self._state.obj(key)
 

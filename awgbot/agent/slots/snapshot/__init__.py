@@ -141,7 +141,9 @@ class Part:
         if s is None:
             return
         with self._mem.lock:
-            s.lists_sent, s.own_sent = "", None
+            # раздел env мог выключить транзит и включить снова, а с ним стёрлось и принятое прежде: что шлюз назвал в
+            # приветствии, больше не факт
+            s.lists_have, s.lists_sent, s.svc_have, s.svc_sent, s.own_sent = "", "", None, None, None
         self.deliver(slot)
 
     def _deliver_row(self, row: SlotRow) -> None:

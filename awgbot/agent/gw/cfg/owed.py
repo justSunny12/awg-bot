@@ -80,17 +80,18 @@ def _drop(ctx: Ctx, digest: str, *, same: bool) -> None:
             ctx.store.doc_put(rec)
 
 
-def decided(rec: dict[str, object], out: Outcome, link: bool) -> None:
+def decided(rec: dict[str, object], out: Outcome, link: bool) -> tuple[str, ...]:
     """Окончательный итог документа (в записи вызывающего): ждёт долга — памятка, иначе памятка этого документа
-    прочь."""
+    прочь. Ответ — что сменил прошлый проход того же документа, об этом ещё не сказавший (повтор опередил такт)."""
     if out.owed:
         rec[KEY] = _of(out, link=link, failed=True, had=None)
-        return
+        return ()
     m = memo(rec)
-    if m is not None and m["hash"] == str(out.digest):
-        rec.pop(KEY, None)
-    elif KEY in rec and m is None:
-        rec.pop(KEY, None)
+    if m is not None and m["hash"] != str(out.digest):
+        return ()
+    rec.pop(KEY, None)
+    prior = m["changed"] if m is not None else []           # у памятки отказа перечень пуст
+    return tuple(str(c) for c in prior) if isinstance(prior, list) else ()
 
 
 def pending(ctx: Ctx, out: Outcome, link: bool) -> None:

@@ -8,6 +8,11 @@
 """
 from __future__ import annotations
 
+import threading
+
+import pytest
+
+from awgbot.agent.gw.own import edits
 from awgbot.agent.wire.gwchan import reasons
 
 from ._make import Scene, handler, own_set, own_stand, refusal, synced, watch_tx
@@ -158,3 +163,45 @@ def test_the_host_is_called_outside_any_transaction(tmp_path):
     st.api.edit("ru", ("d.example.org",))
     assert "lan.domain_sync" in scene.ops() and "gw.host.reassert" in scene.ops()
     assert scene.under_tx == [], f"служба хоста позвана внутри транзакции: {scene.under_tx}"
+
+
+@pytest.mark.parametrize("how", ["lists", "host"])
+def test_a_busy_host_is_a_retry_and_not_a_breakage(tmp_path, how):
+    """Помощник своих списков ждёт сборку фидов и выходит «занято»: канон придёт ещё раз по просьбе шлюза."""
+    st, scene, part = own_stand(tmp_path)
+    if how == "lists":
+        scene.ends["landomain"] = ("failed", "lists_busy")
+    else:
+        scene.refuse("lan.domain_sync", "busy", "job")
+    handler(part, "own_set")(own_set({"a.example.org": "vpn"}, ver=1, upto=("", 0)))
+    ack = scene.said("own_ack")[-1]
+    assert ack["ok"] is False and reasons.parse_reason("own", ack.get("why")).c == "host"
+    assert scene.notes()[-1] == "io"
+    own, checks = st.api.observe(scene.probe())
+    assert own.sync != "failed" and all(c.ok is not False for c in checks), "«занято» записано поломкой"
+
+
+def test_an_edit_made_while_the_queue_is_being_sent_is_not_lost(tmp_path, monkeypatch):
+    """Очередь читается и пишется целиком: правка другого потока ждёт замка, а не ложится между чтением и записью."""
+    st, scene, part = own_stand(tmp_path)
+    synced(st, scene, part, {"a.example.org": "vpn"})
+    scene.online = False
+    st.api.edit("add", ["b.example.org"])
+    ctx = part._ctx
+    done = threading.Event()
+    side = threading.Thread(target=lambda: (st.api.edit("add", ["c.example.org"]), done.set()), daemon=True)
+    read = edits.outgoing
+
+    def slow(c):
+        got = edits.pending(c)
+        side.start()
+        early = done.wait(0.5)                           # правка рядом: ждёт замка — не успеет
+        monkeypatch.setattr(edits, "outgoing", read)
+        edits.pending_set(c, got)                        # запись прочитанного — как у `sent_at`
+        assert not early, "правка легла между чтением и записью очереди"
+        return read(c)
+    monkeypatch.setattr(edits, "outgoing", slow)
+    edits.push(ctx)
+    side.join(10)
+    names = {str(e[1]) for e in edits.events_of(edits.pending(ctx))}
+    assert {"b.example.org", "c.example.org"} <= names

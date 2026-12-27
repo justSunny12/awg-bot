@@ -330,3 +330,19 @@ def test_the_smb_tick_is_woken_by_devices(w):
 def test_the_smb_tick_runs_first_at_the_start(w):
     """Записи резолвера администратора производны от базы: после её смены без агента — ставятся на старте."""
     assert w.sched("slots").jobs["slots.smb"].at_start is True, "первая сверка записей — не на старте агента"
+
+
+def test_after_an_applied_env_the_records_go_again_even_empty(w):
+    """Раздел env мог выключить транзит и включить снова: записи на шлюзе стёрты вместе с ним."""
+    near, far = _gw(w, 1, LAN1), _gw(w, 2, LAN2)
+    _offer(near, NAS)
+    _applied(w, far, 2)
+    sent = far.all("peer_svc")
+    assert sent and sent[-1].body["items"]
+    far.send("peer_svc_ack", {"hash": sent[-1].body["hash"], "ok": True, "n": 1})
+    far.settle()
+    start = len(far.got)
+    w.built.api._ctx.parts.gw.resend(2)
+    far.settle()
+    again = [m for m in far.got[start:] if m.kind == "peer_svc"]
+    assert [m.body["hash"] for m in again] == [sent[-1].body["hash"]]

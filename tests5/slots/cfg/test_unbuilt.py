@@ -14,8 +14,12 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
+
 from awgbot.agent.configs.model import Config
 from awgbot.agent.slots import model as m
+from awgbot.agent.wire.gwchan.reasons import Reason
+from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Port
 from tests5.people.devices._make import NEXT
 
@@ -137,3 +141,25 @@ def test_an_unread_twin_handshake_does_not_name_the_slot(w):
     _window(w)
     w.peers_fail("show")
     assert w.slots.old_uplink() == []
+
+
+@pytest.mark.parametrize("part", ["link", "uplink"])
+def test_a_section_unread_for_a_moment_is_not_a_new_document(w, part):
+    """Шлюз окончательно отверг раздел; служба хоста на миг занята — без раздела документ был бы «другим»: шлюз забыл
+    бы свой отказ и погнал бы неудавшуюся транзакцию снова, а сервер стёр бы запись отказа."""
+    w.usable_slot(1)
+    s = Sess(w, 1)
+    d = first_doc(s)
+    settled(s, d)
+    s.ack(d, applied=["env"], failed={"uplink": Reason("uplink_down", n=60)})
+    s.settle()
+    was = w.slots.cfg(1)
+    start = len(s.got)
+    if part == "link":
+        w.host_refuse("link.slot_side", "busy", why="job")
+    else:
+        w.low.configs.reset("of_gateway").raises("of_gateway", ApiError("unavailable", {"via": "core"}))
+    w.slots.channel_touch(1)
+    got = w.slots.cfg(1)
+    assert [m.kind for m in s.got[start:] + s.settle() if m.kind == "cfg"] == []
+    assert (got.gen, got.failed) == (was.gen, was.failed), "миг молчания службы хоста — новое поколение документа"

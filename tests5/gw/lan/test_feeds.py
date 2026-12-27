@@ -231,3 +231,50 @@ def test_an_unread_lists_state_keeps_the_old_path(tmp_path):
     assert scene.feeds == {"domains.lst": DOMAINS.encode(), "nets.lst": NETS.encode()}
     (ack,) = scene.said("lists_ack")
     assert ack["ok"] is True
+
+
+def _no_feed(scene: Scene) -> None:
+    scene.lists_state = replace(scene.lists_state, domains=0)
+
+
+def test_feeds_erased_with_the_transit_are_not_held_and_the_same_ones_are_applied_again(tmp_path):
+    """Транзит выключили и включили: фида на диске нет, а запись о доставке цела. Назови шлюз прежний отпечаток —
+    сервер ответил бы «у тебя уже это», и сайты шли бы мимо туннеля до смены фидов."""
+    st, scene, part = lan_stand(tmp_path)
+    handler(part, "lists")(lists_word())
+    _no_feed(scene)
+    assert part.hello().get("lists_hash") == ""
+    handler(part, "lists")(lists_word())
+    assert scene.lists_runs == [True, True], "те же фиды не применены, хотя на диске их нет"
+    assert scene.said("lists_ack")[-1]["ok"] is True
+
+
+def test_an_unread_state_of_the_lists_keeps_the_known_print(tmp_path):
+    st, scene, part = lan_stand(tmp_path)
+    handler(part, "lists")(lists_word())
+    scene.refuse("lan.lists_state")
+    assert part.hello().get("lists_hash") == feeds_hash(DOMAINS, NETS), "«не узнать» — не «фида нет»"
+
+
+def test_the_own_job_works_while_the_brought_feeds_did_not_stand(tmp_path):
+    """Сервер то же за сессию второй раз не шлёт: не встало из-за службы хоста — обновляет своя задача, один раз."""
+    st, scene, part = lan_stand(tmp_path)
+    handler(part, "lists")(lists_word())
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs == [True], "опора: фиды возит канал — своя задача молчит"
+    scene.lists_end = ("failed", None)
+    handler(part, "lists")(lists_word("ipset=/other.example.org/vpn_domains\n"))
+    scene.lists_end = ("ok", None)
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs == [True, True, False], "привезённое не встало, а своя задача молчит"
+    st.tick("gw.lan.lists")
+    assert len(scene.lists_runs) == 3, "после своего обновления задача не замолчала"
+
+
+def test_without_the_helper_the_own_job_is_not_woken(tmp_path):
+    st, scene, part = lan_stand(tmp_path)
+    handler(part, "lists")(lists_word())
+    scene.lists_state = replace(scene.lists_state, lists_helper=False)
+    handler(part, "lists")(lists_word("ipset=/other.example.org/vpn_domains\n"))
+    st.tick("gw.lan.lists")
+    assert scene.lists_runs == [True], "помощника нет — и своей задаче обновлять нечем"

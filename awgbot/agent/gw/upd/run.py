@@ -204,6 +204,10 @@ def apply(ctx: Ctx, cmd: Rec, step: ReleaseRef) -> Why | None:
         # до следующей сессии канала: неудача установки — сразу, ответом серверу
         _failed(ctx, cmd, Why("install", detail=str(e) or type(e).__name__))
         return None
+    with ctx.lock:
+        if _same(ctx, cmd, "applying"):                   # сроки — от отдачи установщику, загрузка архива в них не входит
+            with ctx.store.tx():
+                ctx.store.put({**ctx.store.cmd(), "applied_at": ctx.now()})
     log.info("набор: ступень %s отдана установщику — он перезапустит агента", step.tag)
     return None
 
