@@ -24,7 +24,6 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwJoinCB
 from awgbot.bot.gateways import joining, present
 from awgbot.bot.keyboards.gateways import joining as kb
-from awgbot.bot.place import Place
 from awgbot.bot.states import GatewayJoinCode
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
