@@ -315,7 +315,7 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_health_resource_recovered: ("cpu", "ram", "disk"),
     evt_health_startup_remarks: (),
     evt_service_admin_access_changed: ("added", "replaced"),
-    evt_service_settings_refused: ("start", "edit"),
+    evt_service_settings_refused: ("start", "edit", "fixed"),
 }
 
 
