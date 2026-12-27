@@ -12,8 +12,8 @@
 возвращает сообщение с командой, прочитанной заново. Исход неизвестен — «не вышло» не говорится.
 
 Прежнее устройство после замены — вопрос под итогом, он же и подтверждение: «🗑 Удалить» снимает устройство, «Оставить»
-убирает кнопки. Устройства уже нет — кнопки убираются; оно снова шлюз, у друга или у другого профиля — вопрос устарел:
-удаляют его из карточки.
+убирает кнопки. Устройства уже нет — кнопки убираются; оно снова шлюз, у друга, у другого профиля или под его номером
+уже другое имя (переименовано, база из чужой копии) — вопрос устарел: удаляют его из карточки.
 """
 from __future__ import annotations
 
@@ -289,7 +289,7 @@ async def on_former(cb: CallbackQuery, callback_data: GwFormerCB, who: Who, db: 
             await _former(cb, link, slot, words.former_kept(d.name, n))
             await cb.answer()
             return
-        if d.gateway or d.holder is not None or who.profile is None or int(d.profile) != int(who.profile):
+        if kb.sign(d.name) != callback_data.sign or d.gateway or d.holder is not None or who.profile is None or int(d.profile) != int(who.profile):
             await _gone(cb, words.FORMER_TAKEN)
             return
         await link.of(devices_api.Api, "devices").remove(n)

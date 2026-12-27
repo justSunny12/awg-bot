@@ -98,6 +98,8 @@ def test_without_the_record_the_defaults_act_and_it_is_said(tmp_path):
     _break(other)
     other.load()
     assert other.files.get(STEP) == STEP.default and _rows(other) == {("agent/health.yaml", ""): False}
+    again = _make.restart(other)
+    assert _rows(again) == {("agent/health.yaml", ""): False}, "запись уже есть, но из этого файла в ней ничего нет"
 
 
 def test_a_key_removed_from_a_whole_file_is_not_raised_from_the_record(tmp_path):

@@ -47,6 +47,15 @@ class MergeError(KernelError):
     раскладки назван дважды. Результата нет."""
 
     why = "merge"
+    detail: str = ""                                  # машинное слово причины для человека (`render/restore`); пусто — нет
+
+
+class LiveSettings(MergeError):
+    """Живой файл настроек `name` не разбирается: факты этого хоста из него не взять."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"живой файл настроек {name} не разбирается — почини его и повтори")
+        self.detail = f"settings {name}"
 
 
 @dataclass(frozen=True)
@@ -201,5 +210,5 @@ def run(kernel: Kernel, modules: Sequence[Built[object]], m: Merging) -> None:
                     step(m)
 
 
-__all__ = ["DROP", "Fate", "Ids", "KEEP", "Kind", "Lost", "MergeError", "MergePhase", "Merging", "Side", "TAKE",
+__all__ = ["DROP", "Fate", "Ids", "KEEP", "Kind", "LiveSettings", "Lost", "MergeError", "MergePhase", "Merging", "Side", "TAKE",
            "decide", "keys", "rule", "run"]

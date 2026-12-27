@@ -81,6 +81,14 @@ async def test_a_silent_host_service_is_unknown_and_the_rest_is_said_to_be_unche
     assert "&lt;failed&gt;" in shown and "<failed>" not in shown
 
 
+async def test_sizes_that_were_not_read_are_unknown_and_not_a_personal_list(sockdir):
+    """Служба хоста замолчала на размерах наборов: проверка `set` без имени набора — не «личный список в порядке»."""
+    silent = _check("set", "unknown", "core", names={"op": "nft.sizes", "code": "timeout"})
+    shown = await _shown(sockdir, [*FINE[:-2], silent])
+    assert words.verdict(silent) in shown and words.CUT in shown
+    assert words.FINE not in shown and words.OWN not in shown
+
+
 async def test_a_failed_selfcheck_ends_the_list(sockdir):
     bad = _check("selfcheck", "fail", "selfcheck", names={"layer": "no_nat", "net": "10.8.0.0/24"})
     shown = await _shown(sockdir, [FINE[0], bad])

@@ -219,7 +219,8 @@ async def build(link: Link, chat: int, event: Event, note: Note) -> Note:
         end, prev = words.done(ref.name, ref.slot, str(ref.fields.get("version") or "")), ref.fields.get("prev")
         if isinstance(prev, dict) and prev.get("id"):
             n = int(prev["id"])
-            end += words.ask_former(str(prev.get("name") or ""), n) + kb.former(n, ref.slot)
+            name = str(prev.get("name") or "")
+            end += words.ask_former(name, n) + kb.former(n, ref.slot, name)
         return Note(end, note.markup, note.silent)
     if variant not in _WITH_COMMAND:                        # код принят, линк на постоянных ключах — ещё не итог
         return Note(words.accepted(ref.name, ref.slot), None, note.silent)

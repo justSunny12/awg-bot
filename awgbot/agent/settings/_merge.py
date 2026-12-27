@@ -12,7 +12,7 @@ import io
 from typing import Any, Mapping, Sequence
 
 from awgbot.agent.kernel.conf import Table, place
-from awgbot.agent.kernel.merging import MergeError, Merging
+from awgbot.agent.kernel.merging import LiveSettings, MergeError, Merging
 from awgbot.agent.settings.model import Setting
 
 AGENT_PART = "agent/"
@@ -65,7 +65,7 @@ def step(decls: Mapping[str, Setting[object]], table: Table, m: Merging) -> None
         raw = m.copy.get(name)
         if raw is not None:
             if name in broken:
-                raise MergeError(f"живой файл настроек {name} не разбирается — почини его и повтори")
+                raise LiveSettings(name)
             m.put(name, merged(raw, mine, live.get(name) or {}, same=m.same))
 
 

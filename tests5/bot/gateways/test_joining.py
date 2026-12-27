@@ -24,6 +24,7 @@ from awgbot.bot.events.compose import Note
 from awgbot.bot.gateways import joining
 from awgbot.bot.handlers.admin.gateways import common
 from awgbot.bot.handlers.admin.gateways import joining as handler
+from awgbot.bot.keyboards.gateways import joining as join_kb
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
@@ -364,7 +365,7 @@ async def test_the_message_of_the_join_takes_the_prompt_of_the_menu_away(sockdir
 
 PREV, PREV_NAME, ADM = 40, "Вега <b> (прежнее)", 5
 WITH_DEVICES = {**SERVED, "devices": (devices_api.Api, ("get", "remove"))}
-DROP, KEEP = (GwFormerCB(action=a, device=PREV, slot=2) for a in ("drop", "keep"))
+DROP, KEEP = (GwFormerCB(action=a, device=PREV, slot=2, sign=join_kb.sign(PREV_NAME)) for a in ("drop", "keep"))
 
 
 def _answers(shown: str) -> list[str]:
@@ -419,7 +420,7 @@ async def test_the_former_device_kept_stays_under_its_name(sockdir, held):
         assert _on(h)[-1] == words.done(VEGA.name, 2, "") + words.former_kept(PREV_NAME, PREV) and _answers(_on(h)[-1]) == []
 
 
-@pytest.mark.parametrize("now", [{"gateway": True}, {"holder": 9}, {"profile": 77}])
+@pytest.mark.parametrize("now", [{"gateway": True}, {"holder": 9}, {"profile": 77}, {"name": "Ноутбук"}])
 async def test_a_former_device_already_in_use_is_not_removed_from_an_old_message(sockdir, held, now):
     async with stand(sockdir, served=WITH_DEVICES) as h:
         devices = _former(h, held, **now)

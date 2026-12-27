@@ -70,7 +70,6 @@ class Sweeper:
         self._from: dict[str, str] = {}                # ключ → файл, где принятое лежало
         self._refused: dict[str, set[str]] = {}     # файл → ключи, чьё значение в нём не принято
         self._broken: frozenset[str] = frozenset()     # файлы, не разобранные последней сверкой
-        self._known: set[str] = set()                  # файлы, о которых есть принятое: разобраны или есть запись
         self._swept = False                            # первая сверка процесса прошла
         self._seen: dict[str, dict[str, object]] | None = None   # содержимое файлов, прочитанное последней сверкой
 
@@ -222,8 +221,8 @@ class Sweeper:
             for name in contents:
                 self._refused[name] = refused[name]                  # сломанный файл — прежние отметки
             self._broken, self._swept = frozenset(broken), True
-            self._known |= set(contents) if held_before is None else {*contents, *broken}
-            kept = tuple(replace(f, kept=f.key in self._accepted if f.key else f.file in self._known) for f in flaws)
+            held = set(self._from.values())                      # файлы, из которых принято хоть одно действующее значение
+            kept = tuple(replace(f, kept=f.key in self._accepted if f.key else f.file in held) for f in flaws)
             self._seen = _snapshot(contents)
         changed = tuple(k for k, v in accepted.items() if prev.get(k, self._decls[k].default) != v)
         absent: tuple[str, ...] = ()

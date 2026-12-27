@@ -53,7 +53,7 @@ def named(name: str, taken: frozenset[str]) -> str:
 def mark(ctx: Ctx, rec: Mapping[str, Json]) -> None:
     """Дать прежнему устройству отличимое имя. Отказ — строка журнала: сопряжения он не срывает."""
     got = of(ctx, rec)
-    if got is None:
+    if got is None or not got.name:                      # без имени устройство и так отличимо — адресом
         return
     taken = frozenset(d.name for d in ctx.devices.of_profile(got.profile) if d.id != got.id)
     try:

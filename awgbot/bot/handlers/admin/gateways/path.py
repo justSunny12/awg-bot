@@ -39,8 +39,8 @@ LIMIT_S: Final = 30.0                    # с молчащим шлюзом — 
 
 
 def _own(c: Check) -> bool:
-    """Набор личного списка: пустой — не поломка."""
-    return c.code == "set" and c.names.set != BASE_SET
+    """Набор личного списка: пустой — не поломка. Имени нет — размеры не прочитались: это не список, а «не узнать»."""
+    return c.code == "set" and c.names.set not in (None, BASE_SET)
 
 
 def _worst(checks: list[Check]) -> Check | None:

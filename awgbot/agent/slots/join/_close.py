@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal, Mapping
 
 from awgbot.agent.access.model import DeviceId
@@ -263,12 +264,16 @@ def tick(ctx: Ctx, mem: _rec.Mem) -> None:
             if mark(ctx, rec, "stuck"):
                 closing(ctx, mem, slot)
         elif state == "linked" and _rec.older(ctx, rec.get("linked_at") or rec.get("expires"), _rec.STALE_LINKED_S):
+            stale = False
             with ctx.live.lock:
                 cur = _rec.get(ctx, slot)
                 if cur.get("id") == rec.get("id") and cur.get("state") == "linked":
+                    stale = True
                     with ctx.store.tx():
                         _rec.put(ctx, slot, None)
                         _rec.failed(ctx, "stale", cur)
+            if stale:                                     # заведённое кодами прежних команд слота — как у доведённого
+                _slot.later("устройства прежних команд", partial(drop_made, ctx, cur))
 
 
 __all__ = ["Back", "back_of", "close", "closing", "mark", "revert", "revert_view", "tick", "told", "touch"]

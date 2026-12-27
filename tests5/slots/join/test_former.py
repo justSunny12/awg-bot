@@ -119,3 +119,17 @@ def test_the_name_taken_by_another_device_of_the_admin_is_not_repeated(w):
     w.admin_device(named("Pi1", frozenset()))
     _linked(w)
     assert _name(w, d) == named("Pi1", frozenset({named("Pi1", frozenset())}))
+
+
+def test_a_replacement_without_its_end_for_a_day_leaves_no_device_of_an_unfinished_code(w):
+    """Замена состоялась, итога агента нет: «Шлюз N» первой, недоведённой команды не остаётся рядом с действующим."""
+    d = _replaced(w)
+    first = w.slots.get(1).device
+    accepted(w, kind="replace", slot=1)
+    second = w.slots.get(1).device
+    _linked(w)
+    w.clock.shift(hours=24, seconds=60)
+    w.tick("slots.terms")
+    assert w.events("slots").of("evt_gateway_join_failed")[-1].variant == "stale"
+    left = {x.id for x in w.devices.all()}
+    assert first not in left and {d, second} <= left

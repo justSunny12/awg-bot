@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import zlib
 from typing import Final
 
 from awgbot.bot.callbacks import GwFormerCB, GwJoinCB
@@ -43,10 +44,15 @@ def asking(slot: int, jid: str) -> str:
                     rich.button(chat.NO, at(BACK, slot, jid)))
 
 
-def former(device: int, slot: int) -> str:
+def sign(name: str) -> str:
+    return f"{zlib.crc32(name.encode()):08x}"
+
+
+def former(device: int, slot: int, name: str) -> str:
     """Под вопросом о прежнем устройстве: опасное слева, «Оставить» справа."""
-    return rich.row(rich.button(device_terms.DELETE, GwFormerCB(action=DROP, device=device, slot=slot).pack(), "danger"),
-                    rich.button(words.KEEP, GwFormerCB(action=KEEP, device=device, slot=slot).pack()))
+    def at(action: str) -> str:
+        return GwFormerCB(action=action, device=device, slot=slot, sign=sign(name)).pack()
+    return rich.row(rich.button(device_terms.DELETE, at(DROP), "danger"), rich.button(words.KEEP, at(KEEP)))
 
 
-__all__ = ["BACK", "CANCEL", "CANCEL_YES", "CODE", "DROP", "KEEP", "asking", "at", "former", "main", "typing"]
+__all__ = ["BACK", "CANCEL", "CANCEL_YES", "CODE", "DROP", "KEEP", "asking", "at", "former", "main", "sign", "typing"]

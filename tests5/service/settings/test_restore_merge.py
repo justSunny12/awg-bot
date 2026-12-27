@@ -18,6 +18,7 @@ from awgbot.agent.kernel.conf import Files, place
 from awgbot.agent.kernel.merging import MergeError
 from awgbot.agent.peers.model import SUBNET_PREFIX
 from awgbot.agent.settings import _merge, model
+from awgbot.render.restore import restore_why
 from tests5.fixtures.restore420 import scenarios as S
 from tests5.service.backups import _corpus as C
 
@@ -82,8 +83,9 @@ def test_a_live_file_that_does_not_parse_fails_the_merge_and_is_named(tmp_path):
 
     def live(etc):
         (etc / name).write_text("network: [\n", encoding="utf-8")
-    with pytest.raises(MergeError, match=name):
+    with pytest.raises(MergeError, match=name) as e:
         C.merge(tmp_path / "a", S.by_name("clean_same"), files={name: copy}, etc=live)
+    assert name in restore_why("merge", e.value.detail), "человеку не сказано, какой файл чинить"
     assert name not in C.merge(tmp_path / "b", S.by_name("clean_same"), files={}, etc=live).m.files
 
 

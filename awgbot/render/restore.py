@@ -213,6 +213,7 @@ WHY_UNNAMED: Final = "причина не названа"
 # слияние сверило план заново, а он разошёлся с тем, что человек видел в вопросе (`merge` + «plan changed»)
 PLAN_CHANGED: Final = "с момента вопроса изменились шлюзы или база — запусти восстановление заново"
 _PLAN_CHANGED_DETAIL: Final = "plan changed"
+_SETTINGS_DETAIL: Final = "settings "                  # `merge`: живой файл настроек не разбирается; дальше — его имя
 
 
 def restore_why(code: str, detail: str = "") -> str:
@@ -220,6 +221,8 @@ def restore_why(code: str, detail: str = "") -> str:
     перечня — `WHY_UNNAMED`."""
     if code == "merge" and detail == _PLAN_CHANGED_DETAIL:
         return PLAN_CHANGED
+    if code == "merge" and detail.startswith(_SETTINGS_DETAIL):
+        return f"файл настроек {detail[len(_SETTINGS_DETAIL):]} на этом сервере не разбирается — исправь его и повтори; изменения отменены"
     return RESTORE_WHY.get(code, WHY_UNNAMED)
 
 

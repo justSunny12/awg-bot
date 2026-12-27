@@ -41,7 +41,7 @@ def _up(st: Stand) -> None:
     assert not st.journal.exists() and st.leftovers() == [], st.leftovers()
 
 
-@pytest.mark.parametrize("code, detail", [("merge", "plan changed"), ("decrypt", "DUMMY why")])
+@pytest.mark.parametrize("code, detail", [("merge", "plan changed"), ("merge", "settings agent/network.yaml"), ("decrypt", "DUMMY why")])
 def test_the_refusal_of_the_entry_is_told_in_words_after_its_log(st, code, detail):
     st._entry(f'''echo "INFO DUMMY entry log" >&2
 echo '{{"code": "{code}", "detail": "{detail}"}}' >&2
