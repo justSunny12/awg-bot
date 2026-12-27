@@ -64,6 +64,21 @@ def test_success_replaces_data_and_files_and_reports_in_the_contract_form(st):
     _parts_up(st)
 
 
+@pytest.mark.parametrize("how", ["ok", "refused", "foreign"])
+def test_the_mark_of_the_installer_does_not_outlive_the_restore(st, how):
+    """Номер процесса в оставшейся отметке достанется другому, и служба хоста будет считать установку идущей; чужую
+    отметку сценарий не трогает."""
+    mark = st.core_state / "update-running"
+    mark.write_text("1\n")
+    if how == "refused":
+        st.entry_refuses("bad_copy")
+    own = 'UPDATE_RUNNING="$CORE_STATE_DIR/update-running"\n'
+    lock = "return 1" if how == "foreign" else 'echo $$ > "$UPDATE_RUNNING"; UPDATE_LOCK_MINE=1'
+    r = st.run(extra=own + f"update_lock() {{ {lock}; }}")
+    assert (r.returncode == 0) is (how == "ok"), r.stdout + r.stderr
+    assert mark.exists() is (how == "foreign")
+
+
 def test_only_the_product_link_sides_from_the_copy_are_laid_in_root(st):
     """Из /root копии ложатся только выданные стороны линков продукта; файл администратора с похожим именем — нет."""
     st.entry_ok({"awg/awg0.conf": CONF_NEW.encode(), "bot/display.yaml": b"DUMMY: copy\n",

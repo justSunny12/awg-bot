@@ -332,6 +332,9 @@ restore_exit() {  # ловушка сценария: по журналу — о�
     RESTORE_PHASE=""
     restore_result "${RESTORE_CODE:-ok}"
     restore_cleanup
+    # своя отметка установщика — прочь: процесс кончился, а его номер позже достался бы другому, и служба хоста считала
+    # бы установку идущей
+    update_mark_clear
     return "$rc"
 }
 

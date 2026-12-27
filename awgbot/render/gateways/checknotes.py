@@ -33,6 +33,26 @@ def port53(names: Sequence[str]) -> str:
             "затем «🚑 Восстановить»")
 
 
+# почему обвязка не поставила локальную сеть (`core.link.model.LanFail`); порт 53 — со своими данными (`port53`)
+LAN_FAIL: Final[Mapping[str, str]] = {
+    "lan_busy": "списки локальной сети не обновились за 2 минуты — жду следующей попытки",
+    "lan_no_subnet": "локальная подсеть не задана — задай её в «🗺 Подсети» карточки шлюза",
+    "lan_no_addr": "у шлюза нет адреса из локальной подсети — проверь его сеть и «🗺 Подсети»",
+    "lan_no_uplink": "аплинк шлюза не известен",
+    "pkg_install": "пакеты для локальной сети не установились",
+    "nft_rejected": "таблица локальной сети не применилась",
+    "lan_table": "таблица локальной сети не применилась",
+    "dnsmasq_test": "резолвер не принял свою конфигурацию",
+    "dnsmasq_down": "резолвер не запустился",
+}
+
+
+def lan_fail(names: Sequence[str]) -> str:
+    """Отказ локальной сети словами (сырой текст) по пояснению `failed`: код, у порта 53 — имя и адрес; иное — пусто."""
+    code = names[0] if names else ""
+    return port53(names) if code == "lan_port53" else LAN_FAIL.get(code, "")
+
+
 Said = Callable[[Note, "Clock | None"], str]
 
 
@@ -67,9 +87,10 @@ def _silent(n: Note, clock: Clock | None) -> str:
 
 
 def _failed(n: Note, _clock: Clock | None) -> str:
-    """Порт 53 занят чужим — слова уведомления о VPN за шлюзом; иное — что не удалось, именами."""
-    if n.names and n.names[0] == "lan_port53":
-        return html.escape(port53(n.names), quote=False)
+    """Отказ локальной сети — теми же словами, что в уведомлении о VPN за шлюзом; иное — что не удалось, именами."""
+    said = lan_fail(n.names)
+    if said:
+        return html.escape(said, quote=False)
     return _with("сбой:", _names)(n, _clock) if n.names else "сбой"
 
 
@@ -89,7 +110,8 @@ NOTES: Final[Mapping[str, Said]] = {
     "absent": _with("не найдено:", _names),
     "subnet_missing": _with("нет подсети пользователей", _names),
     "subnet_unknown": _same("подсеть пользователей не узнать"),
-    "missing": lambda n, c: _with("нет:", _names)(n, c) if n.names else _with("не хватает:", _number)(n, c),
+    "missing": lambda n, c: _with("нет:", _names)(n, c) if n.names else
+    "не поставлены" if n.number is None else _with("не хватает:", _number)(n, c),
     "foreign_drop": _with("чужая политика пересылки", _names),
     "disabled": _with("автозапуск выключен:", _names),
     "no_uplink": _same("аплинка нет"),
@@ -134,4 +156,4 @@ def note(n: Note | None, clock: Clock | None = None) -> str:
     return "" if said is None else said(n, clock)
 
 
-__all__ = ["NOTES", "Note", "note", "port53"]
+__all__ = ["LAN_FAIL", "NOTES", "Note", "lan_fail", "note", "port53"]

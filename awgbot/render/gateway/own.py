@@ -41,17 +41,17 @@ class _Note:
 
 
 def check_words(c: object) -> str:
-    """Проверка из поля события словами (HTML): «имя — пояснение»; порт 53 занят чужим процессом — одними словами: беда
-    одна, а называют её и обвязка, и резолвер. Незнакомый код (шлюз новее) — общим словом, без пояснения — одно имя."""
+    """Проверка из поля события словами (HTML): «имя — пояснение»; отказ локальной сети — одними словами: беда
+    одна, а называют её и обвязка, и таблица, и резолвер. Незнакомый код (шлюз новее) — общим словом, без пояснения — одно имя."""
     if not isinstance(c, Mapping):
         return esc(checks.OTHER)
     names = tuple(n.strip() for n in str(c.get("names") or "").split(",") if n.strip())
     number = c.get("number")
     note = _Note(str(c.get("note") or ""), names, number if isinstance(number, int) else None)
-    if note.code == "failed" and names[:1] == ("lan_port53",):
-        # пустого имени процесса в перечне не видно: адрес — всегда последним
-        full = tuple(n.strip() for n in str(c.get("names")).split(","))
-        return esc(checknotes.port53(full))
+    # пустого имени процесса, державшего порт 53, в перечне не видно: адрес — всегда последним
+    lan = checknotes.lan_fail([n.strip() for n in str(c.get("names") or "").split(",")]) if note.code == "failed" else ""
+    if lan:
+        return esc(lan)
     said = checknotes.note(note)
     name = esc(checks.name(str(c.get("code") or "")))
     return f"{name} — {said}" if said else name

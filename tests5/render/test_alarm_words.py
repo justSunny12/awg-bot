@@ -15,6 +15,7 @@ import pytest
 
 from awgbot.agent.gw.lan.model import RefreshWhy
 from awgbot.agent.gw.model import NoteCode
+from awgbot.core.link.model import LanFail
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
 from awgbot.render import backup, events, regional, service
@@ -64,6 +65,20 @@ def test_the_same_trouble_named_twice_is_said_once():
     one = {"code": "transit", "note": "failed", "names": "lan_port53, named, 192.0.2.10"}
     got = _shown(ALARMS[1], {"checks": [one, {**one, "code": "resolver"}]})
     assert got.count("192.0.2.10") == 1
+
+
+@pytest.mark.parametrize("code", sorted(set(get_args(LanFail)) - {""}))
+def test_a_refusal_of_the_local_network_is_said_with_words_and_once(code):
+    """Обвязка и таблица называют одну причину: в тревоге она одна и словами, а не кодом."""
+    checks_ = [{"code": c, "note": "failed", "names": code} for c in ("transit", "lan_table")]
+    got = _shown(ALARMS[1], {"checks": checks_})
+    said = html.escape(checknotes.lan_fail([code]), quote=False)
+    assert said and got.count(said) == 1 and code not in got and ";" not in got
+
+
+def test_lists_that_are_not_there_do_not_end_with_an_empty_list():
+    got = _shown(ALARMS[1], {"checks": [{"code": "lists", "note": "missing"}]})
+    assert checks.name("lists") in got and not got.rstrip().endswith(":")
 
 
 # ── питание, списки, РФ-доступ, копия ────────────────────────────────────────
