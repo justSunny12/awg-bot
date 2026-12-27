@@ -33,7 +33,7 @@ ALIVE = tuple(SlotHealth(slot=n, standing="alive", verdict="ok", bad_for=0, down
               for n in (1, 2))
 SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "slots": (slots_api.Api, ("list", "get")),
-    "routing": (routing_api.Api, ("engine", "active", "slots")),
+    "routing": (routing_api.Api, ("engine", "active", "slots", "doctor")),
 }
 ANSWERS: dict[str, dict[str, Any]] = {
     "slots": {"list": [ORION, VEGA]},

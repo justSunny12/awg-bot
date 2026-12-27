@@ -1,6 +1,6 @@
 """«🔑 Ключи линка» администратора — эталоны на стенде двух ролей: шлюзы подключены сопряжением; один — сразу вопрос над
 «🔧 Сервисом», два — выбор с подписью места, вопрос у активного (без резерва, с лежащим и с живым резервом) и у
-резервного, смена, уже идущая у этого и у другого шлюза, «Отмена», начало смены на связи и без неё. Карточка
+резервного, смена, которая ждёт этот и другой шлюз, — вопросом об отзыве, отзыв и строка карточки, «Отмена», начало смены на связи и без неё. Карточка
 устройства-шлюза без слота — на стенде одной роли: отметку шлюза ставит исполнитель модуля устройств, как его ставит
 модуль слотов.
 
@@ -16,8 +16,9 @@ import pytest
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.slots import api as slots_api
-from awgbot.bot.callbacks import CancelCB, DeviceCB
+from awgbot.bot.callbacks import CancelCB, DeviceCB, GwSlotCB
 from awgbot.bot.keyboards.gateways import rekey as kb
+from awgbot.bot.keyboards.gateways import terms as gwkb
 from tests5.bot.screens.kit import catalog
 from tests5.bot.screens.kit import world as W
 from tests5.bot.screens.kit import world_admin as A
@@ -35,6 +36,7 @@ HOME = (start(""),)
 PICK = press(kb.at(kb.PICK).pack())
 ASK1, ASK2 = press(kb.at(kb.ASK, 1).pack()), press(kb.at(kb.ASK, 2).pack())
 YES1 = press(kb.at(kb.YES, 1).pack())
+RECALL1 = press(kb.at(kb.RECALL_YES, 1).pack())
 CHOICE = (*HOME, PICK)
 
 
@@ -64,7 +66,7 @@ def _down(world: PairWorld) -> PairWorld:
 
 
 # у 4.2.0 не было: совет при живом резерве он давал на экране выбора, отдельного эталона вопроса с советом не было
-ADDED = {"adm.lk.ask.live"}
+ADDED = {"adm.lk.ask.live", "adm.lk.recall", "adm.lk.recall.card"}
 REMOVED = {
     # агента шлюза ниже нужной версии в 5.0.0 нет: шлюз другой линии выпусков — отказ `line`, проверен поведением
     "adm.lk.yes.refused",
@@ -84,8 +86,11 @@ CASES: tuple[tuple[Shot, PairWorld, int, PairWorld | None, bool], ...] = (
     (_shot("adm.lk.ask.reserve", (ASK2,), CHOICE), TWO, 2, None, False),
     (_shot("adm.lk.ask.live", (ASK1,), CHOICE, "активный шлюз при живом резерве — совет сначала сделать активным резерв"),
      TWO, 2, None, False),
-    (_shot("adm.lk.ask.busy", (ASK1,)), ONE, 1, _rekey, False),
-    (_shot("adm.lk.ask.other", (ASK2,)), TWO, 2, _rekey, False),
+    (_shot("adm.lk.ask.busy", (ASK1,), title="новые ключи этого шлюза ждут его — вопрос об отзыве"), ONE, 1, _rekey, False),
+    (_shot("adm.lk.ask.other", (ASK2,), title="ждут ключи другого шлюза — вопрос об их отзыве"), TWO, 2, _rekey, False),
+    (_shot("adm.lk.recall", (RECALL1,), (*CHOICE, ASK1), "«↩️ Отозвать» — прежний экран и окно"), TWO, 2, _rekey, False),
+    (_shot("adm.lk.recall.card", (press(GwSlotCB(action=gwkb.CARD, slot=1).pack()),), title="карточка шлюза, которого ждут новые "
+           "ключи — строка с отзывом"), TWO, 2, _rekey, False),
     (_shot("adm.lk.ask.cancel", (press(CancelCB(kind=kb.KIND).pack()),), (*CHOICE, ASK2), "«Отмена» вопроса — снова выбор"),
      TWO, 2, None, False),
     (_shot("adm.lk.yes", (YES1,), CHOICE, "«🔑 Сменить», шлюз на связи — «🔧 Сервис» и окно"), ONE, 1, None, True),

@@ -1,4 +1,5 @@
-"""rekey.py — слова «🔑 Ключи линка»: у какого шлюза сменить ключи, вопрос перед сменой, её начало и отказы.
+"""rekey.py — слова «🔑 Ключи линка»: у какого шлюза сменить ключи, вопрос перед сменой, её начало и отказы; отзыв смены,
+которая ждёт шлюз.
 
 Смена у шлюза, который несёт трафик, рвёт РФ-доступ на секунды: вопрос это говорит, а при живом резерве советует сначала
 сделать активным его. Чем кончилась смена, скажет уведомление: здесь — только ушли ли ключи шлюзу сейчас. Имена шлюзов
@@ -26,6 +27,13 @@ ADVICE: Final = "Есть живой резерв: сначала сделай �
 SENT: Final = "Новые ключи ушли шлюзу"
 WAITING: Final = "Новые ключи записаны — уйдут, когда шлюз появится"
 BUSY: Final = "Смена ключей уже идёт"
+# отзыв: ключи записаны, а шлюз их ещё не принял (выключен, не на связи)
+RECALL: Final = "↩️ Отозвать"
+RECALL_COST: Final = ("Пока шлюз не примет новые ключи, нельзя снять резервную копию, обновить шлюзы и сменить ключи другому "
+                      "шлюзу. Линк останется на прежних ключах")
+RECALLED: Final = "Смена ключей отозвана — линк на прежних ключах"
+RECALL_LATE: Final = "шлюз уже переходит на новые ключи — дождись итога"
+NOTHING: Final = "Смена ключей уже не ждёт — отзывать нечего"
 # временные условия агента (`busy{why}`): ключи не выпущены, повтор после них имеет смысл
 HELD: Final[dict[str, str]] = {
     "joining": "идёт подключение шлюза — смени ключи после него",
@@ -60,5 +68,17 @@ def ask(name: str, *, active: bool, live: bool) -> tuple[str, ...]:
     return head, rich.para(ACTIVE_COST if active else STANDBY_COST), *advice
 
 
-__all__ = ["ACTIVE_COST", "ADVICE", "BUSY", "CHANGE", "HELD", "NONE", "NOTE", "SENT", "STANDBY_COST", "TITLE", "WAITING",
-           "WHICH", "ask", "label", "not_issued", "other", "page"]
+def ask_recall(name: str, since: str) -> tuple[str, ...]:
+    """Вопрос об отзыве: чего ждёт смена и чему мешает; `since` — разметка «с какого момента», `name` — простой текст."""
+    return (rich.para(f"🔑 <b>Отозвать смену ключей у {_e(name)}?</b>"),
+            rich.para(f"Новые ключи ждут шлюз с {since}. {RECALL_COST}"))
+
+
+def not_recalled(said: str) -> str:
+    """Служба хоста не убрала новые ключи; `said` — слова отказа без знака."""
+    return f"смена не отозвана: {said[:1].lower()}{said[1:]}"
+
+
+__all__ = ["ACTIVE_COST", "ADVICE", "BUSY", "CHANGE", "HELD", "NONE", "NOTE", "NOTHING", "RECALL", "RECALLED", "RECALL_COST",
+           "RECALL_LATE", "SENT", "STANDBY_COST", "TITLE", "WAITING", "WHICH", "ask", "ask_recall", "label",
+           "not_issued", "not_recalled", "other", "page"]

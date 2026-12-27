@@ -380,3 +380,13 @@ async def test_a_reading_past_its_limit_is_an_agent_timeout_and_unknown_to_the_c
 
     got = await reads.tried(asyncio.Event().wait(), 0.01)
     assert errors.kind_of(got) == "timeout" and common.far(got) is None
+
+
+@pytest.mark.parametrize("stage, shown", [("staged", True), ("going", False), ("switched", False), ("", False)])
+async def test_new_keys_that_wait_for_the_gateway_are_a_line_with_the_recall(sockdir, stage, shown):
+    """Ждущая смена держит копии и обновление: она видна на карточке и отзывается отсюда. Переход уже идёт — нет."""
+    rekey = Rekey(stage=stage, since=AT if stage else None, print="", auto="", busy=bool(stage))
+    async with _stand(sockdir, slots={"link": dataclasses.replace(LINKED, rekey=rekey)}) as h:
+        await h.press(CARD1)
+        assert (words.KEYS in h.shown) is shown
+        assert (SetCB(sec=gw.KEYS, act="do", key=gw.RECALL, val="1").pack() in h.shown) is shown

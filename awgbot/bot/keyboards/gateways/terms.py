@@ -21,6 +21,8 @@ from awgbot.render.textfmt.fit import Step
 ROOT: Final = GATEWAYS
 PARAMS: Final = "rt_params"
 USERS: Final = "rt_users"
+KEYS: Final = "lk"                         # «🔑 Ключи линка» (прежнее имя); кнопка входа — у «🔧 Сервиса»
+RECALL: Final = "recall"                   # отозвать смену ключей, которая ждёт шлюз: `do(KEYS, RECALL, слот)`
 
 # экраны шлюза: действие кнопки (`GwSlotCB.action`)
 CARD: Final = "card"
@@ -50,6 +52,7 @@ IN_DIRECT: Final = "own_ru"                # и напрямую
 # откуда спросили о переводе трафика (`val`): из списка шлюзов и с главной; иначе — с карточки
 FROM_LIST: Final = "l"
 PROVISION: Final = "provision"             # «🚀 Развернуть» корня: `do(ROOT, PROVISION)`
+PATH: Final = "path"                       # «🔎 Проверить путь» корня: `do(ROOT, PATH)`
 
 # виды реестра экранов; параметр — слот
 LIST_KIND: Final = section_kind(ROOT)      # слота нет
@@ -99,8 +102,8 @@ def path_of(slot: int, name: str, *above: tuple[str, str]) -> tuple[Step, ...]:
 
 
 __all__ = ["CARD", "CARD_KIND", "DRIFT", "DRIFT_KIND", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT",
-           "IN_LABEL", "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "LIST_KIND", "NETS",
-           "NETS_KIND", "OFF", "ON", "PARAMS", "PEERS", "PEERS_KIND", "PROVISION", "REPAIR", "ROOT",
+           "IN_LABEL", "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "KEYS", "LIST_KIND", "NETS",
+           "NETS_KIND", "OFF", "ON", "PARAMS", "PATH", "PEERS", "PEERS_KIND", "PROVISION", "RECALL", "REPAIR", "ROOT",
            "ROUTER", "SETUP", "SETUP_KIND", "SSH", "SSH_INSIDE", "SSH_INSIDE_KIND", "SSH_KIND",
            "SWITCH_ASK", "TRANSIT_ASK", "TUNNEL", "TUNNEL_KIND", "USERS", "VPN", "VPN_KIND", "WANTED", "at", "do",
            "path", "path_of", "root", "word"]

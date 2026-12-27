@@ -86,6 +86,7 @@ def _shot(sid: str, steps: tuple, world: WorldFn | None = None, ready: tuple = R
     return Shot(sid, "admin", steps, world, title or catalog.load("admin")[sid][0], me=ADMIN, ready=ready)
 
 
+ADDED = {"adm.rt.path"}                      # у 4.2.0 проверки пути в чате не было
 REMOVED = {
     # «ждёт перезапуска» стенд не собирает: развёртывание пишет линк обвязки само, и запись действует сразу; включённым без
     # шлюзов доступ не бывает: без них включение отказано, уход последнего его выключает. Оба состояния, развёртывание и
@@ -123,6 +124,8 @@ PAIRED: tuple[tuple[Shot, Gws], ...] = (
     (_shot("adm.gw.failover", (FAILOVER_ON,), ready=HERE), Gws(failover=False)),
     (_shot("adm.rt.enable", (press(f"set:rt:toggle:{ENABLED.key}:on"),), ready=HERE), Gws(second=False, enabled=False)),
     (_shot("adm.rt.peers.ok", (OPEN,)), Gws(transit=True)),
+    (_shot("adm.rt.path", (press("set:rt:do:path:"),), ready=HERE, title="«🔎 Проверить путь» — слои пути через активный шлюз"),
+     Gws()),
 )
 SHOTS = SHOTS_ALONE + tuple(c[0] for c in PAIRED)
 

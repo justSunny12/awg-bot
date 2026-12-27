@@ -16,7 +16,7 @@ from awgbot.agent.routing.model import Active, SlotHealth
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import (FLEET, INSTALLING, JOINING, LINE, NO_SLOT, REKEY_ACTIVE, I1, Link, Rekey,
                                       RekeyStarted)
-from awgbot.bot import screens
+from awgbot.bot import errors, screens
 from awgbot.bot.callbacks import CancelCB, SetCB
 from awgbot.bot.handlers.admin.gateways import common
 from awgbot.bot.keyboards.gateways import rekey as kb
@@ -38,10 +38,14 @@ STARTED = RekeyStarted(rekey=replace(IDLE, stage="staged", busy=True), sent=True
 HOST_DOWN = ("unavailable", {"via": "core", "code": "unavailable"})
 
 
-def _link(slot: int, *, busy: bool = False) -> Link:
+SINCE = "2026-11-01T09:00:00+00:00"
+STAGED = Rekey(stage="staged", since=SINCE, print="", auto="", busy=True)       # ключи ждут шлюз
+
+
+def _link(slot: int, *, busy: bool = False, rekey: Rekey | None = None) -> Link:
     return Link(slot=slot, iface=f"awg-link-gw{slot}", port=443, cidr="10.99.99.0/30", server_addr="10.99.99.1",
                 gateway_addr="10.99.99.2", ok=True, handshake_at=None, ext_ip=None, port_live=None, ping=None,
-                ping_failed=False, rekey=replace(IDLE, busy=busy), i1=I1(state="set", tries=0, next_at=None))
+                ping_failed=False, rekey=rekey or replace(IDLE, busy=busy), i1=I1(state="set", tries=0, next_at=None))
 
 
 def _alive(*alive: int) -> list[SlotHealth]:
@@ -49,10 +53,12 @@ def _alive(*alive: int) -> list[SlotHealth]:
                        up_streak=0, stable=False) for n in (1, 2)]
 
 
-def _here(sockdir, *, offered=(1, 2), going=(), listed=(ORION, VEGA), alive=(1, 2), active=1):
-    return stand(sockdir, served={"slots": (slots_api.Api, ("rekey_slots", "links", "rekey"))},
+def _here(sockdir, *, offered=(1, 2), going=(), waits=(), listed=(ORION, VEGA), alive=(1, 2), active=1):
+    return stand(sockdir, served={"slots": (slots_api.Api, ("rekey_slots", "links", "rekey", "rekey_cancel", "rekey_state"))},
                  answers={"slots": {"list": list(listed), "rekey_slots": list(offered), "rekey": STARTED,
-                                    "links": [_link(int(s.id), busy=int(s.id) in going) for s in listed]},
+                                    "rekey_cancel": None, "rekey_state": IDLE,
+                                    "links": [_link(int(s.id), busy=int(s.id) in going, rekey=STAGED if int(s.id) in waits else None)
+                                              for s in listed]},
                           "routing": {"active": Active(slot=active, switched_at=None, hold=None),
                                       "slots": _alive(*alive)}})
 
@@ -244,3 +250,79 @@ async def test_a_refusal_without_words_goes_to_the_entry_and_keeps_the_question(
         assert _said(h)[-1] == (toast_cap(chat.INTERNAL), True)
         await h.press(YES2)
         assert len(_rekeys(h)) == 2 and (words.SENT, False) in h.answers
+
+
+# ── отзыв смены, которая ждёт шлюз ───────────────────────────────────────────
+RECALL1, RECALL_YES1 = kb.at(kb.RECALL, 1), kb.at(kb.RECALL_YES, 1)
+CARD1 = CancelCB(kind=gwkb.CARD_KIND, ref=1)
+
+
+@pytest.fixture
+def card(monkeypatch, gw_list):
+    """Карточка шлюза — заглушкой: видно, что исход лёг на неё."""
+    async def shown(ref, *, link, clock, **_):
+        return rich.para(f"gw-card-{ref}"), common.under()
+    monkeypatch.setitem(screens._BUILDERS, (gwkb.CARD_KIND, ADMIN_ROLE), shown)
+
+
+def _cancels(h) -> list:
+    return h.modules["slots"].calls_of("rekey_cancel")
+
+
+@pytest.mark.parametrize("asked", [1, 2], ids=["own", "of-another"])
+async def test_keys_that_wait_for_a_gateway_are_offered_to_be_recalled(sockdir, asked):
+    """Смена ждёт выключенный шлюз и держит всё остальное: вместо «уже идёт» — вопрос об отзыве, о том, чья она."""
+    async with _here(sockdir, waits=(1,)) as h:
+        await h.press(kb.at(kb.ASK, asked))
+        datas = _datas(h)
+        assert words.RECALL_COST in h.shown and ORION.name in h.shown and _said(h) == []
+        assert RECALL_YES1.pack() in datas and CancelCB(kind=kb.KIND).pack() in datas
+        assert not {YES1.pack(), YES2.pack()} & set(datas), "вторую смену предложили поверх первой"
+        await h.press(RECALL_YES1)
+        await h.press(RECALL_YES1)
+        assert _cancels(h) == [{"slot": 1}], "второе касание отозвало ещё раз"
+        assert (toast_cap(words.RECALLED), False) in _said(h) and ASK1.pack() in _datas(h)
+
+
+async def test_the_card_asks_and_gets_the_outcome(sockdir, card):
+    async with _here(sockdir, waits=(1,)) as h:
+        await h.press(RECALL1)
+        assert "gw-card-1" in h.shown and {RECALL_YES1.pack(), CARD1.pack()} <= set(_datas(h))
+        await h.press(CARD1)
+        assert "gw-card-1" in h.shown and RECALL_YES1.pack() not in _datas(h) and _cancels(h) == []
+        await h.press(RECALL1)
+        await h.press(RECALL_YES1)
+        assert _cancels(h) == [{"slot": 1}] and "gw-card-1" in h.shown and RECALL_YES1.pack() not in _datas(h)
+
+
+async def test_nothing_waits_any_more_is_said_without_a_question(sockdir, card):
+    async with _here(sockdir) as h:
+        await h.press(RECALL1)
+        assert _said(h) == [(toast_cap(words.NOTHING), True)] and "gw-card-1" in h.shown and _cancels(h) == []
+
+
+async def test_a_recall_that_came_too_late_is_not_a_success(sockdir, card):
+    """Сервер перешёл на новые ключи раньше: агент молча ничего не сделал, а «отозвана» было бы неправдой."""
+    async with _here(sockdir, waits=(1,)) as h:
+        h.modules["slots"].reset("rekey_state").answer("rekey_state", Rekey("switched", SINCE, "", "", True))
+        await h.press(RECALL1)
+        await h.press(RECALL_YES1)
+        assert [t for t, _ in _said(h)] == [toast_cap(words.RECALL_LATE[:1].upper() + words.RECALL_LATE[1:])]
+
+
+@pytest.mark.parametrize("refusal, said", [
+    (HOST_DOWN, words.not_recalled(errors.said("host"))), (("timeout", {}), chat.TIMED_OUT)], ids=["host", "unsure"])
+async def test_a_refused_recall_is_said(sockdir, card, refusal, said):
+    async with _here(sockdir, waits=(1,)) as h:
+        h.modules["slots"].reset("rekey_cancel").refuse("rekey_cancel", *refusal)
+        await h.press(RECALL1)
+        await h.press(RECALL_YES1)
+        assert len(_said(h)) == 1 and said[1:20] in _said(h)[0][0] and _said(h)[0][1] is True
+
+
+async def test_a_gateway_removed_before_the_recall_opens_the_list(sockdir, card):
+    async with _here(sockdir, waits=(1,)) as h:
+        await h.press(RECALL1)
+        h.modules["slots"].reset("rekey_cancel").refuse("rekey_cancel", "failed", {"why": NO_SLOT})
+        await h.press(RECALL_YES1)
+        assert "gw-list" in h.shown and any(Toast.no_slot in t for t, _ in _said(h))

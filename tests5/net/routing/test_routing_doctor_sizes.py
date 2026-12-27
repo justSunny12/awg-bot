@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from awgbot.agent.routing.sync import BASE_SET
+from awgbot.agent.routing.model import BASE_SET
 
 from .test_routing_doctor import _ready, _run
 

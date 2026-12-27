@@ -12,6 +12,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.bot import ui
 from awgbot.bot.callbacks import CancelCB, SetCB
 from awgbot.bot.keyboards.bar import bar
+from awgbot.bot.keyboards.gateways import terms as gw_kb
 from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.middleware import ADMIN
 from awgbot.render import chat
@@ -21,10 +22,12 @@ from awgbot.render.gateways import terms as gw
 from awgbot.render.settings import terms as settings_words
 from awgbot.render.textfmt.fit import Step
 
-SEC: Final = "lk"                          # = `keyboards/settings/service.LINK_KEYS`: кнопка входа — у «Сервиса»
+SEC: Final = gw_kb.KEYS                    # = `keyboards/settings/service.LINK_KEYS`: кнопка входа — у «Сервиса»
 PICK: Final = "pick"
 ASK: Final = "ask"
 YES: Final = "yes"
+RECALL: Final = gw_kb.RECALL               # вопрос об отзыве с карточки шлюза
+RECALL_YES: Final = "recall_yes"
 KIND: Final = "gw_rekey"                   # выбор шлюза; хозяин вопроса, открытого из него
 HOME: Final = sections.kind(sections.SERVICE)  # «Сервис»: хозяин вопроса без выбора и экран исхода
 
@@ -43,6 +46,11 @@ def answers(slot: int, back: str, *, danger: bool) -> str:
     return ui.row((words.CHANGE, at(YES, slot), "danger" if danger else ""), (chat.NO, CancelCB(kind=back)))
 
 
+def recall_answers(slot: int, back: str, ref: int) -> str:
+    """«Отозвать» слева, «Отмена» — к экрану (`back`, `ref`) под вопросом."""
+    return ui.row((words.RECALL, at(RECALL_YES, slot)), (chat.NO, CancelCB(kind=back, ref=ref)))
+
+
 def path() -> tuple[Step, ...]:
     return *sections.path((sections.SERVICE, settings_words.SERVICE)), Step(gw.step(words.TITLE))
 
@@ -54,4 +62,5 @@ def under() -> InlineKeyboardMarkup:
     return got
 
 
-__all__ = ["ASK", "HOME", "KIND", "PICK", "SEC", "YES", "answers", "at", "gateway", "path", "under"]
+__all__ = ["ASK", "HOME", "KIND", "PICK", "RECALL", "RECALL_YES", "SEC", "YES", "answers", "at", "gateway", "path",
+           "recall_answers", "under"]

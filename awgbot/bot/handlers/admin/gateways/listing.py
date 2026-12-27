@@ -186,6 +186,8 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         blocks.append(kb.join(first=True))
     elif on and count == 1 and not _joining(s, clock):
         blocks.append(kb.join(first=False))
+    if on and count:
+        blocks.append(kb.check())
     if on:
         blocks.append(kb.access())
     return words.page(terms.path(gateways), *blocks), common.under(gateways, at_root=True)

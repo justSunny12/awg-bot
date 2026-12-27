@@ -29,7 +29,7 @@ from awgbot.agent.routing import engine
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.access.roster import Roster, load
 from awgbot.agent.routing.domains.parse import plain
-from awgbot.agent.routing.model import ENABLED
+from awgbot.agent.routing.model import BASE_SET, ENABLED
 from awgbot.agent.routing.store import INFRA_BAD, INFRA_TOLD
 from awgbot.core.route.model import DomainList, Rule
 from awgbot.proto import events as ev
@@ -38,7 +38,6 @@ from awgbot.proto.types import OS_TEXT_MAX, sys_text
 
 log = logging.getLogger("awgbot.agent.routing")
 
-BASE_SET: Final = "vpn_base"
 SRC_ALL: Final = "rt_src"
 USER_PREFIX: Final = "vpn_u"
 SRC_PREFIX: Final = "rt_src_u"
@@ -211,4 +210,4 @@ def tick(c: Core) -> None:
     told(c)
 
 
-__all__ = ["BASE_SET", "SRC_ALL", "SRC_PREFIX", "USER_PREFIX", "addresses", "reconcile", "rows", "tick", "told"]
+__all__ = ["SRC_ALL", "SRC_PREFIX", "USER_PREFIX", "addresses", "reconcile", "rows", "tick", "told"]

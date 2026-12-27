@@ -17,6 +17,7 @@ from awgbot.render.fleet import PLACE
 from awgbot.render.gateways import checks, terms
 from awgbot.render.gateways.terms import REFRESH, REPAIR, SMB
 from awgbot.render.overview import month
+from awgbot.render.settings import service as settings_service
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.fit import Step
@@ -25,6 +26,8 @@ from awgbot.render.units import Split, disk_lines, pair, volume_split
 from awgbot.render.words import esc_q, ver
 
 LINK: Final = "📡 Линк"
+KEYS: Final = settings_service.KEYS          # строка есть, только пока новые ключи ждут шлюз
+RECALL: Final = "отозвать"
 PING: Final = "Пинг"
 LOAD: Final = "📈 Нагрузка"
 POWER: Final = "🔌 Питание"
@@ -92,6 +95,11 @@ def link(iface: str, port: int, handshake_s: float | None) -> str:
     """«`awg-link-gw:51821` · хендшейк 40 с»; рукопожатия не было — так и сказано."""
     seen = NO_HANDSHAKE if handshake_s is None else f"хендшейк {age_short(handshake_s)}"
     return f"<code>{_e(iface)}:{int(port)}</code> · {seen}"
+
+
+def keys_wait(since: str, word: str) -> str:
+    """Новые ключи ждут шлюз (`since` — разметка «с какого момента»); `word` — слово-кнопка отзыва."""
+    return f"⏳ новые ждут шлюз с {since} · {word}"
 
 
 def ping(ms: int | None, silent: bool) -> str:
@@ -193,8 +201,8 @@ def page(top: str, notes: Sequence[str], rows: Sequence[tuple[str, str]], *block
     return "".join([top, *notes, rich.facts(rows), *blocks])
 
 
-__all__ = ["ADDRESS", "ALL", "CARRIES", "DISKS", "HEALTH_ASK", "HEALTH_BAD", "HEALTH_OK", "HEALTH_SMART", "LINK", "LOAD",
+__all__ = ["ADDRESS", "ALL", "CARRIES", "DISKS", "HEALTH_ASK", "HEALTH_BAD", "HEALTH_OK", "HEALTH_SMART", "KEYS", "LINK", "LOAD",
            "MAKE_ACTIVE", "NOT_MEASURED", "NO_ADDRESS", "NO_DATA", "NO_HANDSHAKE", "OFF", "ON", "PING", "PING_ASK",
-           "PING_SILENT", "POWER", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address", "behind",
-           "foot", "head", "health", "link", "load", "network", "other_line", "page", "ping", "power", "smb", "switch",
+           "PING_SILENT", "POWER", "RECALL", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address", "behind",
+           "foot", "head", "health", "keys_wait", "link", "load", "network", "other_line", "page", "ping", "power", "smb", "switch",
            "traffic", "traffic_label", "unbuilt", "unseen"]

@@ -14,7 +14,7 @@ from awgbot.bot.callbacks import SetCB
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.render.gateways import listing as words
-from awgbot.render.gateways.terms import SWITCH
+from awgbot.render.gateways.terms import CHECK_PATH, SWITCH
 from awgbot.render.panel.admin import RF_PARAMS, WHO_HAS_RF
 
 # вопрос о перезапуске бота у «🔧 Сервиса» (`keyboards/settings/service.py`, ключ `bot`): его «да» — только из вопроса
@@ -60,4 +60,9 @@ def access() -> str:
     return ui.row((WHO_HAS_RF, SetCB(sec=kb.USERS)), (RF_PARAMS, SetCB(sec=kb.PARAMS)))
 
 
-__all__ = ["access", "card", "deploy", "enable", "failover", "join", "more", "restart", "switch"]
+def check() -> str:
+    """«🔎 Проверить путь» — послойная проверка пути до выхода в интернет."""
+    return ui.row((CHECK_PATH, kb.do(kb.ROOT, kb.PATH)))
+
+
+__all__ = ["access", "card", "check", "deploy", "enable", "failover", "join", "more", "restart", "switch"]

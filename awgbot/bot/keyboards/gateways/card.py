@@ -19,6 +19,11 @@ def ping(label: str, slot: int) -> str:
     return kb.word(label, PING, slot)
 
 
+def recall(slot: int) -> str:
+    """«отозвать» смену ключей, которая ждёт шлюз."""
+    return ui.word(words.RECALL, kb.do(kb.KEYS, kb.RECALL, str(slot)))
+
+
 def health(label: str, slot: int) -> str:
     return kb.word(label, kb.HEALTH, slot)
 
@@ -49,4 +54,4 @@ def actions(slot: int, *, activate: bool, repair: bool) -> str:
                   (words.REPAIR, kb.at(kb.REPAIR, slot, kb.CARD)) if repair else None)
 
 
-__all__ = ["PING", "actions", "health", "nets", "ping", "refresh", "router", "setup", "vpn"]
+__all__ = ["PING", "actions", "health", "nets", "ping", "recall", "refresh", "router", "setup", "vpn"]

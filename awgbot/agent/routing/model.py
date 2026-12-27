@@ -261,6 +261,7 @@ DOCTOR_STALE_S: Final = 300              # рукопожатие старше �
 DOCTOR_SLOW_MS: Final = 800              # задержка зонда больше — «медленно» (туннель шлюза в userspace?)
 DOCTOR_TARGET: Final = "77.88.8.8"       # цель зонда наружу
 DOCTOR_PORT: Final = 53
+BASE_SET: Final = "vpn_base"              # набор назначений общего списка; прочие наборы проверки `set` — личные
 DOCTOR_PAUSE_S: Final = 3                # пауза между чтениями учёта: растёт ли итог прямо сейчас
 
 

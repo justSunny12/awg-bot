@@ -91,6 +91,8 @@ async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pi
         None if ln.ping is None else int(ln.ping.ms), bool(ln.ping_failed))
     rows = [(words.LINK, words.link(str(ln.iface), int(ln.port),
                                     None if ln.handshake_at is None else clock.elapsed(ln.handshake_at))),
+            *([(words.KEYS, words.keys_wait(clock.tg_dt(ln.rekey.since), kb.recall(slot)))]
+              if ln.rekey.stage == "staged" and ln.rekey.since is not None else []),
             (words.PING, kb.ping(pinged_label, slot)),
             (words.LOAD, words.load(None if res is None or res.cpu is None else int(res.cpu.shown),
                                     None if hw is None else hw.temp_mc, _ram(res)) if heard else terms.NO_LINK)]

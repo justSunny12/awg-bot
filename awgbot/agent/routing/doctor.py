@@ -25,10 +25,10 @@ from awgbot.agent.routing import engine
 from awgbot.agent.routing._core import Core
 from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import probes
-from awgbot.agent.routing.model import (DOCTOR_PAUSE_S, DOCTOR_PORT, DOCTOR_SLOW_MS, DOCTOR_STALE_S, DOCTOR_TARGET,
-                                        PROBE_TRY_S, Check, CheckCode, CheckNames, CheckNums, CheckOutcome, CheckWhy,
-                                        Doctor, Verdict)
-from awgbot.agent.routing.sync import BASE_SET, USER_PREFIX
+from awgbot.agent.routing.model import (BASE_SET, DOCTOR_PAUSE_S, DOCTOR_PORT, DOCTOR_SLOW_MS, DOCTOR_STALE_S,
+                                        DOCTOR_TARGET, PROBE_TRY_S, Check, CheckCode, CheckNames, CheckNums, CheckOutcome,
+                                        CheckWhy, Doctor, Verdict)
+from awgbot.agent.routing.sync import USER_PREFIX
 from awgbot.core.fw.model import ACCT_DN, ACCT_RULES, ACCT_UP, AcctImage
 from awgbot.core.route.model import ProbeTarget
 from awgbot.proto.errors import ApiError
