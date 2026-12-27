@@ -194,7 +194,8 @@ async def test_what_the_wizard_was_begun_for_comes_after_the_box(sockdir, val, w
         assert len(mail.calls_of("put")) == 1 and h.written == written
 
 
-@pytest.mark.parametrize("name,data,said", [("failed", {"why": "unwritable"}, terms.UNWRITABLE),
+@pytest.mark.parametrize("name,data,said", [("failed", {"why": "unwritable", "file": "agent/mail.yaml", "line": 3},
+                                              terms.unwritable("agent/mail.yaml", 3)),
                                             ("timeout", {}, errors.said("timeout"))])
 async def test_the_second_thing_not_done_still_says_the_box_is_connected(sockdir, name, data, said):
     async with stand(sockdir) as h:
@@ -215,7 +216,7 @@ async def test_a_box_not_written_keeps_the_password_asked(sockdir):
         await h.press(setup())
         await h.say("admin@gmail.com")
         await h.say(SECRET)
-        assert await step(h) == EmailSetup.password.state and terms.UNWRITABLE in h.shown
+        assert await step(h) == EmailSetup.password.state and terms.unwritable("", 0) in h.shown
 
 
 async def test_an_unknown_outcome_of_the_check_is_not_a_failed_login(sockdir):

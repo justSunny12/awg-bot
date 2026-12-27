@@ -32,8 +32,14 @@ COPIES_WHERE: Final = rich.NEST + "куда"
 MIG_IDLE: Final = "Переезд сейчас не идёт"
 MIG_STALE: Final = f"{MIG_IDLE} — экран устарел"
 
-UNWRITABLE: Final = "Не сохранено: файл настроек не разбирается для записи. Действуют прежние значения"
 EMPTY: Final = "Пусто — значение обязательно"
+
+
+def unwritable(file: str, line: int) -> str:
+    """Отказ записи: файл правили руками и он не разбирается; `line` — строка ошибки (0 — не узнать)."""
+    place = f" (строка {line})" if line else ""
+    return (f"Не сохранено: файл {file or 'настроек'} не разбирается{place} — исправь его в терминале. Действуют последние принятые "
+            "значения")
 
 
 def step(section: str) -> str:
@@ -94,5 +100,5 @@ def too_long(what: str, most: int) -> str:
 
 __all__ = ["ALERTS_MAIL", "BACKUPS", "CHANGE", "COPIES_WHERE", "EDIT", "EMPTY", "EVENTS", "MAIL", "MIG_IDLE",
            "MIG_STALE", "MONITOR", "NOTIFY", "RESOLVER", "ROOT", "SERVER", "SERVICE", "SSH", "SUBS", "UNREAD",
-           "UNWRITABLE", "UPDATES", "WHOSE", "ask", "ask_hour", "ask_number", "bad_hour", "bad_number", "code",
-           "every", "hour", "page", "plain", "step", "too_long"]
+           "UPDATES", "WHOSE", "ask", "ask_hour", "ask_number", "bad_hour", "bad_number", "code",
+           "every", "hour", "page", "plain", "step", "too_long", "unwritable"]

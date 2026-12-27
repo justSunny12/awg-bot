@@ -2,7 +2,8 @@
 
 Таблица объявлений роли — из `SETTINGS` модулей (`model.collect`); файлы и принятые значения —
 настройки процесса ядра (`_files.Files`). Чтение отдаёт значение ключа словом и видом — как оно
-лежит в файле, без умолчаний: умолчание у каждого места показа своё (его называет `rules`).
+лежит в файле, без умолчаний: умолчание у каждого места показа своё (его называет `rules`). Записанное не принято —
+отдаётся действующее: показать лежащее или умолчание значило бы назвать не то, на чём работает хост.
 Запись проверяет слово по объявлению и проверкой владельца ключа и пишет его тем же писателем, что
 запись владельца: комментарии и порядок файла целы, замена атомарна; записанное — сразу принятое.
 
@@ -91,8 +92,11 @@ class Settings:
         contents = self._files.files()
         out: list[Value] = []
         for key in keys:
-            found, held = self._held(contents, key)
-            out.append(_parse.value_of(key, found, held, refused=self._sweeper.refused(key)))
+            decl = self._decls.get(key)
+            if decl is not None and self._sweeper.refused(key):
+                out.append(_parse.value_of(key, True, self._conf.get(decl), refused=True))
+                continue
+            out.append(_parse.value_of(key, *self._held(contents, key)))
         return out
 
     def rules(self, keys: list[Key]) -> list[RuleInfo]:
@@ -139,6 +143,7 @@ class Settings:
             raise ApiError("invalid", {"why": FED, "key": key})
         stored = self._checked(decl, value, self._files.files())
         self._write(decl, stored)
+        self._sweeper.save()
         self._react(key)
         return _parse.value_of(key, True, stored)
 
@@ -212,6 +217,7 @@ class Settings:
         if failed:
             self._undo(done)
             return FedPut(written=(), failed=failed[:128], why="write" if why == "write" else "value")
+        self._sweeper.save()
         for decl, _, _, _ in done:
             self._react(decl.key)
         return FedPut(written=tuple(Key(d.key) for d, _, _, _ in done))

@@ -90,7 +90,7 @@ async def test_a_refused_pick_asks_its_question_or_says_why(sockdir, why, asked)
         h.settings.reset("set")
         h.settings.refuse("set", "failed", {"why": why})
         await h.press(SetCB(sec=SEC, act="pick", key=MAIL_POLL_S.key, val="300"))
-        assert ("вопрос" in h.shown) if asked else (h.answers == [(toast_cap(terms.UNWRITABLE), True)])
+        assert ("вопрос" in h.shown) if asked else (h.answers == [(toast_cap(terms.unwritable("", 0)), True)])
         assert DONE == [], "без записи показ не меняется"
 
 

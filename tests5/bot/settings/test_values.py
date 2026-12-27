@@ -81,7 +81,7 @@ async def test_input_beyond_the_declaration_is_asked_again_and_never_reaches_the
     ("srv", HOST, ("invalid", {"why": "ip_typo"}), server_words.IP_TYPO),
     ("srv", HOST, ("invalid", {"why": "host"}), server_words.NOT_HOST),
     ("subs", "limits.traffic_bonus_gb", ("failed", {"why": "bonus"}), subs.BONUS_BAD),
-    ("notify", START, ("failed", {"why": UNWRITABLE, "file": "f", "line": 3}), terms.UNWRITABLE)])
+    ("notify", START, ("failed", {"why": UNWRITABLE, "file": "f", "line": 3}), terms.unwritable("f", 3))])
 async def test_a_refusal_with_words_leaves_the_input_open(sockdir, sec, key, refusal, why):
     async with stand(sockdir) as h:
         await h.press(SetCB(sec=sec, act="edit", key=key))
@@ -121,7 +121,7 @@ async def test_a_toggle_whose_file_cannot_be_written_says_so_and_keeps_the_scree
         h.settings.reset("set")
         h.settings.refuse("set", "failed", {"why": UNWRITABLE, "file": "f", "line": 0})
         await h.press(SetCB(sec="notify", act="toggle", key=QUIET, val=kb.ON))
-        assert h.answers == [(toast_cap(terms.UNWRITABLE), True)] and _card.bodies(h.s) == []
+        assert h.answers == [(toast_cap(terms.unwritable("f", 0)), True)] and _card.bodies(h.s) == []
 
 
 async def test_mail_alerts_without_a_mailbox_ask_to_connect_it(sockdir):
@@ -134,12 +134,13 @@ async def test_mail_alerts_without_a_mailbox_ask_to_connect_it(sockdir):
         assert mailbox.FOR_ALERTS not in h.shown and "set:ncl:open::" in _card.datas(h.shown)
 
 
-async def test_a_value_the_agent_did_not_take_or_that_is_absent_is_shown_by_its_default(sockdir):
+async def test_a_value_not_taken_is_shown_as_the_acting_one_and_an_absent_one_by_its_default(sockdir):
+    """Записанное руками не принято — агент отдаёт действующее; умолчание вместо него было бы неправдой."""
     from awgbot.agent.settings.model import Value
     async with stand(sockdir) as h:
         h.settings.reset("get")
-        h.settings.answer_with("get", lambda keys: [Value(k, "str", "мусор", refused=True) if "cpu" in k else
+        h.settings.answer_with("get", lambda keys: [Value(k, "int", "71", refused=True) if "cpu" in k else
                                                     Value(k, "null", "") for k in keys])
         await h.s.db.run(meta.set_gateways, True)          # порог температуры — строка шлюзов
         await h.press(SetCB(sec="notify"))
-        assert ">80%</tg-button>" in h.shown and ">75 °C</tg-button>" in h.shown
+        assert ">71%</tg-button>" in h.shown and ">75 °C</tg-button>" in h.shown

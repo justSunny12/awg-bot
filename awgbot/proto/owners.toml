@@ -240,6 +240,13 @@ keys = ["admin_code_misses"]
 backup = "current"
 data = []
 
+# последние принятые значения файлов настроек: на них работает хост, пока файл не разбирается; о файлах этого хоста
+[state.st_settings]
+owner = "agent.settings"
+keys = ["settings_accepted"]
+backup = "current"
+data = []
+
 # первое устройство администратора выдано: номер устройства, `0` — выдано, номер не
 # известен; ключ этого хоста
 [state.st_devices]

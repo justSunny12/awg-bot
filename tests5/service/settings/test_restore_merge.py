@@ -75,6 +75,18 @@ def test_the_merged_file_is_read_by_the_settings_without_refusal(tmp_path):
     assert (values[SSH_PORT.key], values[ENABLED.key], values[SUBNET_PREFIX.key]) == (2222, False, "10.9.1")
 
 
+def test_a_live_file_that_does_not_parse_fails_the_merge_and_is_named(tmp_path):
+    """Без него из итога пропали бы интерфейс, порт и фильтр этого хоста; файла нет в копии — живой остаётся как есть."""
+    name = place(ENABLED)[0]
+    copy = _doc({ENABLED: True}).encode()
+
+    def live(etc):
+        (etc / name).write_text("network: [\n", encoding="utf-8")
+    with pytest.raises(MergeError, match=name):
+        C.merge(tmp_path / "a", S.by_name("clean_same"), files={name: copy}, etc=live)
+    assert name not in C.merge(tmp_path / "b", S.by_name("clean_same"), files={}, etc=live).m.files
+
+
 def test_a_file_missing_from_the_copy_is_not_laid_out(tmp_path):
     got = C.merge(tmp_path, S.by_name("same_same"))
     assert not [n for n in got.m.files if n.endswith(".yaml")]

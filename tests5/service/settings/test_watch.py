@@ -188,8 +188,9 @@ def test_the_files_are_stale_only_when_they_differ_from_what_the_last_sweep_read
     """Сверка при постановке наблюдателя идёт, только если файлы сменились: иначе непринятое при старте было бы
     названо администратору второй раз без всякой правки."""
     from awgbot.agent.settings import _sweep
+    from awgbot.agent.settings.store import Store
     st = _make.stand(tmp_path, values={MON: 5000}, load=False)
-    sweeper = _sweep.Sweeper({d.key: d for d in _make.declared()}, st.files, lambda: st.owners)
+    sweeper = _sweep.Sweeper({d.key: d for d in _make.declared()}, st.files, lambda: st.owners, Store(st.kernel))
     assert sweeper.stale() is False, "до первой сверки файлы названы сменившимися"
     sweeper.sweep()
     assert sweeper.stale() is False, "файлы, которые сверка только что прочла, названы сменившимися"

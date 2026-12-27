@@ -2,26 +2,29 @@
 
 Действует принятое значение. Значение под объявленным ключом принимается, если прошло вид и
 пределы объявления и проверку владельца ключа (`Owners.checked`); не прошло — ключ работает на
-прежнем принятом значении процесса (при первой сверке прежнего нет — на умолчании объявления).
+прежнем принятом значении. У первой сверки процесса прежнее — запись прошлого процесса (`store.py`): она читается один
+раз и только для ключей, которым файл ничего не дал, — его ключ не принят или файл не разобран; значение из неё идёт
+тем же путём, что значение файла. Нет в ней ключа, нет её самой — умолчание объявления.
 Незнакомый ключ (под ним нет объявления) не действует. Файл, не разобранный целиком, не меняет ни
 одного своего ключа. Что не принято, названо администратору событием, когда перечень непринятого изменился
 (у неразобранного файла — с местом ошибки разбора: другая неудачная починка — другой перечень); файл не
 переписывается — что написал человек, остаётся видно и правится руками.
 
 Ключ, который человек убрал из разобранного файла, возвращается к умолчанию объявления — как
-прежде, когда чтение без ключа отдавало умолчание.
+прежде, когда чтение без ключа отдавало умолчание; запись принятого его не воскрешает.
 """
 from __future__ import annotations
 
 import logging
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Final, Mapping, Sequence
 
-from awgbot.agent.kernel.conf import Table
+from awgbot.agent.kernel.conf import Table, place
 from awgbot.agent.settings import _parse
 from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import FlawWhy, Setting
+from awgbot.agent.settings.store import Store
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.settings")
@@ -33,14 +36,16 @@ Memo = tuple[tuple[object, object], frozenset[str]]   # память о ключ
 
 @dataclass(frozen=True)
 class Flaw:
-    """Строка события: файл части, ключ (пусто — файл не разобран), почему, что записано."""
+    """Строка события: файл части, ключ (пусто — файл не разобран), почему, что записано; `kept` — действует принятое
+    раньше, а не умолчание (у файла — было ли что держать)."""
     file: str
     key: str
     why: FlawWhy
     value: str
+    kept: bool = False
 
-    def item(self) -> dict[str, str]:
-        return {"file": self.file, "key": self.key, "why": self.why, "value": self.value}
+    def item(self) -> dict[str, object]:
+        return {"file": self.file, "key": self.key, "why": self.why, "value": self.value, "kept": self.kept}
 
 
 @dataclass(frozen=True)
@@ -51,32 +56,52 @@ class Swept:
 
 
 class Sweeper:
-    """Сверка каталога с объявлениями роли; помнит принятое и не принятое этого процесса."""
+    """Сверка каталога с объявлениями роли; помнит принятое и не принятое этого процесса, принятое хранит и между
+    процессами (`store`)."""
 
-    def __init__(self, decls: Mapping[str, Setting[object]], table: Table, owners: Callable[[], Owners]) -> None:
+    def __init__(self, decls: Mapping[str, Setting[object]], table: Table, owners: Callable[[], Owners],
+                 store: Store) -> None:
         self._decls: Final = decls
         self._table: Final = table
         self._owners: Final = owners
+        self._store: Final = store
         self._lock: Final = threading.Lock()
         self._accepted: dict[str, object] = {}         # ключ → принятое из файла (с какого файла — ниже)
         self._from: dict[str, str] = {}                # ключ → файл, где принятое лежало
         self._refused: dict[str, set[str]] = {}     # файл → ключи, чьё значение в нём не принято
+        self._broken: frozenset[str] = frozenset()     # файлы, не разобранные последней сверкой
+        self._known: set[str] = set()                  # файлы, о которых есть принятое: разобраны или есть запись
         self._swept = False                            # первая сверка процесса прошла
         self._seen: dict[str, dict[str, object]] | None = None   # содержимое файлов, прочитанное последней сверкой
 
     # ── что помнит процесс ───────────────────────────────────────────────────
 
     def refused(self, key: str) -> bool:
+        """Записанное в файле не действует: значение не принято или файл ключа не разобран целиком."""
+        decl = self._decls.get(key)
         with self._lock:
-            return any(key in keys for keys in self._refused.values())
+            return any(key in keys for keys in self._refused.values()) or (
+                decl is not None and place(decl)[0] in self._broken)
 
     def written(self, key: str, value: object, file: str) -> None:
-        """Записанное операцией — сразу принятое: снимает отметку «не принято»."""
+        """Записанное операцией — сразу принятое: снимает отметку «не принято». Сохранить — `save`, один раз на
+        операцию."""
         with self._lock:
             for keys in self._refused.values():
                 keys.discard(key)
             self._accepted[key] = value
             self._from[key] = file
+
+    def save(self) -> None:
+        """Сохранить принятое для следующего процесса, если оно изменилось. Не легло (замок базы) — строка журнала:
+        принятое уже действует, запись догонит следующая сверка."""
+        why = self._store.accepted_put(self._now)
+        if why:
+            log.warning("настройки: принятые значения не сохранены (%s) — сохранит следующая сверка", why)
+
+    def _now(self) -> dict[str, object]:
+        with self._lock:
+            return dict(self._accepted)
 
     def memo(self, key: str) -> Memo:
         """Снимок памяти о ключе — для `revert` (откат записи операцией)."""
@@ -85,7 +110,8 @@ class Sweeper:
             return (self._accepted.get(key, _MISS), self._from.get(key, _MISS)), refused
 
     def revert(self, key: str, memo: Memo) -> None:
-        """Память о ключе — как в снимке `memo`: записанное операцией откатилось."""
+        """Память о ключе — как в снимке `memo`: записанное операцией откатилось. Сохраняет сверка, которой кончается
+        откат."""
         (accepted, origin), refused = memo
         with self._lock:
             if accepted is _MISS or not isinstance(origin, str):
@@ -136,6 +162,8 @@ class Sweeper:
     def sweep(self) -> Swept:
         """Проверка владельца читает действующие значения соседних ключей (ящик почты — его
         серверы): ключи без проверки принимаются раньше, чем идут проверки владельцев."""
+        first = not self._swept
+        held_before = self._store.accepted() if first else None      # принятое прошлым процессом
         contents = self._table.files()
         broken = self._table.broken()
         marks = self._table.marks()
@@ -156,6 +184,14 @@ class Sweeper:
                 except _parse.Bad as bad:
                     flaws.append(Flaw(name, key, _parse.flaw_of(bad), _clip(held)))
                     refused[name].add(key)
+        if held_before is not None:
+            # чему файл ничего не дал — принятое раньше: ключи неразобранных файлов и не прошедшие вид и пределы
+            for key, decl in self._decls.items():
+                name = place(decl)[0]
+                if name in broken or key in refused.get(name, ()):
+                    before = self._before(held_before, decl)
+                    if before is not _MISS:
+                        parsed[key] = (name, before)
         plain = {k: v for k, (_, v) in parsed.items() if self._plain(k, v)}
         self._table.accept(plain)
         accepted: dict[str, object] = dict(plain)
@@ -164,9 +200,13 @@ class Sweeper:
             if key in plain:
                 continue
             final, why = self._owner(self._decls[key], value)
-            if why is not None:
+            if why is not None and name in contents and key not in refused[name]:
                 flaws.append(Flaw(name, key, why, _clip(contents[name][key])))
                 refused[name].add(key)
+                before = _MISS if held_before is None else self._before(held_before, self._decls[key])
+                if before is not _MISS:                  # не прошло проверку владельца значение файла, а не принятое раньше
+                    final, why = self._owner(self._decls[key], before)
+            if why is not None:
                 continue
             accepted[key], origin[key] = final, name
         for name in sorted(broken):
@@ -181,7 +221,9 @@ class Sweeper:
                 self._accepted[key], self._from[key] = accepted[key], file
             for name in contents:
                 self._refused[name] = refused[name]                  # сломанный файл — прежние отметки
-            first, self._swept = not self._swept, True
+            self._broken, self._swept = frozenset(broken), True
+            self._known |= set(contents) if held_before is None else {*contents, *broken}
+            kept = tuple(replace(f, kept=f.key in self._accepted if f.key else f.file in self._known) for f in flaws)
             self._seen = _snapshot(contents)
         changed = tuple(k for k, v in accepted.items() if prev.get(k, self._decls[k].default) != v)
         absent: tuple[str, ...] = ()
@@ -192,7 +234,18 @@ class Sweeper:
             # развёртывание) умолчание старта заменяет: её делает тот, кто значение сразу и читает.
             absent = tuple(k for k, d in self._decls.items() if not d.hot and k not in accepted)
         self._table.accept(accepted, absent=absent)
-        return Swept(changed, tuple(flaws))
+        self.save()
+        return Swept(changed, kept)
+
+    def _before(self, held: Mapping[str, object], decl: Setting[object]) -> object:
+        """Принятое прошлым процессом — видом нынешнего объявления; ключа в записи нет или объявление сменилось
+        и значение его не проходит — `_MISS`."""
+        if decl.key not in held:
+            return _MISS
+        try:
+            return _parse.from_file(decl, held[decl.key])
+        except _parse.Bad:
+            return _MISS
 
 
 def _snapshot(contents: Mapping[str, Mapping[str, object]]) -> dict[str, dict[str, object]]:

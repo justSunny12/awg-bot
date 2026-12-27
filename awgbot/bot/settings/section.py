@@ -203,7 +203,10 @@ def refusal(e: RemoteError, words: Refused) -> str | None:
     if e.name not in ("invalid", "failed"):
         return None
     code = str(e.data.get("why") or "")
-    return terms.UNWRITABLE if code == UNWRITABLE else words.get(code)
+    if code == UNWRITABLE:
+        line = e.data.get("line")
+        return terms.unwritable(str(e.data.get("file") or ""), line if isinstance(line, int) else 0)
+    return words.get(code)
 
 
 # ── виды полей ───────────────────────────────────────────────────────────────

@@ -1777,7 +1777,7 @@ thread = "settings_refused"
 [evt_service_settings_refused.fields]
 items = "list<setting_flaw>"
 [evt_service_settings_refused.sample]
-items = [{ file = "agent/updates.yaml", key = "updates.poll_hour", why = "range", value = "25" }]
+items = [{ file = "agent/updates.yaml", key = "updates.poll_hour", why = "range", value = "25", kept = true }]
 
 # ответ `access.whoami`, который клиенты помнят, устарел (у `actor`; без поля — у любого); выпускает
 # `access.changed` в транзакции записавшего — привязки и роли, участник профиля, держатель устройства

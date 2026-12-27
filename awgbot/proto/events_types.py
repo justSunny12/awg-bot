@@ -68,8 +68,8 @@ RECORDS: Final[Mapping[str, Mapping[str, str]]] = {
     "binding": {"provider": "reason_code", "subject": "str", "name": "str", "handle": "str?"},
     # строка события `evt_service_settings_refused`: файл части, ключ (пусто — файл не разобран целиком), почему не
     # принято (`settings.model.FlawWhy`), что записано в файле (как лежит, обрезано до 64 знаков; у `file` — место
-    # ошибки разбора «строка:столбец» через запятую, пусто — не узнать)
-    "setting_flaw": {"file": "str", "key": "str", "why": "reason_code", "value": "str"},
+    # ошибки разбора «строка:столбец» через запятую, пусто — не узнать), действует ли принятое раньше (ложь — умолчание)
+    "setting_flaw": {"file": "str", "key": "str", "why": "reason_code", "value": "str", "kept": "bool"},
     # элемент расхождения конфигурации слота: kind — `slots.model.DriftKind`; key — `slots.model.DriftKey` (пусто —
     # нет); mine — что выдал сервер; theirs — что стоит на шлюзе (значения настроек обвязки и номера аккаунтов);
     # у `contract`, `link_unreverted`, `env_unreverted` (шлюз не применил и не вернул прежнее) значений нет; name —
@@ -122,7 +122,7 @@ SAMPLES: Final[Mapping[str, object]] = {
     "slot": {"id": 1, "name": "Шлюз"},
     "remark": {"code": "disk_low", "rank": 110, "data": "{\"free_mb\": 512, \"need_mb\": 1024}"},
     "binding": {"provider": "telegram", "subject": "100200300", "name": "Проба", "handle": "proba"},
-    "setting_flaw": {"file": "agent/updates.yaml", "key": "updates.poll_hour", "why": "range", "value": "25"},
+    "setting_flaw": {"file": "agent/updates.yaml", "key": "updates.poll_hour", "why": "range", "value": "25", "kept": True},
     "drift_item": {"kind": "env", "key": "lan_subnets", "mine": "192.0.2.0/24", "theirs": "198.51.100.0/24"},
     "join_host": {"addr": "203.0.113.7", "host": "gw-one"},
     "gw_check": {"code": "chains", "note": "missing", "names": "gw_fwd, gw_nat"},

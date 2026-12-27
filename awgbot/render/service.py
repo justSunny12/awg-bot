@@ -64,8 +64,18 @@ FLAW: Final = {
     "owner": "значение не прошло проверку",
     "file": "файл не разобран целиком",
 }
-SETTINGS_START: Final = "⚠️ Файл настроек: значения не приняты — действуют значения по умолчанию"
+SETTINGS_START: Final = "⚠️ Файл настроек: значения не приняты"
 SETTINGS_EDIT: Final = "⚠️ Файл настроек: правка не принята — действуют прежние значения"
+
+
+# что действует вместо непринятого — при старте у каждой строки своё: (ключ, файл целиком)
+KEPT: Final = (" — действует прежнее значение", " — действуют последние принятые значения")
+FELL: Final = (" — действует умолчание", " — действуют умолчания")
+
+
+def acting(key: str, why: str, kept: bool) -> str:
+    """Хвост строки: на чём работает хост; у незнакомого ключа действовать нечему."""
+    return "" if why == "unknown" else (KEPT if kept else FELL)[0 if key else 1]
 
 
 def flaw_line(file: str, key: str, why: str, value: str) -> str:
@@ -88,9 +98,12 @@ def place_words(value: str) -> str:
 FLAWS_SHOWN: Final = 20                # строк в сообщении: файл от другой версии не принят десятками ключей, а длинное не уйдёт
 
 
-def settings_refused(head: str, flaws: list[dict[str, object]]) -> str:
-    lines = [flaw_line(str(f.get("file") or ""), str(f.get("key") or ""), str(f.get("why") or ""),
-                       str(f.get("value") or "")) for f in flaws[:FLAWS_SHOWN]]
+def settings_refused(head: str, flaws: list[dict[str, object]], *, start: bool) -> str:
+    """`start` — сверка при старте: что действует, говорит каждая строка; у правки руками это сказано заголовком."""
+    lines = []
+    for f in flaws[:FLAWS_SHOWN]:
+        file, key, why, value = (str(f.get(k) or "") for k in ("file", "key", "why", "value"))
+        lines.append(flaw_line(file, key, why, value) + (acting(key, why, bool(f.get("kept"))) if start else ""))
     if len(flaws) > FLAWS_SHOWN:
         lines.append(f"… и ещё {len(flaws) - FLAWS_SHOWN} — в журнале службы")
     return "\n".join([head, *lines])
@@ -102,9 +115,9 @@ def _flaws(s: Shown) -> list[dict[str, object]]:
 
 @template(ev.evt_service_settings_refused, variants=["start"])
 def _refused_start(s: Shown) -> str:
-    return settings_refused(SETTINGS_START, _flaws(s))
+    return settings_refused(SETTINGS_START, _flaws(s), start=True)
 
 
 @template(ev.evt_service_settings_refused, variants=["edit"])
 def _refused_edit(s: Shown) -> str:
-    return settings_refused(SETTINGS_EDIT, _flaws(s))
+    return settings_refused(SETTINGS_EDIT, _flaws(s), start=False)

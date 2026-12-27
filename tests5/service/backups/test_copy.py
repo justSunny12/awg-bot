@@ -178,7 +178,7 @@ SNAPSHOT_TABLES: dict[str, int] = {
     "st_channel_telegram": 0, "st_devices": 0, "st_firewall": 0, "st_gw_cfg": 0, "st_gw_channel": 0,
     "st_gw_host": 0, "st_gw_join": 0, "st_gw_keep": 0, "st_gw_lan": 0, "st_gw_mon": 0, "st_gw_own": 0,
     "st_gw_rekey": 0, "st_gw_sshaccess": 0, "st_gw_svc": 0, "st_gw_upd": 0, "st_health": 0, "st_identity": 0,
-    "st_kernel": 1, "st_mail": 0, "st_migration": 0, "st_peers": 0, "st_resolver": 0, "st_routing": 0, "st_slots": 0,
+    "st_kernel": 1, "st_mail": 0, "st_migration": 0, "st_peers": 0, "st_resolver": 0, "st_routing": 0, "st_settings": 0, "st_slots": 0,
     "st_sshaccess": 0, "st_traffic": 0, "st_updates": 0}
 SNAPSHOT_KEYS: list[str] = ["backup_passphrase", "db_line"]
 

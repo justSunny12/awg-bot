@@ -75,16 +75,19 @@ def test_routing_off_for_another_line_names_the_gateway_and_the_others():
 
 
 def test_refused_settings_list_every_value_with_its_reason():
-    items = [{"file": "agent/updates.yaml", "key": "updates.poll_hour", "why": "range", "value": "25"},
-             {"file": "agent/mail.yaml", "key": "", "why": "file", "value": ""}]
+    items = [{"file": "agent/updates.yaml", "key": "updates.poll_hour", "why": "range", "value": "25", "kept": True},
+             {"file": "agent/mail.yaml", "key": "", "why": "file", "value": "", "kept": False},
+             {"file": "agent/mail.yaml", "key": "mail.nosuch", "why": "unknown", "value": "1", "kept": False}]
     start = _shown(ev.evt_service_settings_refused, "start", {"items": items})
     edit = _shown(ev.evt_service_settings_refused, "edit", {"items": items})
     assert start.split("\n")[0] == service.SETTINGS_START and edit.split("\n")[0] == service.SETTINGS_EDIT
-    lines = start.split("\n")[1:]
+    lines = edit.split("\n")[1:]
     assert lines == [
         service.flaw_line("agent/updates.yaml", "updates.poll_hour", "range", "25"),
-        service.flaw_line("agent/mail.yaml", "", "file", "")]
-    assert lines == edit.splitlines()[1:]
+        service.flaw_line("agent/mail.yaml", "", "file", ""),
+        service.flaw_line("agent/mail.yaml", "mail.nosuch", "unknown", "1")]
+    assert start.split("\n")[1:] == [lines[0] + service.KEPT[0], lines[1] + service.FELL[1], lines[2]], \
+        "при старте строка не говорит, что действует"
     assert lines[0].startswith("• <code>updates.poll_hour</code> = <code>25</code>")
     assert "<code>agent/updates.yaml</code>" in lines[0] and lines[0].endswith(service.FLAW["range"])
     assert lines[1] == f"• <code>agent/mail.yaml</code>: {service.FLAW['file']}"

@@ -38,6 +38,7 @@ from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import Setting
 from awgbot.agent.settings.ops import Settings
 from awgbot.agent.settings.starts import Steps
+from awgbot.agent.settings.store import Store
 
 NAME = "settings"
 
@@ -50,7 +51,7 @@ def build(base: Base, *, declared: Sequence[Setting[object]], owners: Bind[Owner
     unknown = sorted(k for k in fed_keys if k not in decls)
     if unknown:
         raise AssemblyError(f"настройки от сервера AWG не объявлены ролью: {', '.join(unknown)}")
-    sweeper = Sweeper(decls, table, owners.get)
+    sweeper = Sweeper(decls, table, owners.get, Store(base.kernel, strict=base.strict))
     dirs = sorted({(Path(root) / place(d)[0]).parent for d in declared}) if root is not None else []
     steps = Steps(events=base.events, decls=decls, sweeper=sweeper, owners=owners.get, dirs=dirs,
                   busy=table.self_writing.is_set, changed=changed)

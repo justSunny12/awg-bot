@@ -235,10 +235,10 @@ def owners_fake(*, checks: Mapping[str, Callable[[str], object]] | None = None,
 def stand(tmp_path: Path, *, values: Mapping[Setting[Any], object] | None = None,
           extra: Mapping[str, Mapping[str, object]] | None = None, decls: Sequence[Setting[Any]] | None = None,
           checks: Mapping[str, Callable[[str], object]] | None = None, role: str = "server",
-          load: bool = True, comment: str = "", fed: Sequence[str] = ()) -> SettingsStand:
+          load: bool = True, comment: str = "", fed: Sequence[str] = (), kernel: Kernel | None = None) -> SettingsStand:
     """Модуль `settings` его сборкой над каталогом части `tmp_path/etc`; `values` и `extra` — что лежит
     в файлах до старта; `load` — исполнить первую сверку (шаг `settings.load`); `fed` — ключи, которые на этом
-    хосте задаёт сервер AWG (`build(fed=…)`)."""
+    хосте задаёт сервер AWG (`build(fed=…)`); `kernel` — база прошлого процесса (`restart`)."""
     from awgbot.agent.settings import build as settings_build
     root = tmp_path / "etc"
     (root / "agent").mkdir(parents=True, exist_ok=True)
@@ -247,7 +247,7 @@ def stand(tmp_path: Path, *, values: Mapping[Setting[Any], object] | None = None
     table = tuple(decls if decls is not None else declared())
     files = Files(root)
     files.declare(table)
-    kernel = kernel_db(tmp_path / "agent.db", (module_def("settings"),))
+    kernel = kernel or kernel_db(tmp_path / "agent.db", (module_def("settings"),))
     events = EventLog("settings", kernel=kernel)
     sched = ManualSched("settings", role=role, order=SERVER_ORDER)
     clock = FakeClock()
@@ -273,6 +273,11 @@ def stand(tmp_path: Path, *, values: Mapping[Setting[Any], object] | None = None
     if load:
         st.load()
     return st
+
+
+def restart(st: SettingsStand, **kw: Any) -> SettingsStand:
+    """Новый процесс над той же базой и теми же файлами."""
+    return stand(st.root.parent, kernel=st.kernel, **kw)
 
 
 def _heard_events(st: SettingsStand) -> None:
@@ -305,4 +310,4 @@ def owners_of(built: Sequence[Built[Any]]) -> Any:
 
 __all__ = ["CHANGED", "COLD", "COUNT", "FLAG", "LABEL", "LOAD", "MODE", "NOTE", "PEER", "RATIO", "REFUSED", "STEP",
            "SettingsStand", "TARGET", "TOYS", "LIST", "WATCH", "declared", "items", "owners_fake", "owners_of",
-           "path_of", "stand", "tree_of", "write"]
+           "path_of", "restart", "stand", "tree_of", "write"]

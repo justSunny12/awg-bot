@@ -112,10 +112,10 @@ def test_a_check_of_the_key_owner_refuses_a_value_that_fits_the_declaration(tmp_
     assert row["why"] == "owner"
 
 
-def test_get_shows_a_refused_value_as_written_with_the_mark(tmp_path):
+def test_get_of_a_refused_value_answers_the_acting_one_with_the_mark(tmp_path):
     st = _make.stand(tmp_path, values={MON: 5000, _make.STEP: 30})
     mon, step = st.api.get([MON.key, _make.STEP.key])
-    assert (mon.kind, mon.text, mon.refused) == ("int", "5000", True), "непринятое не видно на экране настроек"
+    assert (mon.kind, mon.text, mon.refused) == ("int", str(MON.default), True), "экран назвал бы не то, что действует"
     assert (step.text, step.refused) == ("30", False)
 
 

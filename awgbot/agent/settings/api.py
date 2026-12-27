@@ -52,8 +52,8 @@ class Api(Protocol):
         `invalid{why: key | format | range | choice | not_toggle | empty | ip_typo | host | long |
         address | fed}` (данные — `key`, `lo`, `hi`, `choices`, `max`); отказ проверки владельца — как он
         его назвал (`notify.mail`: `failed{why: no_mailbox}` у `notifications.email_fallback`);
-        файл не разбирается на запись — `failed{why: unwritable, file, line}`, прежние значения
-        целы. После записи — реакция владельца (`Owners.changed`), «разбудить такт» модулей,
+        файл не разбирается на запись — `failed{why: unwritable, file, line}`: файл цел, действуют
+        последние принятые значения. После записи — реакция владельца (`Owners.changed`), «разбудить такт» модулей,
         назвавших владельца в `wake`, и сигнал интерфейсам `sig_settings_changed{keys}`.
         Мгновенная."""
 
