@@ -14,7 +14,7 @@
 
 Итог не узнан (служба хоста перезапущена — номер задания ей неизвестен, либо ответ на запуск не пришёл) — судит факт:
 задание вида ещё идёт — ждать; sshd слушает новый порт — удача; порты прочитаны, нового среди них нет (и sshd не
-запущен) — отказ `interrupted`, файл и таблица назад. Порты не прочитаны — не трогается ничего, ход повторит
+запущен) — отказ `interrupted`, файл и таблица назад, и конфиг sshd, если в нём остался новый порт. Порты не прочитаны — не трогается ничего, ход повторит
 планировщик: возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл. Отказ
 задания — тоже не «sshd на прежнем» (откатный перезапуск мог не встать): sshd слушает новый порт — смена состоялась,
 исход `done`, отказ задания — строкой журнала.
@@ -29,7 +29,7 @@ from typing import Any, Callable, Final, Mapping
 
 from awgbot.agent.gw.sshaccess.ctx import Ctx, reassert_refusal
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.host import HostRefused, unsure
+from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.sshaccess.model import KIND, PortChange, PutHow
 from awgbot.common.timeouts import JOB_START_GRACE
@@ -279,8 +279,27 @@ class Change:
             return None
         return str(addr) if addr else None
 
+    def _conf_back(self, rec: _Rec) -> None:
+        """Задание убито между записью конфига и перезапуском sshd: слушает прежний порт, а конфиг называет новый — и
+        первый же перезапуск sshd (обновление пакета, загрузка) закрыл бы вход таблицей прежнего порта. Возвращает конфиг
+        то же задание; исход его не судится: sshd и таблица уже на прежнем. Отказ на время — наверх, запись стоит."""
+        try:
+            conf = {int(p) for p in self._ctx.host.effective()}
+            if rec.after not in conf or rec.before in conf:
+                return
+            self._ctx.host.port_start(rec.before)
+        except HostRefused as e:
+            if later(e.refusal):
+                raise
+            log.error("sshd шлюза: смена порта на %s прервана, конфиг на порт %s не возвращён: %s", rec.after, rec.before, e)
+            return
+        log.warning("sshd шлюза: смена порта на %s прервана после записи конфига — конфиг возвращается на порт %s", rec.after,
+                    rec.before)
+
     def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
         stood = self._back(rec.before)
+        if how == "interrupted":
+            self._conf_back(rec)
         fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}
         if os:
             fields["os"] = sys_text(os, OS_TEXT_MAX)

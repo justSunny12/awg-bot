@@ -294,10 +294,10 @@ data = ["email_check", "email_login", "email_password"]
 secret = ["email_password"]
 
 # кто бот сервера и включён ли адаптер; последнее слово бота о Telegram (о живом хосте, в копию не идёт);
-# ждущая часть интерфейса (отпечаток; сама часть — файлом `ui-wait/`)
+# ждущая часть интерфейса (отпечаток; сама часть — файлом `ui-wait/`); смена токена, чей итог ещё не назван службе хоста
 [state.st_channel_telegram]
 owner = "agent.channels.telegram"
-keys = ["bot_identity", "bot_link", "tg_ui"]
+keys = ["bot_identity", "bot_link", "bot_put", "tg_ui"]
 backup = { bot_identity = "current", "*" = "out" }
 data = ["bot_identity", "bot_link"]
 

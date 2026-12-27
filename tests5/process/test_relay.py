@@ -182,17 +182,21 @@ def test_a_channel_refusal_reaches_every_request_and_the_action_is_logged_with_i
     assert _log(srv) == [(ADMIN, ACT, f"slot:{SLOT}", "unavailable")]
 
 
-def test_a_refusal_of_the_gateway_reaches_the_client_as_is(srv, monkeypatch):
+@pytest.mark.parametrize(("why", "said"), [("role", ("unavailable", "denied")), ("actor", ("unavailable", "denied")),
+                                           ("reason", ("denied", "reason"))])
+def test_a_gateway_that_does_not_know_the_administrator_is_not_a_change_of_rights(srv, monkeypatch, why, said):
+    """Права актора сервер проверил сам: `denied` бот прочёл бы как снятого администратора и не открыл бы карточку,
+    с которой шлюз снимают. Прочие отказы шлюза — как есть; в журнале — исход шлюза."""
     found, chan, _ = _disp(srv, monkeypatch)
 
     def refuse(slot: int, line: str, act: bool, wait_ms: int) -> str:
         got = json.loads(line)
         return json.dumps({"jsonrpc": "2.0", "id": got["id"], "error": {"code": -32011, "message": "denied",
-                                                                         "data": {"why": "role"}}})
+                                                                         "data": {"why": why}}})
     monkeypatch.setattr(srv.assembled.of("slots").api, "relay", refuse)
     found = serve.dispatcher(srv.assembled, idem=DbIdem(srv.kernel), log=ActionLog(srv.kernel))
     resp, _ = found.handle(_session(), _req(ACT))
-    assert _err(resp) == ("denied", "role")
+    assert _err(resp) == said and (said[0] == "denied" or resp.error.data["via"] == "gateway")
     assert _log(srv) == [(ADMIN, ACT, f"slot:{SLOT}", "denied")]
 
 
@@ -211,7 +215,7 @@ def test_a_quiet_action_of_the_gateway_is_not_written_but_its_refusal_in_right_i
     monkeypatch.setattr(srv.assembled.of("slots").api, "relay", refuse)
     found = serve.dispatcher(srv.assembled, idem=DbIdem(srv.kernel), log=ActionLog(srv.kernel))
     resp, _ = found.handle(_session(), _req(QUIET, 3))
-    assert _err(resp) == ("denied", "role")
+    assert _err(resp) == ("unavailable", "denied")
     assert _log(srv) == [(ADMIN, QUIET, f"slot:{SLOT}", "denied")]
 
 

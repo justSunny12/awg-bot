@@ -19,8 +19,9 @@ odd=()                                  # что вернулось не так 
 [[ -f "$DIR/armed" ]] || exit 0
 if [[ -e "$DIR/COMMIT" ]]; then
     # Удача отмечена, а уборку оборвала перезагрузка: довести её некому, а в дубле ключи и токен. Не отсюда — юнит стоит
-    # раньше сети и частей, а уборка запускает бота: отдельной службой, когда система поднимется
-    systemd-run --quiet --collect --unit=awg-u42-after --on-active=2min /bin/bash /opt/awg-bot/awg-bot.sh __u42 after "${1:-server}" || true
+    # раньше сети и частей, а уборка запускает бота: отдельной службой, когда система поднимется. Таймер — без обычных
+    # зависимостей: systemd-run ждёт его запуска, а с ними он встаёт после sysinit.target, который ждёт этот юнит
+    systemd-run --quiet --collect --unit=awg-u42-after --on-active=2min --timer-property=DefaultDependencies=no /bin/bash /opt/awg-bot/awg-bot.sh __u42 after "${1:-server}" || true
     exit 0
 fi
 why="$(cat "$DIR/why" 2>/dev/null)" || why=""

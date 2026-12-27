@@ -114,6 +114,49 @@ def test_a_lost_result_is_judged_by_where_sshd_listens(tmp_path, listening, vari
         assert st.events.of(EVT)[0].fields["reason"] == "interrupted"
 
 
+def _interrupted(tmp_path, conf: tuple[int, ...] | None):
+    st, scene = _accepted(tmp_path)
+    scene.wait_unknown, scene.effective = True, conf
+    return st, scene
+
+
+def test_an_interrupted_change_returns_the_config_left_on_the_new_port(tmp_path):
+    """Задание убито до перезапуска sshd: конфиг на новом порту, таблица на прежнем — первый же перезапуск sshd
+    запер бы администратора."""
+    st, scene = _interrupted(tmp_path, (2222,))
+    st.tick(TICK)
+    assert scene.writes()[-2:] == [("firewall.ssh_port_put", 22), ("host.sshd_port_put", 22)]
+    assert st.events.kinds() == [(EVT, "failed")] and st.api.port().change is None
+
+
+@pytest.mark.parametrize("conf", [(22,), (22, 2222), ()], ids=["old", "both", "none"])
+def test_an_interrupted_change_with_the_old_port_in_the_config_starts_nothing(tmp_path, conf):
+    st, scene = _interrupted(tmp_path, conf)
+    st.tick(TICK)
+    assert scene.ops("host.sshd_port_put") == ["host.sshd_port_put"] and st.events.kinds() == [(EVT, "failed")]
+
+
+def test_a_return_of_the_config_refused_for_a_while_is_repeated(tmp_path):
+    st, scene = _interrupted(tmp_path, (2222,))
+    scene.start_refusal = "busy"
+    _tick(st)
+    assert st.events.kinds() == [] and st.api.port().change is not None, "временный отказ оставил конфиг на новом порту"
+    scene.start_refusal = None
+    _tick(st)
+    assert scene.writes()[-1] == ("host.sshd_port_put", 22) and st.events.kinds() == [(EVT, "failed")]
+
+
+@pytest.mark.parametrize("what", ["read", "start"])
+def test_a_config_that_cannot_be_returned_does_not_hold_the_outcome(tmp_path, what):
+    st, scene = _interrupted(tmp_path, (2222,))
+    if what == "read":
+        scene.effective_refused = True
+    else:
+        scene.start_refusal = "failed"
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")] and scene.table == 22
+
+
 def test_a_lost_result_with_unknown_ports_touches_nothing(tmp_path):
     """Не узнать — не «не удалось»: таблица остаётся на новом порту, запись стоит, события нет."""
     st, scene = _accepted(tmp_path)

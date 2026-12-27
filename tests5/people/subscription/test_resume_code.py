@@ -10,6 +10,7 @@ import sqlite3
 
 import pytest
 
+from awgbot.agent.subscription import _pause
 from awgbot.proto.errors import ApiError
 
 from ._make import mail_of, subscribed
@@ -42,6 +43,58 @@ def test_a_new_code_kills_the_previous_one_and_keeps_the_episode(w):
     assert w.subscription.resume_by_code(old) is None, "прежний код выхода принят"
     assert w.subscription.resume_by_code(new) is not None
     assert w.subscription.code_live() is False
+
+
+def _paused_with_a_letter(w, tg: int = 700):
+    mail = mail_of(w)
+    mail.enabled = True
+    p = subscribed(w, tg, "year")
+    with w.as_(tg):
+        w.subscription.pause(p, 5)
+        mail.letter(w.subscription.resume_code(p))
+    return mail, p
+
+
+def test_a_letter_the_lift_failed_on_is_tried_again_and_answered(w, monkeypatch):
+    """Ящик отдаёт письмо один раз: временный отказ базы оставил бы человека закрытым и без слова."""
+    mail, p = _paused_with_a_letter(w)
+    with monkeypatch.context() as m:
+        m.setattr(_pause, "by_code", lambda ctx, raw: (_ for _ in ()).throw(ApiError("busy", {"why": "lock"})))
+        w.tick("subscription.mail_codes")
+        w.tick("subscription.mail_codes")
+    assert w.subscription.get(p).pause is not None and mail.api.calls_of("reply") == []
+    before = len(mail.api.calls_of("unread_take"))
+    w.tick("subscription.mail_codes")
+    assert w.subscription.get(p).pause is None, "письмо с верным кодом пропало"
+    assert len(mail.api.calls_of("reply")) == 1
+    order = [op for op in mail.api.ops() if op in ("unread_take", "reply")]
+    assert order[before] == "reply", "ответ — только на письмо последней выдачи: повтор — до чтения ящика"
+    with w.as_(700):
+        w.subscription.pause(p, 5)
+        w.subscription.resume_code(p)
+    tried: list[str] = []
+    monkeypatch.setattr(_pause, "by_code", lambda ctx, raw: tried.append(raw))
+    w.tick("subscription.mail_codes")
+    assert tried == [], "исполненное письмо повторяется"
+
+
+def test_a_failed_letter_is_forgotten_when_no_code_is_live(w, monkeypatch):
+    mail, p = _paused_with_a_letter(w)
+    tried: list[str] = []
+
+    def refuse(ctx, raw):
+        tried.append(raw)
+        raise ApiError("busy", {"why": "lock"})
+    monkeypatch.setattr(_pause, "by_code", refuse)
+    w.tick("subscription.mail_codes")
+    with w.as_(700):
+        w.subscription.resume(p)
+    w.tick("subscription.mail_codes")
+    with w.as_(700):
+        w.subscription.pause(p, 5)
+        w.subscription.resume_code(p)
+    w.tick("subscription.mail_codes")
+    assert len(tried) == 1, "письмо прошлой приостановки пережило её"
 
 
 def _pause_row(w, p) -> dict:

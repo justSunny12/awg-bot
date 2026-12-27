@@ -9,7 +9,8 @@
   только в журнал — экраны разделов, где он нужен человеку, показывают его сами; служба хоста занята
   (`code: busy`) — `host_busy`: повторить позже;
 - `gateway` — нажатие исполняет агент шлюза, а сервер до него не достучался (`unavailable{via: gateway}`): связи нет,
-  ничего не исполнено; шлюз на другой линии выпусков — `gateway_line`: связи не будет, пока его не обновят. Связь
+  ничего не исполнено; шлюз на другой линии выпусков — `gateway_line`: связи не будет, пока его не обновят; шлюз не
+  признал нажавшего администратором — `gateway_denied`: перечень на нём прежний, права на сервере ни при чём. Связь
   оборвалась или ответа нет, когда запрос уже ушёл, — `timeout`: исход неизвестен;
 - `stale` — состояние ушло вперёд: кнопка устарела, раздел открыть заново;
 - `timeout`, `interrupted` — исход неизвестен: проверить результат, прежде чем повторять;
@@ -48,12 +49,13 @@ from awgbot.render.textfmt.atoms import fail, toast_cap
 log = logging.getLogger("awgbot.bot.errors")
 
 Kind = Literal["denied", "agent", "host", "host_busy", "stale", "timeout", "interrupted", "shown", "repeat",
-               "gateway", "gateway_line", "internal"]
+               "gateway", "gateway_line", "gateway_denied", "internal"]
 
 HOST: Final = "core"                     # имя службы хоста в пометке звена отказа агента
 GATEWAY: Final = "gateway"               # агент шлюза в той же пометке: запрос с адресатом
 # запрос шлюзу ушёл, а ответа не дождались: у действия исход неизвестен
 _LOST: Final = frozenset({"closed", "timeout"})
+_GATEWAY: Final[dict[object, Kind]] = {"line": "gateway_line", "denied": "gateway_denied"}
 
 _WORDS: Final[dict[str, str]] = {
     "denied": chat.DENIED,
@@ -67,6 +69,7 @@ _WORDS: Final[dict[str, str]] = {
     "repeat": chat.TIMED_OUT,             # то же действие ещё идёт: чем кончится, скажет его первый ответ
     "gateway": chat.GATEWAY_SILENT,
     "gateway_line": chat.GATEWAY_LINE,
+    "gateway_denied": chat.GATEWAY_DENIED,
     "internal": chat.INTERNAL,
 }
 
@@ -84,7 +87,7 @@ def kind_of(e: BaseException) -> Kind:
             return "agent"
         if hop == GATEWAY:
             reason = d.get("why")
-            return "timeout" if reason in _LOST else "gateway_line" if reason == "line" else "gateway"
+            return "timeout" if reason in _LOST else _GATEWAY.get(reason, "gateway")
         if hop != HOST:                  # сосед агента, кроме службы хоста, человеку ничего не говорит — как прочее
             return "internal"
         return "host_busy" if d.get("code") == "busy" else "host"

@@ -223,6 +223,35 @@ def test_a_lost_result_is_judged_by_where_sshd_listens(tmp_path, listening, vari
         assert st.events.of(EVT)[0].fields["reason"] == "interrupted"
 
 
+@pytest.mark.parametrize(("conf", "back"), [((2222,), True), ((22,), False), ((22, 2222), False)],
+                         ids=["new", "old", "both"])
+def test_an_interrupted_change_returns_the_config_left_on_the_new_port(tmp_path, conf, back):
+    """Задание убито до перезапуска sshd: конфиг на новом порту, таблица на прежнем — первый же перезапуск sshd
+    запер бы администратора на шлюзе."""
+    st, scene, _ = _accepted(tmp_path)
+    scene.wait_unknown, scene.effective = True, conf
+    st.tick(TICK)
+    assert scene.port_writes()[3:] == [("file", 22), ("reassert", "ssh_port")] + [("sshd", 22)] * back
+    assert st.events.kinds() == [(EVT, "failed")]
+
+
+def test_a_return_of_the_config_refused_for_a_while_is_repeated(tmp_path):
+    st, scene, _ = _accepted(tmp_path)
+    scene.wait_unknown, scene.effective, scene.start_refusal = True, (2222,), "busy"
+    _tick(st)
+    assert st.events.kinds() == [], "временный отказ оставил конфиг на новом порту"
+    scene.start_refusal = None
+    _tick(st)
+    assert scene.port_writes()[-1] == ("sshd", 22) and st.events.kinds() == [(EVT, "failed")]
+
+
+def test_a_config_that_cannot_be_returned_does_not_hold_the_outcome(tmp_path):
+    st, scene, _ = _accepted(tmp_path)
+    scene.wait_unknown, scene.effective, scene.start_refusal = True, (2222,), "failed"
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")] and scene.file.get("ssh_port") == 22
+
+
 def test_a_lost_result_with_unknown_ports_touches_nothing(tmp_path):
     """Не узнать — не «не удалось»: файл и таблица на новом порту, запись стоит, события нет."""
     st, scene, _ = _accepted(tmp_path)

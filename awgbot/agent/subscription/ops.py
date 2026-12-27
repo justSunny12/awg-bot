@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Final
 
 from awgbot.agent.access.model import ProfileId
+from awgbot.agent.notify.mail.model import Letter
 from awgbot.agent.subscription import _days, _expiry, _mail, _pause, _period, _view
 from awgbot.agent.subscription._ctx import Ctx
 from awgbot.agent.subscription.model import (AdminDays, Credit, DatesSet, Days, DaysAdded, DaysPlan, Expiring,
@@ -31,6 +32,7 @@ _Subs = list[Sub]
 class Subscription:
     def __init__(self, ctx: Ctx) -> None:
         self._ctx: Final = ctx
+        self._letters: Final[list[Letter]] = []      # письма с кодом, на которых снятие отказало (`_mail`)
 
     def _admin_acts(self) -> bool:
         """Действует администратор — или свой процесс (такт, модуль агента): актора нет."""
@@ -139,7 +141,7 @@ class Subscription:
         непрочитанного письма — код → снятие приостановки → принятому — ответ. Ящик не прочитан (отказ
         `notify.mail`) — приостановки целы, письма ждут следующего такта; ответ на письмо не ушёл —
         приостановка всё равно снята; сбой ответа на одно письмо разбор прочих не обрывает."""
-        _mail.tick(self._ctx, self.code_live, self.resume_by_code)
+        _mail.tick(self._ctx, self.code_live, self.resume_by_code, self._letters)
 
 
 __all__ = ["Subscription"]

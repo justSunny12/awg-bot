@@ -17,7 +17,9 @@
 роли шлюза, открытые серверу по каналу (`gateway_ops`; прочие — `unknown_op`, как незнакомые). Запрос или пачка
 уходит шлюзу одной строкой провода — одним словом канала (`slots.relay`); срок — класс времени операций (чтение —
 5 с), без запаса `RELAY_SPARE_MS`: «ответа нет» клиент слышит от сервера, а не своим сроком. Отказы канала —
-`unavailable{via: gateway, why}` каждому запросу. Действие пишется в журнал действий сервера с целью `slot:N` и
+`unavailable{via: gateway, why}` каждому запросу. Шлюз не признал актора администратором (`denied{actor | role}`:
+перечень администраторов на нём прежний) — `unavailable{via: gateway, why: denied}`: права сервер уже проверил, и
+отказ шлюза — не о них. Действие пишется в журнал действий сервера с целью `slot:N` и
 исходом из ответа шлюза (или отказа канала): своего исполнения у сервера нет, а «кто что изменил на шлюзе» искать
 будут здесь. Действие без последствий для данных (`@act(journal=False)` договора шлюза: замер, обновление показа) —
 по тому же правилу, что у своих (`ops.journaled`): строкой только отказ `denied`. У шлюза крюка нет: запрос с
@@ -259,7 +261,7 @@ class _Relay:
         for r, resp in zip(reqs, out):
             if r.id in acts and journaled(self._ops[r.method][2], None if resp.error is None else resp.error.name):
                 self._logged(actor, r.method, slot, resp, rid)
-        return out
+        return [_unknown_there(resp) for resp in out]
 
     def _logged(self, actor: str, op: str, slot: int, resp: Response, rid: str) -> None:
         try:
@@ -267,6 +269,14 @@ class _Relay:
                             req=rid)
         except Exception:                                # noqa: BLE001 — ответ уже есть: без строки, но с ним
             log.exception("%s: запись о действии на шлюзе не сделана", op)
+
+
+def _unknown_there(resp: Response) -> Response:
+    """«Не администратор» от шлюза — его расхождение с сервером, а не факт о правах актора."""
+    e = resp.error
+    if e is None or e.name != "denied" or e.data.get("why") not in ("actor", "role"):
+        return resp
+    return Response(resp.id, error=ApiError("unavailable", {"via": "gateway", "why": "denied"}))
 
 
 def _answers(line: str) -> dict[int | None, Response]:

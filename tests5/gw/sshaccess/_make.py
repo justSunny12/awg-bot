@@ -105,6 +105,7 @@ class Scene:
         self.host = FakeHost()
         self.file: dict[str, Any] = dict(file or {})          # поля GwLocal, которые записаны в файле
         self.listening = listening                            # None — служба хоста отказывает (не узнать)
+        self.effective: tuple[int, ...] | None = None         # порты по конфигу (`sshd -T`): None — как слушает
         self.owner: str | None = owner                        # None — `sshd_owner` отказывает
         self.owner_detail = ""
         self.lan4 = lan4                                      # `Plumbing.lan_nets`: None — обход не узнал
@@ -137,7 +138,7 @@ class Scene:
             "fw.gw_set_put": self._set_put,
             "iface.addrs_all": lambda: (LinkAddrs(name=LAN_IF, addrs=("192.168.50.2/24",)),),            # type: ignore[arg-type]
             "host.sshd_listening": self._listening,
-            "host.sshd_effective": self._listening,
+            "host.sshd_effective": lambda: self._listening() if self.effective is None else self.effective,
             "host.sshd_owner": self._owner,
             "host.omv_firewall_rules": lambda: self.omv_rules,
             "host.port_busy": self._busy,

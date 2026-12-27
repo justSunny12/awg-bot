@@ -53,7 +53,7 @@ class Scene:
         # при этом уже названный (настройка за sshd, как у `firewall`), иначе — прежний
         self.put_refused: set[int] = set()
         self.put_kept = False
-        self.start_refusal: Literal["failed", "timeout"] | None = None   # код отказа `host.sshd_port_put` (`timeout` — ответ не пришёл)
+        self.start_refusal: Literal["failed", "timeout", "busy"] | None = None   # код отказа `host.sshd_port_put` (`timeout` — ответ не пришёл)
         self.wait_unknown = False               # `job.wait` — номер неизвестен (служба хоста перезапущена)
         self.running = False                    # `job.running` называет задание `sshdport`
         self.peek: Callable[[], Any] | None = None   # что видит и делает тест посреди постановки таблицы

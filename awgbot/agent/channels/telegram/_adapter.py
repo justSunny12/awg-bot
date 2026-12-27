@@ -15,6 +15,10 @@
 Остановка процесса (`Halt`) будит ожидание ответа бота: итог — как по сроку. Перезапуск части бота не
 уложился в срок службы хоста (`timeout`) — итог всё равно за ботом: ожидание и итог — как при ответе.
 
+Итог смены не назван (агент убит посреди ожидания, служба хоста итог не взяла) — его называет первый же ответ бота
+(`_left`; что смена ждёт итога, помнит ключ `bot_put`): иначе отложенный прежний файл вернулся бы отказом следующей
+смены вместо рабочего.
+
 Сверка на старте (`reconcile`, шаг до открытия диспетчера) закрывает остановку между ответом службы хоста и записью.
 
 Последнее слово бота о Telegram (`Adapter.heard`) — ответ на каждый вопрос «кто ты» (привет, такт канала).
@@ -40,7 +44,7 @@ from awgbot.agent.channels.telegram._token import as_int, bot_of, heard_of, show
 from awgbot.agent.channels.telegram._unit import Sense
 from awgbot.agent.channels.telegram.api import Ui
 from awgbot.agent.channels.telegram.model import NO_FILE, Adapter, AdapterInfo, Heard
-from awgbot.agent.channels.telegram.store import BOT, LINK, Store
+from awgbot.agent.channels.telegram.store import BOT, LINK, PUT, Store
 from awgbot.agent.kernel.wiring import Halt, Plug
 from awgbot.proto.errors import ApiError
 
@@ -110,6 +114,23 @@ class Adapters:
             self._answered(asked, None)
             return
         self._answered(asked, info)
+        self._left(info)
+
+    def _left(self, info: AdapterInfo) -> None:
+        """Назвать итог смены, которую никто не ждёт. Идёт своя смена или включение — итог за ними. Назвался другой
+        бот или Telegram не ответил — токен не проверен: до следующего ответа."""
+        if not self._store.get(PUT) or not self._put_lock.acquire(blocking=False):
+            return
+        try:
+            left = self._store.get(PUT)
+            named = info.ok and info.bot_id == as_int(left.get("number"))
+            if not left or not (named or heard_of(info) == "refused"):
+                return
+            self._settle(info.ok, "смена токена, прерванная остановкой агента")
+        except ApiError:
+            pass                                         # строка журнала есть; повторит следующий ответ бота
+        finally:
+            self._put_lock.release()
 
     def _answered(self, asked: int, info: AdapterInfo | None) -> None:
         """Ответ на вопрос `asked` (`None` — бот не ответил): пишется и становится итогом ожидания, только если после
@@ -163,6 +184,8 @@ class Adapters:
             shown(self._ui, token)
             start = self._asked()
             deadline = self._mono() + self._wait_s
+            # до вызова; отказ вызова отметку не снимает: служба хоста, не ждущая итога, на него ничего не делает
+            self._store.put(PUT, {"number": bot_of(token)})
             try:
                 self._host.adapter_put(token)
             except Refused as e:
@@ -236,6 +259,7 @@ class Adapters:
                 return
             log.error("адаптер Telegram: итог (%s) не принят службой хоста (%s)", what, e)
             raise e.error from None
+        self._store.put(PUT, {})
         if how == "off":
             self._put_off()
         log.info("адаптер Telegram: %s — итог: %s (%s)", what, "принят" if accepted else "не принят", how)
@@ -248,6 +272,7 @@ class Adapters:
                 raise e.error from None
             self._put_off()
             self._unlink()
+            self._store.put(PUT, {})
             return was
 
     def _unlink(self) -> None:

@@ -1324,7 +1324,9 @@ if [ -s "$SRC" ] && ! cmp -s "$TMPD/want_ru" "$TMPD/before_ru"; then
         $0 !~ /^nftset=/ { print; next }
         { out=$1; n=0; for (i=2; i<NF; i++) if (!($i in skip)) { out=out "/" $i; n++ }
           if (n) print out "/" $(NF) }' "$TMPD/ru_awk" "$SRC" > "$TMPD/feed.raw" || unwritten
-    grep -E '^(#.*|nftset=/[^/[:space:]]+(/[^/[:space:]]+)*/inet#awg_lan#lan_vpn4)$' "$TMPD/feed.raw" > "$TMPD/feed.conf"
+    # то же выражение, что в awg-lan-lists.sh: исходник хранит скачанное как есть, и строка на `#` или `.`
+    # (у dnsmasq — «все домены»), выброшенная сборкой, вернулась бы отсюда
+    grep -Ei '^(#.*|nftset=(/([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59}))+/inet#awg_lan#lan_vpn4)$' "$TMPD/feed.raw" > "$TMPD/feed.conf"
     [ $? -le 1 ] || unwritten
     if [ -s "$TMPD/feed.conf" ] && ! cmp -s "$TMPD/feed.conf" "$FEED"; then
         take_prev "$FEED" || { rm -f "$(prev "$FEED")"; unwritten; }

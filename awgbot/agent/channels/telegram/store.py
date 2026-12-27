@@ -2,6 +2,7 @@
 
 `bot_identity` — кто бот сервера и включён ли адаптер; `bot_link` — последнее слово бота о Telegram
 (`ok` | `refused` | `unreachable`; нет — не узнать);
+`bot_put` — смена токена, чей итог ещё не назван службе хоста (номер бота нового токена);
 `tg_ui` — ждущие части интерфейса (отпечаток; сама часть — файлом каталога `ui-wait/`). Ключ не разобран — как ключа нет: значение — производное, его
 перепишет следующая запись.
 """
@@ -20,6 +21,7 @@ OWNER: Final = "agent.channels.telegram"
 MODULE: Final = "channels.telegram"
 BOT: Final = "bot_identity"
 LINK: Final = "bot_link"
+PUT: Final = "bot_put"
 UI: Final = "tg_ui"
 
 
@@ -43,4 +45,4 @@ class Store:
         return self._state.put(key, json.dumps(value, ensure_ascii=False, sort_keys=True), skip_same=True)
 
 
-__all__ = ["BOT", "LINK", "MODULE", "OWNER", "Store", "UI"]
+__all__ = ["BOT", "LINK", "MODULE", "OWNER", "PUT", "Store", "UI"]

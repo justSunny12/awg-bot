@@ -9,7 +9,7 @@
 
 Итог не узнан (служба хоста перезапущена — номер задания ей неизвестен, либо ответ на запуск не пришёл) — судит факт:
 задание вида ещё идёт — ждать; sshd слушает новый порт — удача; порты прочитаны, нового среди них нет (и sshd не
-запущен) — отказ `interrupted`, таблица назад. Порты не прочитаны — не трогается ничего, ход повторит планировщик:
+запущен) — отказ `interrupted`, таблица назад, и конфиг sshd, если в нём остался новый порт. Порты не прочитаны — не трогается ничего, ход повторит планировщик:
 возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл.
 
 Таблица после исхода ставится с `settled`: sshd на этом порту по факту или по итогу задания, и настройка остаётся
@@ -27,7 +27,7 @@ from typing import Any, Final, Mapping
 from awgbot.agent.firewall import api as firewall_api
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.events import Emitter
-from awgbot.agent.kernel.host import HostRefused, unsure
+from awgbot.agent.kernel.host import HostRefused, later, unsure
 from awgbot.agent.kernel.sched import Timer
 from awgbot.agent.sshaccess._host import Host
 from awgbot.agent.sshaccess.model import KIND, PortChange, PutHow
@@ -245,11 +245,30 @@ class Change:
 
     def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
         self._table(Port(rec.before), "sshd порт не принял")
+        if how == "interrupted":
+            self._conf_back(rec)
         fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}
         if os:
             fields["os"] = sys_text(os, OS_TEXT_MAX)
         if self._settle(rec, "failed", fields):
             log.warning("sshd: порт %s не принят (%s), таблица на %s", rec.after, how, rec.before)
+
+    def _conf_back(self, rec: _Rec) -> None:
+        """Задание убито между записью конфига и перезапуском sshd: слушает прежний порт, а конфиг называет новый — и
+        первый же перезапуск sshd (обновление пакета, загрузка) закрыл бы вход таблицей прежнего порта. Возвращает конфиг
+        то же задание; исход его не судится: sshd и таблица уже на прежнем. Отказ на время — наверх, запись стоит."""
+        try:
+            conf = {int(p) for p in self._host.effective()}
+            if rec.after not in conf or rec.before in conf:
+                return
+            self._host.port_start(rec.before)
+        except HostRefused as e:
+            if later(e.refusal):
+                raise
+            log.error("sshd: смена порта на %s прервана, конфиг на порт %s не возвращён: %s", rec.after, rec.before, e)
+            return
+        log.warning("sshd: смена порта на %s прервана после записи конфига — конфиг возвращается на порт %s", rec.after,
+                    rec.before)
 
     def _settle(self, rec: _Rec, variant: str, fields: dict[str, object]) -> bool:
         """Запись снять и событие исхода — одной транзакцией; запись уже не та — ни того, ни другого."""

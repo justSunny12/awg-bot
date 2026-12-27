@@ -380,6 +380,9 @@ def test_a_reboot_after_success_schedules_the_cleaning_and_returns_nothing(box):
     assert got.returncode == 0 and box.tree() == now, got.stderr
     call, = box.calls
     assert call.startswith("systemd-run ") and "--on-active=" in call and call.endswith(f"awg-bot.sh __u42 after {box.role}")
+    # systemd-run ждёт запуска таймера, а обычный таймер — sysinit.target, который ждёт этот юнит: загрузка стояла бы
+    # без сети весь срок юнита (доказано на ВМ)
+    assert "--timer-property=DefaultDependencies=no" in call.split()
 
 
 def test_a_dropped_double_leaves_no_secret_and_no_service(box):

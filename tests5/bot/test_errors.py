@@ -43,6 +43,7 @@ CASES = [
     (agent("unavailable", via="gw", code="timeout"), words.INTERNAL),
     (agent("unavailable", via="gateway", why="offline"), words.GATEWAY_SILENT),
     (agent("unavailable", via="gateway", why="line"), words.GATEWAY_LINE),
+    (agent("unavailable", via="gateway", why="denied"), words.GATEWAY_DENIED),
     (agent("unavailable", via="gateway", why="closed"), words.TIMED_OUT),
     (agent("unavailable", via="gateway", why="timeout"), words.TIMED_OUT),
     (agent("stale"), words.STALE),
@@ -61,7 +62,7 @@ CASES = [
     (KeyError("raw-trace-text"), words.INTERNAL),
 ]
 IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "host-busy", "other-hop",
-       "gateway-offline", "gateway-line", "gateway-closed", "gateway-timeout", "stale",
+       "gateway-offline", "gateway-line", "gateway-denied", "gateway-closed", "gateway-timeout", "stale",
        "busy-executor", "busy-in-flight", "busy-read-scope", "busy-no-why", "timeout", "interrupted",
        "shown-once", "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
 
