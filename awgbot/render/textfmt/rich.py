@@ -38,7 +38,8 @@ MORE: Final = "…"                               # шаги, не вставш�
 TIME_FORMATS: Final = frozenset({"dt", "d", "r"})   # дата со временем, дата, живое «N назад» / «через N»
 _MARKUP: Final = re.compile(r"[&<>\"\s]")
 _PAGE: Final = re.compile(r"<(?:p|h3|table|details|footer|hr|tg-button-row|tg-button)\b")   # обычное сообщение таких тегов не знает
-_ROW: Final = re.compile(r"<tg-button-row>.*?</tg-button-row>", re.S)
+_ROW_TAGS: Final = ("<tg-button-row>", "</tg-button-row>")
+_ROW: Final = re.compile(".*?".join(_ROW_TAGS), re.S)
 _FOLD: Final = re.compile(r"<details(?P<open> open)?><summary>(?P<name>.*?)(?P<tail> · .*?)?</summary>(?P<body>.*?)</details>",
                           re.S)
 _PIECE: Final = re.compile(r"<(?P<end>/?)(?P<tag>[a-z][a-z0-9-]*)[^>]*>|[^<]+")
@@ -226,6 +227,19 @@ def layered(host: str, *layer: str) -> str:
     return host + HR + "".join(layer)
 
 
+def without(html: str, label: str) -> str:
+    """Тело без кнопки ряда с подписью `label`; ряд опустел — и без него. Слова-кнопки в строках не трогаются."""
+    if not label:
+        return html
+    said = f">{_e(_line(label))}</tg-button>"
+
+    def cut(row: re.Match[str]) -> str:
+        inside = row[0][len(_ROW_TAGS[0]):-len(_ROW_TAGS[1])]
+        rest = "".join(b[0] for b in _WORD.finditer(inside) if not b[0].endswith(said))
+        return rest.join(_ROW_TAGS) if rest else ""
+    return _ROW.sub(cut, html)
+
+
 def reopened(html: str, was: str, data: str = "") -> str:
     """Тело `html` на месте `was` после нажатия `data` (пусто — ввод текстом): раскрытым приходит блок, в котором
     нажали; нажатое в слое и ввод оставляют раскрытым то, что было раскрыто под слоем. Блок узнаётся по
@@ -260,4 +274,4 @@ def mute(html: str) -> str:
 
 __all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "copy", "facts",
            "fold", "foot", "go", "has_fold", "head", "is_page", "layered", "letter", "letter_quote", "mark", "marked", "mute", "para",
-           "path", "pressable", "quote", "reopened", "row", "table", "when", "word"]
+           "path", "pressable", "quote", "reopened", "row", "table", "when", "without", "word"]

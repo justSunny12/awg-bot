@@ -22,6 +22,7 @@ from awgbot.render import chat as chat_words
 from awgbot.render.devices import creation
 from awgbot.render.devices import mine as mine_words
 from awgbot.render.devices import new as words
+from awgbot.render.devices import terms
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import fail
 from tests5.bot.admin_devices._stand import ADMIN, admin_on, bodies, dialog_of, press, say, seats, spy, toasts
@@ -45,12 +46,14 @@ async def test_the_name_is_asked_over_the_screen_it_was_started_from(case, tmp_p
             await press(s, step)
         await press(s, AdminSelfCB(action=action))
         host, line, layer = bodies(s)[-1].partition(rich.HR)
+        assert terms.ADD not in host, "над вопросом — вторая такая же кнопка"
         assert line and layer == _asked(back) and (HERE in host) is (case == "list")
         for said, why in (("   ", chat_words.NAME_EMPTY), ("я" * (DEVICE_NAME_MAX + 1), chat_words.name_long(DEVICE_NAME_MAX))):
             await say(s, said)
-            assert bodies(s)[-1].partition(rich.HR)[2] == _asked(back, why)
+            host, _, layer = bodies(s)[-1].partition(rich.HR)
+            assert layer == _asked(back, why) and terms.ADD not in host
         await press(s, CancelCB(kind=back))
-        assert rich.HR not in bodies(s)[-1] and (HERE in bodies(s)[-1]) is (case == "list")
+        assert rich.HR not in bodies(s)[-1] and terms.ADD in bodies(s)[-1] and (HERE in bodies(s)[-1]) is (case == "list")
         seen = spy(monkeypatch)
         await say(s, "iPad")
         assert "devices.add" not in seen, "ввод закрыт отменой"

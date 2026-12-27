@@ -60,15 +60,22 @@ async def test_the_name_is_asked_over_the_screen_it_was_started_from(start, back
     async with entry(sockdir, USER) as s:
         w = await section(s)
         dp = dispatcher(s)
+
+        def over() -> None:
+            assert terms.ADD not in edits(s)[-1].partition(rich.HR)[0], "над открытым добавлением — вторая такая же кнопка"
         await press(s, dp, start)
         assert _layer(s) == _asked(*_name(), back=back)
+        over()
         await press(s, dp, FRIEND)
         assert _layer(s) == _asked(*_name(friend=True), back=back)
+        over()
         await say(s, dp, "   ")
         assert _layer(s) == _asked(*_name(friend=True), why=chat_words.NAME_EMPTY, back=back)
+        over()
         assert (await fsm(s, dp).get_data())[new.WHOM] == new.FRIEND
         await say(s, dp, "mom")
         assert _layer(s) == words.friend_limit("mom", 0) + presets.device_limit_rows(0, 0, CancelCB(kind=back))
+        over()
         assert len(w.devices) == 4 and sent(s) == [], "ничего не заведено, всё — на месте одного меню"
 
 

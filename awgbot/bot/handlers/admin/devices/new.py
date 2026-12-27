@@ -35,6 +35,7 @@ from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.devices import creation
 from awgbot.render.devices import new as words
+from awgbot.render.devices import terms
 from awgbot.render.profiles import terms as profile_terms
 
 KIND_SELF: Final = "adm_dev_add_self"       # вид диалога имени своего устройства
@@ -60,7 +61,7 @@ async def on_self(cb: CallbackQuery, callback_data: AdminSelfCB, state: FSMConte
     await state.set_state(AdminSelfAddDevice.name)
     await show.ask_over(cb, db, state, words.name(used, limit, friend=False),
                         common.MINE if callback_data.action == FROM_LIST else MAIN, 0, dict(data, who=who, link=link), None,
-                        **{SEATS: (used, limit)})
+                        ctx_hide=terms.ADD, **{SEATS: (used, limit)})
     await cb.answer()
 
 
@@ -98,7 +99,7 @@ async def _ask(cb: CallbackQuery, s: card.Seen, state: FSMContext, db: Db, clock
     await state.set_state(AdminAddDevice.name)
     used, limit = int(s.seat.used), int(s.seat.limit)
     await show.ask_over(cb, db, state, words.for_profile(used, limit, slot=slot), common.PROFILE, s.id, data,
-                        card.parts(clock, s, arrows=arrows_of(data)), **{SLOT: slot, SEATS: (used, limit)})
+                        card.parts(clock, s, arrows=arrows_of(data)), ctx_hide=terms.ADD, **{SLOT: slot, SEATS: (used, limit)})
 
 
 async def on_profile(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
@@ -112,7 +113,7 @@ async def on_profile(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
     else:
         await state.clear()
         await show.over(cb, db, common.PROFILE, s.id, (words.full_profile(int(s.seat.used), int(s.seat.limit)), kb.slot(s.id)),
-                        data, card.parts(clock, s, arrows=arrows_of(data)))
+                        data, card.parts(clock, s, arrows=arrows_of(data)), hide=terms.ADD)
     await cb.answer()
 
 

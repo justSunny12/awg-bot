@@ -38,6 +38,16 @@ def host(n: int = 2, *, opened: str = "") -> str:
             + rich.para(rich.word("🔄", REFRESH)))
 
 
+@pytest.mark.parametrize("beside, left", [(True, 1), (False, 0)])
+def test_the_button_a_layer_replaces_leaves_its_row_and_an_empty_row_goes(beside, left):
+    """Точная подпись и только ряды: слово-кнопка в строке и соседние кнопки остаются."""
+    more = (rich.button("➕ Профиль", "x:p"),) if beside else ()
+    page = rich.para(rich.word("➕ Устройство", "x:word")) + rich.row(rich.button("➕ Устройство", "x:d", "primary"), *more)
+    got = rich.without(page, "➕ Устройство")
+    assert "x:d" not in got and "x:word" in got and got.count("<tg-button-row>") == left and ("x:p" in got) is beside
+    assert rich.without(page, "") == page and rich.without(page, "➕ Устр") == page
+
+
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(screens, "_BUILDERS", {})

@@ -904,7 +904,13 @@ https://t.me/test_bot?start=FTEST0000006
 ### cl.add.first — ➕ Устройство — первое
 > press d:add:0
 = edit #1
-══ над слоем: 👋 Вася
+<h3>👋 <b>Вася</b></h3>
+<table compact striped>
+<tr><td>Сервер</td><td align="right">🟢 доступен</td></tr>
+<tr><td>📊 Потребление</td><td align="right">0 ГБ (безлимит)</td></tr>
+<tr><td>📱 Устройства</td><td align="right">пока нет · можно добавить до 3</td></tr>
+</table>
+<hr>
 <p>➕ <b>Новое устройство</b> · 0 из 3</p>
 <p>Как назвать? Например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
@@ -924,7 +930,11 @@ https://t.me/test_bot?start=FTEST0000006
 ### cl.add.from_devices — ➕ Устройство из списка
 > press d:add:1
 = edit #1
-══ над слоем: Устройства · 1 из 3
+<p><b>Устройства</b> · 1 из 3</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="d:open:1">🔴 Телефон</tg-button></td><td align="right">не подключался</td></tr>
+</table>
+<hr>
 <p>➕ <b>Новое устройство</b> · 1 из 3</p>
 <p>Как назвать? Например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>

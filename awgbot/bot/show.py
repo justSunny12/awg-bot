@@ -184,23 +184,25 @@ def _moment(sent: Message) -> int:
     return int(sent.date.timestamp())
 
 
-def _over(parts: screens.Parts | None, layer: Iterable[str]) -> str:
-    """Тело со слоем: хозяин и слой под чертой, панель хозяина снята. Хозяин не собрался или его тело без блоков (черте
-    слоя не в чем стоять) — один слой."""
+def _over(parts: screens.Parts | None, layer: Iterable[str], hide: str = "") -> str:
+    """Тело со слоем: хозяин и слой под чертой, панель хозяина снята; `hide` — подпись кнопки хозяина, которую слой заменяет
+    (она его и открыла): вторая такая же над открытым вопросом — лишняя. Хозяин не собрался или его тело без блоков
+    (черте слоя не в чем стоять) — один слой."""
     if parts is None or not rich.is_page(parts[0]):
         return "".join(layer)
-    return rich.layered(parts[0], *layer)
+    return rich.layered(rich.without(parts[0], hide), *layer)
 
 
 async def over(cb: CallbackQuery, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
-               host: screens.Parts | None = None, **extra: Any) -> None:
+               host: screens.Parts | None = None, *, hide: str = "", **extra: Any) -> None:
     """Слой (вопрос, выбор) поверх экрана-хозяина (`kind`, `ref`) реестра. Нажатое — живое меню: хозяин со слоем на
     его месте; иначе (кнопка уведомления) — новым живым меню внизу, уведомление остаётся как есть: оно не место.
     `layer` — блоки слоя вместе с его кнопками; `data` — данные обновления как есть, `extra` — что вызывающий
-    называет сам. `host` — хозяин, уже собранный вызывающим по прочитанному для слоя: второй раз его не читают."""
+    называет сам. `host` — хозяин, уже собранный вызывающим по прочитанному для слоя: второй раз его не читают.
+    `hide` — как у `_over`."""
     bot, place, mid = origin(cb)
     parts = host if host is not None else await screens.render(kind, ref, data, place=place, db=db, **extra)
-    text = _over(parts, layer)
+    text = _over(parts, layer, hide)
     if await db.run(nav.live, place) == mid:
         await edit(cb, db, text, None)
     else:
@@ -222,24 +224,25 @@ async def _asking(db: Db, place: Place, mid: int | None) -> None:
 async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterable[str], kind: str, ref: int,
                    data: Mapping[str, Any], host: screens.Parts | None = None, **keep: Any) -> None:
     """Ввод слоем поверх экрана-хозяина (`over`): блоки `prompt` и ряд «Отмена». В память диалога кладутся хозяин —
-    после ввода или отмены он рисуется заново (`back_to_context`) — и `keep`. Нажатое в хозяине (шаг пути, панель)
+    после ввода или отмены он рисуется заново (`back_to_context`) — и `keep`; `ctx_hide` в нём — подпись кнопки хозяина,
+    которую ввод заменяет (`_over`), и при повторе ввода тоже. Нажатое в хозяине (шаг пути, панель)
     ввод отменяет."""
     ref = int(ref or 0)
     await state.update_data(ctx_kind=kind, ctx_ref=ref, **keep)
-    await over(cb, db, kind, ref, (*prompt, _cancel(kind, ref)), data, host, state=state)
+    await over(cb, db, kind, ref, (*prompt, _cancel(kind, ref)), data, host, hide=str(keep.get("ctx_hide") or ""), state=state)
     _, place, mid = origin(cb)
     await _asking(db, place, mid)
 
 
 async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
-                     host: screens.Parts | None = None, **extra: Any) -> None:
+                     host: screens.Parts | None = None, *, hide: str = "", **extra: Any) -> None:
     """Следующий шаг после ввода — выбор слоем (`over`) на месте приглашения; ввод человека убран. Сам
     шаг не служебный: вводить в нём нечего. `data` — данные обновления как есть, `extra` — что вызывающий называет сам;
-    `host` — как у `over`."""
+    `host`, `hide` — как у `over`."""
     bot, place = bot_of(message), Place.of(message)
     await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
     parts = host if host is not None else await screens.render(kind, ref, data, place=place, db=db, **extra)
-    await show_parts(message, db, _over(parts, layer), None)
+    await show_parts(message, db, _over(parts, layer, hide), None)
 
 
 async def over_new(message: Message, db: Db, layer: Iterable[str], host: screens.Parts | None) -> None:
@@ -278,7 +281,8 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *,
         again = tuple(again) if fail else ()
         if fail and not again and state is not None:
             await state.clear()
-        if await tell(message, db, parts, mark=mark, fail=fail, again=again, back=(kind, ref)) and again:
+        hide = str(data.get("ctx_hide") or "") if again else ""      # ввод кончился — кнопка хозяина снова на месте
+        if await tell(message, db, parts, mark=mark, fail=fail, again=again, back=(kind, ref), hide=hide) and again:
             asked = await db.run(nav.live, place)
             if asked is not None:
                 await db.run(content.add, place, asked)
@@ -322,12 +326,12 @@ async def close_input(bot: Bot | None, db: Db, place: Place, state: FSMContext, 
 
 async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, toast: str = "", alert: bool = False,
                mark: str | tuple[str, ...] = "", fail: str = "", again: tuple[str, ...] = (), back: tuple[str, int] = ("main", 0),
-               new: bool = False) -> bool:
+               new: bool = False, hide: str = "") -> bool:
     """Исход на перечитанном хозяине `parts` — один способ на весь бот. Ответ на нажатие ещё свободен — хозяин как
     есть, затем всплывашка `toast`, отказ `fail` — окном. Ответ взят (сторож, `tg/answers`) или нажатия нет (ввод
     текстом) — удача подсветкой значения строки с подписью `mark` (их бывает несколько), отказ — слоем на хозяине
     (`_refusal`; `back` — хозяин для его кнопки); удалось не всё — и то, и другое. Человек после этого уже нажал или написал другое — без подсветки и слоя: они легли бы на
-    чужой экран. Отказ, который ни окном, ни слоем не сказан, — сообщением «⚠️ …» (`answers.late`, `answers.say`).
+    чужой экран. `hide` — как у `_over`. Отказ, который ни окном, ни слоем не сказан, — сообщением «⚠️ …» (`answers.late`, `answers.say`).
     Нажатое — на его месте, с `new` — новым меню внизу; после ввода — на месте живого меню. Ответ — слой положен."""
     text, markup = parts[0], cast("InlineKeyboardMarkup | None", parts[1])
     fail = _sentence(fail)
@@ -338,7 +342,7 @@ async def tell(event: CallbackQuery | Message, db: Db, parts: screens.Parts, *, 
         for label in (mark,) if isinstance(mark, str) else mark:
             text = rich.marked(text, label)
     if layer:
-        text, markup = rich.layered(text, *_refusal(fail, again, CancelCB(kind=back[0], ref=back[1]))), None
+        text, markup = rich.layered(rich.without(text, hide), *_refusal(fail, again, CancelCB(kind=back[0], ref=back[1]))), None
     if press is None:
         await show_parts(cast(Message, event), db, text, markup)
     elif new:

@@ -42,6 +42,7 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.devices import creation, limit as limit_words
 from awgbot.render.devices import new as words
+from awgbot.render.devices import terms
 
 KIND: Final = "dev_add"             # вид диалога добавления
 WHOM: Final = "whom"                # для кого: `FRIEND` или нет
@@ -63,7 +64,7 @@ def _prompt(memo: Mapping[str, Any]) -> tuple[str, ...]:
 async def _ask(cb: CallbackQuery, db: Db, state: FSMContext, memo: dict[str, Any], ctx: dict[str, Any]) -> None:
     """Ввод имени слоем над экраном, откуда начали."""
     await state.set_state(AddDevice.name)
-    await show.ask_over(cb, db, state, _prompt(memo), str(memo[BACK]), 0, ctx, **memo)
+    await show.ask_over(cb, db, state, _prompt(memo), str(memo[BACK]), 0, ctx, **{**memo, "ctx_hide": terms.ADD})
     await cb.answer()
 
 
@@ -118,7 +119,8 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
         await state.update_data({NEW_NAME: called})
         back = str(memo.get(BACK) or MAIN)
         await show.over_typed(message, db, back, 0, (words.friend_limit(called, cap),
-                                                     presets.device_limit_rows(0, cap, CancelCB(kind=back))), ctx, state=state)
+                                                     presets.device_limit_rows(0, cap, CancelCB(kind=back))), ctx, hide=terms.ADD,
+                              state=state)
         return
     profile = int(who.profile or 0)
     try:
@@ -174,7 +176,7 @@ async def on_preset(cb: CallbackQuery, callback_data: PresetCB, state: FSMContex
     if callback_data.val < 0:
         await state.set_state(AddDevice.traffic)
         await show.ask_over(cb, db, state, limit_words.number(int(memo.get(PROFILE_CAP) or 0)), back, 0,
-                            dict(data, who=who, link=link))
+                            dict(data, who=who, link=link), ctx_hide=terms.ADD)
         await cb.answer()
         return
     try:
