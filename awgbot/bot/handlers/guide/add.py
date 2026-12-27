@@ -64,7 +64,7 @@ async def on_ask(cb: CallbackQuery, callback_data: GuideCB, state: FSMContext, w
 
 async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: Link, **data: Any) -> None:
     profile = _own(who)
-    ctx = dict(data, who=who, link=link)
+    ctx: dict[str, Any] = dict(data, who=who, link=link)
     memo = await dialog.alive(state, ADD, profile)
     await show.keep_input(db, message)
     called, why = add.named(message.text)

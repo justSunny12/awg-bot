@@ -36,7 +36,7 @@ ASK: Final = "gateway_ask"               # блоки приглашения —
 
 async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     e, slot = entry.of(callback_data.action), callback_data.slot
-    ctx = dict(data, link=link)
+    ctx: dict[str, Any] = dict(data, link=link)
     try:
         prompt = e.ask(await e.seen(link, slot))
     except RemoteError as refused:
@@ -60,7 +60,7 @@ async def on_input(message: Message, state: FSMContext, db: Db, link: Link, cloc
     slot = int((await state.get_data()).get("ctx_ref") or 0)
     memo = await dialog.alive(state, VALUE, slot)
     e = entry.of(memo[FIELD])
-    ctx = dict(data, link=link, clock=clock)
+    ctx: dict[str, Any] = dict(data, link=link, clock=clock)
     await show.keep_input(db, message)
 
     async def again(bad: section.Bad) -> None:

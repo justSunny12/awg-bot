@@ -204,7 +204,7 @@ async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext,
 async def on_repair(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                     **data: Any) -> None:
     slot, back = callback_data.slot, callback_data.val
-    ctx = dict(data, link=link, clock=clock)
+    ctx: dict[str, Any] = dict(data, link=link, clock=clock)
     try:
         row, active = reads.batch_ok(await link.batch(_slots(link).get.call(slot),
                                                       link.of(routing_api.Api, "routing").active.call()), NO_SLOT)
@@ -252,7 +252,7 @@ async def _back(link: Link, slot: int, back: str, clock: Clock) -> tuple[outcome
 async def on_repair_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                         **data: Any) -> None:
     slot, back = callback_data.slot, callback_data.val
-    ctx = dict(data, link=link, clock=clock)
+    ctx: dict[str, Any] = dict(data, link=link, clock=clock)
     try:
         async with dialog.acting(state, ASK, slot):
             got: Reasserted = await _mon(link, slot).repair()

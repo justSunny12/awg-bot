@@ -186,7 +186,7 @@ async def on_days(message: Message, state: FSMContext, who: Who, db: Db, link: L
     """Своё число дней: не число или больше счёта — тот же ввод с причиной; иначе пауза и экран подписки. Два числа
     подряд ставят одну паузу: второе видит диалог уже взятым."""
     profile = common.own(who)
-    ctx = dict(data, who=who, link=link, clock=clock)
+    ctx: dict[str, Any] = dict(data, who=who, link=link, clock=clock)
     await show.keep_input(db, message)
     try:
         sub, where = await _ready(link, profile)

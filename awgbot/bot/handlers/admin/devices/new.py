@@ -70,7 +70,7 @@ async def on_self_name(message: Message, state: FSMContext, who: Who, db: Db, li
     устройства с причиной."""
     p = int(who.profile or 0)
     memo = await dialog.alive(state, KIND_SELF, p)
-    ctx = dict(data, who=who, link=link)
+    ctx: dict[str, Any] = dict(data, who=who, link=link)
     called, why = add.named(message.text)
     await show.keep_input(db, message)
     if why:
@@ -132,7 +132,7 @@ async def on_profile_name(message: Message, state: FSMContext, db: Db, link: Lin
     """Имя устройства профилю: негодное — тот же ввод с причиной; иначе карточка, устройство — в её таблице."""
     p = int((await state.get_data()).get("ctx_ref") or 0)
     memo = await dialog.alive(state, KIND_PROFILE, p)
-    ctx = dict(data, link=link, clock=clock)
+    ctx: dict[str, Any] = dict(data, link=link, clock=clock)
     slot = bool(memo.get(SLOT))
     called, why = add.named(message.text)
     await show.keep_input(db, message)

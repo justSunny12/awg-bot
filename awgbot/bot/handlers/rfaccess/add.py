@@ -85,7 +85,7 @@ async def on_input(message: Message, state: FSMContext, who: Who, db: Db, link: 
                    **data: Any) -> None:
     """Пачка адресов: принятое — на экране сразу, подсвечено; не принятое — в том же слое, и ввод жив — человек дошлёт
     исправленное. Принято всё — слоя нет."""
-    ctx = dict(data, who=who, link=link, clock=clock, role=role)
+    ctx: dict[str, Any] = dict(data, who=who, link=link, clock=clock, role=role)
     place = Place.of(message)
     await show.keep_input(db, message)
     memo = await state.get_data()

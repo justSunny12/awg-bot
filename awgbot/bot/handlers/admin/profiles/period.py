@@ -161,7 +161,7 @@ async def _typed(message: Message, step: str, state: FSMContext, db: Db, link: L
 
 
 async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
-    full = dict(ctx, link=link, clock=clock)
+    full: dict[str, Any] = dict(ctx, link=link, clock=clock)
     read = await _typed(message, kb.START, state, db, link, full)
     if read is None:
         return
@@ -179,7 +179,7 @@ async def on_start_input(message: Message, state: FSMContext, db: Db, link: Link
 
 
 async def on_end_input(message: Message, state: FSMContext, db: Db, link: Link, clock: Clock, **ctx: Any) -> None:
-    full = dict(ctx, link=link, clock=clock)
+    full: dict[str, Any] = dict(ctx, link=link, clock=clock)
     read = await _typed(message, kb.END, state, db, link, full)
     if read is None:
         return

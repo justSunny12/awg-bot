@@ -42,12 +42,11 @@ async def seats(link: Link, profile: int) -> Seat:
 
 async def add(link: Link, profile: int, called: str, limit: int | None = None, *, slot: bool = False) -> Device:
     """Завести устройство; `slot` — администратором, вместе с местом сверх предела; `limit` — предел трафика в байтах одной операцией с заведением (0 — без своего предела)."""
-    got: Device
     if limit is None:
-        got = await link.of(devices_api.Api, "devices").add(profile, called, slot)
-    else:
-        got = await link.of(people_api.Api, "people").device_limited(profile, called, Bytes(limit))
-    return got
+        got: Device = await link.of(devices_api.Api, "devices").add(profile, called, slot)
+        return got
+    capped: Device = await link.of(people_api.Api, "people").device_limited(profile, called, Bytes(limit))
+    return capped
 
 
 async def _no_seat(link: Link, profile: int) -> str:

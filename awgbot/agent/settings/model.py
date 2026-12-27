@@ -26,7 +26,7 @@ from typing import Annotated, Final, Generic, Literal, Sequence, TypeVar
 
 from awgbot.proto.types import Max
 
-T = TypeVar("T")
+T_co = TypeVar("T_co", covariant=True)        # объявление неизменяемо: `Setting[int]` — тоже `Setting[object]`
 
 # ── объявление настройки ─────────────────────────────────────────────────────
 # вид объявленного значения; `custom` — слово, которое разбирает владелец своей проверкой
@@ -56,7 +56,7 @@ class Limits:
 
 
 @dataclass(frozen=True)
-class Setting(Generic[T]):
+class Setting(Generic[T_co]):
     """Объявленная настройка — окончательная форма `Setting(key, default, Limits(...), file)`.
 
     `key` — «<основа>.<путь>», как в файлах прежних выпусков (`app.routing.enabled`); `file` —
@@ -71,7 +71,7 @@ class Setting(Generic[T]):
     из файла копии; `line` — на той же линии живое (роздано в конфиги устройств и линки), на другой — из
     копии; `current` — живое на любой линии (факт этого хоста). Живого ключа нет — нет и в итоге."""
     key: str
-    default: T
+    default: T_co
     limits: Limits
     file: str
     hot: bool = True

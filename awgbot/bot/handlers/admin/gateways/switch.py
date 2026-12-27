@@ -79,7 +79,7 @@ def _named(s: Slot) -> str:
 
 async def on_ask(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     slot, val = callback_data.slot, callback_data.val
-    ctx = dict(data, link=link)
+    ctx: dict[str, Any] = dict(data, link=link)
     try:
         s = await _seen(link, slot)
     except RemoteError as e:
@@ -121,7 +121,7 @@ def _refusal(e: RemoteError) -> str | None:
 
 async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     slot, val = callback_data.slot, callback_data.val
-    ctx = dict(data, link=link)
+    ctx: dict[str, Any] = dict(data, link=link)
     toast, fail = "", ""
     try:
         async with dialog.acting(state, ASK, slot) as memo:

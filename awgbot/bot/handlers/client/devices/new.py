@@ -93,7 +93,7 @@ async def on_add(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
 async def on_toggle(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
                     **data: Any) -> None:
     """«👤 Это для друга» / «📱 Это для меня»: тот же диалог другим адресатом; диалога нет — добавление заново."""
-    ctx = dict(data, who=who, link=link)
+    ctx: dict[str, Any] = dict(data, who=who, link=link)
     try:
         memo = await dialog.alive(state, KIND)
     except SkipHandler:
@@ -107,7 +107,7 @@ async def on_name(message: Message, state: FSMContext, who: Who, db: Db, link: L
     """Имя: себе — заведение и «✅ Устройство создано»; другу — выбор предела на месте ввода; не годится — тот же ввод
     с причиной."""
     memo = await dialog.alive(state, KIND)
-    ctx = dict(data, who=who, link=link)
+    ctx: dict[str, Any] = dict(data, who=who, link=link)
     await show.keep_input(db, message)
     called, why = add.named(message.text)
     if why:
@@ -200,7 +200,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
     """Своё число ГБ нового устройства другу: не число или выше предела профиля — тот же ввод с причиной; иначе
     как пресет."""
     memo = await dialog.alive(state, KIND)
-    ctx = dict(data, who=who, link=link)
+    ctx: dict[str, Any] = dict(data, who=who, link=link)
     await show.keep_input(db, message)
 
     async def again(why: str, cap: int) -> None:

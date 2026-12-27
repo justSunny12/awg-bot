@@ -82,7 +82,7 @@ async def on_rename(message: Message, state: FSMContext, who: Who, db: Db, link:
     """Новое имя: не годится — тот же ввод с причиной; иначе карточка, новое имя — в пути и в строке состояния."""
     n = int((await state.get_data()).get("ctx_ref") or 0)
     memo = await dialog.alive(state, KIND_NAME, n)
-    ctx = dict(data, who=who, link=link, clock=clock)
+    ctx: dict[str, Any] = dict(data, who=who, link=link, clock=clock)
     await show.keep_input(db, message)
     called, why = add.named(message.text)
     if why:
@@ -157,7 +157,7 @@ async def on_number(message: Message, state: FSMContext, who: Who, db: Db, link:
     """Своё число ГБ: не число или выше предела профиля — тот же ввод с причиной; иначе карточка с новым пределом."""
     n = int((await state.get_data()).get("ctx_ref") or 0)
     memo = await dialog.alive(state, KIND_LIMIT, n)
-    ctx = dict(data, who=who, link=link, clock=clock)
+    ctx: dict[str, Any] = dict(data, who=who, link=link, clock=clock)
     await show.keep_input(db, message)
 
     async def again(why: str, cap: int) -> None:
