@@ -110,10 +110,12 @@ def _ask(kind: str) -> Callable[[Slot], section.Blocks]:
     return lambda _slot: dw.ask(kind)
 
 
-_FIELDS: Final[tuple[tuple[str, Cmd, str], ...]] = ((kb.IN_TUNNEL, "add", "vpn"), (kb.IN_DIRECT, "ru", "ru"))
-for _name, _cmd, _kind in _FIELDS:
+# прячется только нажатое «➕»: второе ведёт в другой список
+_FIELDS: Final[tuple[tuple[str, Cmd, str, str], ...]] = ((kb.IN_TUNNEL, "add", "vpn", dw.ADD_TUNNEL),
+                                                         (kb.IN_DIRECT, "ru", "ru", dw.ADD_DIRECT))
+for _name, _cmd, _kind, _hide in _FIELDS:
     entry.declare(entry.Entry(_name, kb.VPN_KIND, kb.VPN, dw.OWN, _slot, _ask(_kind), _domains, _put(_cmd, _kind),
-                              _refused))
+                              _refused, hide=_hide))
 
 
 # ── «убрать» ─────────────────────────────────────────────────────────────────

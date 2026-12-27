@@ -45,7 +45,7 @@ async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext,
     await state.clear()
     await state.set_state(GatewayInput.value)
     await dialog.opened(state, VALUE, slot)
-    await show.ask_over(cb, db, state, prompt, e.kind, slot, ctx, None, **{FIELD: e.name, ASK: prompt})
+    await show.ask_over(cb, db, state, prompt, e.kind, slot, ctx, None, ctx_hide=e.hide, **{FIELD: e.name, ASK: prompt})
     await cb.answer()
 
 

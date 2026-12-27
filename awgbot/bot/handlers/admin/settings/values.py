@@ -126,7 +126,8 @@ async def on_edit(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
     await state.set_state(SettingsInput.value)
     await dialog.opened(state, VALUE)
     host = section.draw(s, seen, gateways, data.get("clock"), show.origin(cb)[1], arrows_of(data))
-    await show.ask_over(cb, db, state, prompt, s.kind, 0, data, host, **{FIELD: (s.sec, f.setting.key), ASK: prompt})
+    await show.ask_over(cb, db, state, prompt, s.kind, 0, data, host, ctx_hide=f.hide,
+                        **{FIELD: (s.sec, f.setting.key), ASK: prompt})
     await cb.answer()
 
 

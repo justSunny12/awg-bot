@@ -219,7 +219,7 @@ async def _put_entries(link: Link, slot: int, got: list[str]) -> section.Marks:
 entry.declare(entry.Entry(kb.IN_PORT, kb.SSH_KIND, kb.SSH, words.PORT, _port_seen, _ask_port, inbound.port_number,
                           _put_port))
 entry.declare(entry.Entry(kb.IN_ADDRESS, kb.SSH_KIND, kb.SSH, "", _nothing, lambda _s: words.ADD_ASK, inbound.entries,
-                          _put_entries, inbound.entry_refused))
+                          _put_entries, inbound.entry_refused, hide=words.ADD))
 
 
 # ── нажатия ──────────────────────────────────────────────────────────────────

@@ -124,7 +124,8 @@ def _ask_port(s: Seen) -> section.Blocks:
 section.declare(section.Section(
     SEC, kb.kind(SEC), _seen, _parts, page=SEC,
     toggles=(section.Toggle(ENABLED, words.FILTER, words.FILTER_SAID, put=_put_filter, refused=inbound.filter_refused),),
-    fields=(section.Field(ALLOW, "", lambda _s: words.ADD_ASK, inbound.entries, _put_entries, inbound.entry_refused),
+    fields=(section.Field(ALLOW, "", lambda _s: words.ADD_ASK, inbound.entries, _put_entries, inbound.entry_refused,
+                          hide=words.ADD),
             section.Field(SSH_PORT, words.PORT, _ask_port, inbound.port_number, _put_port))))
 
 

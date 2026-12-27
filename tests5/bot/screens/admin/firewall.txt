@@ -33,7 +33,15 @@
 ### adm.set.fw.add — адрес: приглашение
 > press set:fw:edit:app.firewall.ssh_allow:
 = edit #1
-══ над слоем: Настройки › SSH-доступ
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>Адресов нет — фильтр включать не с чем</p>
+<hr>
 <p>➕ <b>Адреса для SSH-доступа</b></p>
 <p>Пришли через пробел IP, подсети или доменные имена; имена буду резолвить сам. IPv6 не поддерживается</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>
@@ -135,7 +143,23 @@
 ### adm.set.fw.add.many — адрес: приглашение над семью адресами
 > press set:fw:edit:app.firewall.ssh_allow:
 = edit #1
-══ над слоем: Настройки › SSH-доступ
+<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>🅿️ Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="set:fw:edit:app.network.ssh_port:">изменить</tg-button></td></tr>
+<tr><td>🔀 Из туннеля</td><td align="right">устройствам администратора (2)</td></tr>
+<tr><td>🛡 Фильтр снаружи</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="set:fw:toggle:app.firewall.enabled:on">включить</tg-button></td></tr>
+<tr><td>⠀⠀пускает</td><td align="right">всех, только по SSH-ключам</td></tr>
+</table>
+<p>📋 Адреса для входа снаружи</p>
+<table compact striped>
+<tr><td><code>203.0.113.1</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:0.6d0eacd5">убрать</tg-button></td></tr>
+<tr><td><code>203.0.113.2</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:1.8589262c">убрать</tg-button></td></tr>
+<tr><td><code>203.0.113.3</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:2.0b3b50bb">убрать</tg-button></td></tr>
+<tr><td><code>203.0.113.4</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:3.2c5dc543">убрать</tg-button></td></tr>
+<tr><td><code>203.0.113.5</code></td><td align="right"><tg-button type="callback_data" style="link" data="set:fw:do:del:4.8910e4e3">убрать</tg-button></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="pg|fw|0|1|set:fw:open::">‹ Назад</tg-button><tg-button type="callback_data" data="pg|fw|0|1|set:fw:open::">Дальше ›</tg-button></tg-button-row>
+<hr>
 <p>➕ <b>Адреса для SSH-доступа</b></p>
 <p>Пришли через пробел IP, подсети или доменные имена; имена буду резолвить сам. IPv6 не поддерживается</p>
 <tg-button-row><tg-button type="callback_data" data="x:set_fw:0">✖️ Отмена</tg-button></tg-button-row>

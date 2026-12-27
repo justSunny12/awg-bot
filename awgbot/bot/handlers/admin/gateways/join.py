@@ -191,8 +191,8 @@ async def _ask(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, data: d
                                  CARRY: on})
     else:
         await state.update_data({CARRY: on})
-    await show.over(cb, db, keys.kind(slot), slot, _layer(s, ask, on, found), data, host=_parts(s, page), link=link,
-                    state=state)
+    await show.over(cb, db, keys.kind(slot), slot, _layer(s, ask, on, found), data, host=_parts(s, page),
+                    hide=words.NEW_DEVICE if ask == "new" else "", link=link, state=state)
     await cb.answer()
 
 

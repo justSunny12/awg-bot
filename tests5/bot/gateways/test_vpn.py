@@ -30,7 +30,7 @@ from awgbot.agent.gw.own.model import Edited, Item, Own, Rejected, Result
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import NO_SLOT, Delivery, Lan, Smb, SmbBlock, SmbTunnel, Space
 from awgbot.bot import screens
-from awgbot.bot.callbacks import GwSlotCB, PageCB
+from awgbot.bot.callbacks import CancelCB, GwSlotCB, PageCB
 from awgbot.bot.keyboards.gateways import domains as owned
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.keyboards.gateways import vpn as vkb
@@ -329,6 +329,20 @@ async def test_what_does_not_fit_is_not_sent_and_the_prompt_stays(sockdir, typed
         await h.press(GwSlotCB(action=kb.IN_TUNNEL, slot=1))
         await h.say(typed)
         assert said in h.shown and await h.waiting() and h.modules["gw.own"].calls_of("edit") == []
+
+
+@pytest.mark.parametrize("pressed, other", [(kb.IN_TUNNEL, kb.IN_DIRECT), (kb.IN_DIRECT, kb.IN_TUNNEL)])
+async def test_the_pressed_add_button_leaves_while_its_input_is_open(sockdir, pressed, other):
+    """Второе «➕» ведёт в другой список — оно остаётся; «Отмена» возвращает оба."""
+    async with _stand(sockdir) as h:
+        await h.press(GwSlotCB(action=pressed, slot=1))
+        for typed in (None, "x" * 254):
+            if typed is not None:
+                await h.say(typed)
+            datas = _card.datas(h.shown)
+            assert await h.waiting() and kb.at(pressed, 1).pack() not in datas and kb.at(other, 1).pack() in datas
+        await h.press(CancelCB(kind=kb.VPN_KIND, ref=1))
+        assert {kb.at(a, 1).pack() for a in (pressed, other)} <= set(_card.datas(h.shown))
 
 
 async def test_what_was_not_taken_is_named_and_the_input_stays(sockdir):

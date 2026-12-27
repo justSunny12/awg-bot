@@ -455,7 +455,16 @@
 ### adm.gw.ssh.add — SSH-доступ шлюза: адреса — приглашение
 > press gws:address:1:
 = edit #1
-══ над слоем: Шлюзы › Шлюз › SSH-доступ
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <b>SSH-доступ</b></p>
+<table compact striped>
+<tr><td>Порт</td><td align="right">22 · <tg-button type="callback_data" style="link" data="gws:port:1:">изменить</tg-button></td></tr>
+<tr><td>Из туннеля</td><td align="right">открыт: твои устройства (1) и сервер AWG</td></tr>
+<tr><td>Из локальной сети</td><td align="right">открыт · <code>192.0.2.0/24</code></td></tr>
+<tr><td>От других шлюзов</td><td align="right">откроется, когда подсети свяжутся</td></tr>
+<tr><td>🌐 Снаружи</td><td align="right">фильтр выкл — открыт всем · <tg-button type="callback_data" style="link" data="gws:ssh_filter:1:on">включить</tg-button></td></tr>
+</table>
+<blockquote expandable>Снаружи — это через проброс порта на роутере. Текущие сеансы при смене порта и фильтра не рвутся: проверь вход новым подключением. Роутер подменяет адрес при пробросе — фильтр по адресам не сработает</blockquote>
+<hr>
 <p>➕ <b>Адреса для SSH-доступа</b></p>
 <p>Пришли IP, подсеть или доменное имя через пробел, запятую или с новой строки. IPv6 не подойдёт — список принимает только IPv4; адрес по имени буду обновлять сам</p>
 <tg-button-row><tg-button type="callback_data" data="x:gw_ssh:1">✖️ Отмена</tg-button></tg-button-row>
@@ -1362,7 +1371,16 @@
 ### adm.rt.new_ask.replace — новое устройство вместо прежнего?
 > press gws:join_new:1:
 = edit #1
-══ над слоем: Шлюзы › Шлюз › Настройки › Замена
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">Шлюз</tg-button> › <tg-button type="callback_data" style="link" data="gws:edit:1:">Настройки</tg-button> › <b>Замена</b></p>
+<p>🔁 <b>Чем заменить Шлюз?</b></p>
+<p>Линк сразу перейдёт на ключи новой команды, прежнее устройство отключится. Шлюз сейчас активный: трафик уйдёт на резерв, если он жив</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="gws:join_dev:1:1">📱 iPhone</tg-button></td><td align="right"><code>10.8.1.2</code></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="gws:join_dev:1:2">📱 MacBook</tg-button></td><td align="right"><code>10.8.1.3</code></td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="gws:join_same:1:">🔁 Это же заново</tg-button></tg-button-row>
+<blockquote expandable>До ввода кода замену можно отменить — линк вернётся прежнему устройству; через час без подключения она отменится сама</blockquote>
+<hr>
 <p>🔁 <b>Заменить Шлюз новым устройством?</b></p>
 <p>Создам в твоём профиле устройство «Шлюз 2» и пришлю команду для него. Шлюз отключится сразу</p>
 <p>Шлюз сейчас активный: трафик уйдёт на резерв, если он жив</p>

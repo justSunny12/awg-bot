@@ -76,7 +76,8 @@ class Toggle:
 class Field:
     """Поле ввода: `row` — подпись строки с новым значением, `ask` — приглашение по прочитанному разделом, `parse` —
     введённое в значение (`Bad` — переспрос), `put` — запись; отказывает и она: `Bad` — ввод жив, `Shut` — закрыт; ответ —
-    подписи строк, которые подсветить вместо `row`. `refused` — отказы владельца ключа словами."""
+    подписи строк, которые подсветить вместо `row`. `refused` — отказы владельца ключа словами. `hide` — подпись кнопки
+    «➕ …» раздела, которую ввод заменяет."""
     setting: Setting[Any]
     row: str
     ask: Callable[..., Blocks]
@@ -84,6 +85,7 @@ class Field:
     put: Callable[[Link, Any], Awaitable[Marks]]
     refused: Refused = field(default_factory=dict)
     after: After | None = None
+    hide: str = ""
 
 
 @dataclass(frozen=True)

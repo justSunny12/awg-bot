@@ -31,7 +31,7 @@ from awgbot.proto.errors import RemoteError
 from awgbot.proto.types import most
 from awgbot.render.clock import Clock
 from awgbot.render.rfaccess import add as words
-from awgbot.render.rfaccess.terms import SITES, UNAVAILABLE, site
+from awgbot.render.rfaccess.terms import ADD_SITE, SITES, UNAVAILABLE, site
 from awgbot.render.textfmt import rich
 
 ADD: Final = "rf_add"                     # вид диалога ввода
@@ -67,7 +67,7 @@ async def on_add(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext,
     await state.set_state(RoutingDomains.value)
     await dialog.opened(state, ADD, profile)
     await show.ask_over(cb, db, state, words.PROMPT, common.PANEL if from_panel else common.SITES, profile, data, host,
-                        **{PROFILE: profile})
+                        ctx_hide=ADD_SITE, **{PROFILE: profile})
     await cb.answer()
 
 

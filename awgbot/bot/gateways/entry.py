@@ -21,7 +21,7 @@ class Entry:
     """`name` — действие кнопки, `kind` — вид экрана-хозяина (он же — куда вернуться), `back` — действие кнопки этого
     экрана, `row` — подпись строки, где видно введённое. `seen` — что прочитать для приглашения `ask`, `parse` —
     введённое в значение (`section.Bad` — переспрос), `put` — запись; её ответ — подписи строк, которые подсветить вместо
-    `row`. `refused` — отказы агента словами."""
+    `row`. `refused` — отказы агента словами. `hide` — подпись кнопки «➕ …» хозяина, которую ввод заменяет."""
     name: str
     kind: str
     back: str
@@ -31,6 +31,7 @@ class Entry:
     parse: Callable[[str], Any]
     put: Callable[[Link, int, Any], Awaitable[section.Marks]]
     refused: section.Refused = field(default_factory=dict)
+    hide: str = ""
 
 
 _ENTRIES: Final[dict[str, Entry]] = {}

@@ -27,7 +27,7 @@ from awgbot.render.rfaccess import add as add_words
 from awgbot.render.rfaccess import clear as clear_words
 from awgbot.render.rfaccess import panel as panel_words
 from awgbot.render.rfaccess import sites as sites_words
-from awgbot.render.rfaccess.terms import NOT_ALLOWED_ADMIN, SITES, UNAVAILABLE, site
+from awgbot.render.rfaccess.terms import ADD_SITE, NOT_ALLOWED_ADMIN, SITES, UNAVAILABLE, site
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import Toast, fail, toast, toast_cap
 from awgbot.render.textfmt.fit import Step
@@ -345,14 +345,17 @@ async def test_what_was_not_added_stays_in_the_input_and_the_input_lives(sockdir
         refused = [DomainRefused(entry=f"10.0.0.{i}", why="ip") for i in range(7)]
         dp = dispatcher(s)
         await press(s, dp, RoutingCB(action="add", ref=P))
+        assert ADD_SITE not in edits(s)[-1], "над открытым вводом — вторая такая же кнопка"
         fakes.rt.reset("domains_add").answer("domains_add", replace(ADDED, refused=refused, over_limit=3)).answer("domains_add", ADDED)
         await say(s, dp, "sber.ru 10.0.0.1")
         host, _, layer = edits(s)[-1].partition(rich.HR)
         assert _marked(host, site("sber.ru")), "принятое видно под слоем"
+        assert ADD_SITE not in host
         assert fail(add_words.REFUSED) in layer and add_words.PROMPT[1] in layer
         assert layer.count(add_words.WHY["ip"]) == add_words.SHOWN and add_words.rest(7) in layer
         await say(s, dp, "sber.ru")
         assert len(fakes.rt.calls_of("domains_add")) == 2 and rich.HR not in edits(s)[-1], "исправленное дослано"
+        assert ADD_SITE in edits(s)[-1], "ввод кончился, а добавить ещё нечем"
 
 
 async def test_a_message_without_an_address_asks_again_and_asks_nobody(sockdir):
