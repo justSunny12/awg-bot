@@ -127,6 +127,20 @@ async def test_a_refused_command_says_why_in_the_same_message(sockdir, held, ref
         assert await h.s.db.run(records.of, joining.key(2, JID), UID) is None
 
 
+async def test_a_command_issued_without_an_answer_comes_into_the_same_message(sockdir, held):
+    """Ответ агента не пришёл, а заявка завелась: команда — в сообщении, где сказано «исход неизвестен», а не вторым."""
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, held)
+        h.modules["slots"].reset("join_issue").refuse("join_issue", "timeout", {})
+        await h.press(PROBE)
+        assert chat.TIMED_OUT in _on(h)[-1]
+        sent = [m for m in h.s.tg.sent if m.__api_method__ == "sendMessage"]
+        await _deliver(h, "connected")
+        assert CMD in _on(h)[-1], "команда ушла мимо ждущего сообщения"
+        assert [m for m in h.s.tg.sent if m.__api_method__ == "sendMessage"] == sent
+        assert await h.s.db.run(records.of, joining.key(2, JID), UID) == NOTE_MID
+
+
 async def test_the_progress_redraws_the_command_read_again_and_loses_it_after_the_code(sockdir, held):
     async with stand(sockdir, served=SERVED) as h:
         _wire(h, held)

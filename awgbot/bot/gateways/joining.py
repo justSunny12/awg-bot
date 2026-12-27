@@ -147,9 +147,10 @@ async def issue(cb: CallbackQuery, db: Db, link: Link, state: FSMContext, data: 
     try:
         got = await slots(link).join_issue(kind, slot, device, carry_keep)
     except RemoteError as e:
-        if not live.cancel(db, place.chat, PREFIX):
-            mid = None                                      # в него легла строка заявки другого администратора
         unsure = errors.unsure(e)
+        # исход неизвестен — ожидание живёт: заявка могла завестись, и её строка ляжет в это же сообщение
+        if unsure is None and not live.cancel(db, place.chat, PREFIX):
+            mid = None                                      # в него легла строка заявки другого администратора
         said = None if unsure is not None else _issue_words(e)
         if said is None:
             errors.note(e, unsure or errors.kind_of(e))
