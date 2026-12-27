@@ -19,7 +19,7 @@ from awgbot.render.fleet import WHO
 from awgbot.render.hosts import returned
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import clip
-from awgbot.render.updates import AGENT_JOURNAL, changelog_lines
+from awgbot.render.updates import AGENT_JOURNAL, LOST, changelog_lines
 from awgbot.render.words import OS_SHOWN, esc_q, ver
 
 GATEWAY: Final = "🛰"
@@ -98,8 +98,8 @@ def _table(hosts: Sequence[Host], k: int, details: bool) -> str:
     return rich.facts(rows) + tail
 
 
-def _with_table(head: str, hosts: Sequence[Host]) -> str:
-    return _fit(lambda k, details: rich.para(head) + _table(hosts, k, details), len(hosts))
+def _with_table(head: str, hosts: Sequence[Host], tail: str = "") -> str:
+    return _fit(lambda k, details: rich.para(head) + _table(hosts, k, details) + tail, len(hosts))
 
 
 def going(tag: str, hosts: Sequence[Host]) -> str:
@@ -113,11 +113,11 @@ def undoing(tag: str, prev: str, who: str, hosts: Sequence[Host]) -> str:
     return _with_table(f"⏳ <b>Обновление до {_v(tag)} не удалось{back}</b>", hosts)
 
 
-def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host]) -> str:
+def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host], *, lost: bool) -> str:
     """Итог: ход отменён, откат прошёл; `prev` — куда вернулись (готовый HTML). `who` — кто вернулся и их ли несколько (`render/hosts.who`); никого — никто и не
-    менялся."""
+    менялся. `lost` — сделанное за время обновления могло пропасть: причины — в строках хостов, поэтому после них."""
     back = f" — {who[0]} {returned(who[1])} на {prev}" if who[0] else ""
-    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b>{back}", hosts)
+    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b>{back}", hosts, rich.para(LOST) if lost else "")
 
 
 def done(tag: str, server: bool, names: Sequence[str], body: str, repo: str) -> str:
@@ -145,10 +145,10 @@ def _stay(s: Stay, details: bool, *, inner: bool) -> list[str]:
 
 
 def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[str], tag: str,
-                *, with_server: int = 0) -> str:
+                *, with_server: int = 0, lost: bool = False) -> str:
     """Итог: откат не удался. `stayed` — кто не вернулся, сервер AWG первым; `back` — кто вернулся (в середине фразы,
     пусто — никто), `prev` — на что (готовый HTML); `absent` — двери шлюзов, пропустивших откат без связи: остались на `tag`; `with_server` — сколько
-    шлюзов осталось на `tag` вместе с сервером AWG. Журнал — у сервера AWG,
+    шлюзов осталось на `tag` вместе с сервером AWG; `lost` — сделанное за время обновления могло пропасть. Журнал — у сервера AWG,
     когда остался он, иначе — у шлюза."""
     head = "⚠️ <b>Откат не удался</b>"
     where = "хоста" if any(not s.who for s in stayed) else "шлюза"
@@ -169,7 +169,7 @@ def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[s
             lines = [f"{head}:" if stayed else head, *(x for s in kept for x in _stay(s, details, inner=False))]
         lines += gone[:max(0, k - len(stayed))]
         left = len(stayed) + len(gone) - k
-        return rich.para(*lines, *([more(left)] if left > 0 else []), tail)
+        return rich.para(*lines, *([more(left)] if left > 0 else []), *([LOST] if lost else []), tail)
     return _fit(make, len(stayed) + len(gone))
 
 

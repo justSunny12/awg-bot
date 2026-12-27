@@ -66,7 +66,7 @@ def run_of(r: Rec) -> Run | None:
                failed_slot=int(failed_on) if isinstance(failed_on, int) and not isinstance(failed_on, bool) else None,
                reason=rec_reason(r.get("reason")), revert_failed_main="main" in failed,
                revert_failed=[int(x) for x in failed if x != "main"], reason_main=rec_reason(r.get("reason_main")),
-               main_undone=bool(r.get("main_undone")),
+               main_undone=bool(r.get("main_undone")), restored=bool(r.get("restored")),
                server_step=cast(Literal["apply", "revert"], kind) if kind in ("apply", "revert") else None)
 
 

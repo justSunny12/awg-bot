@@ -64,6 +64,8 @@ def progress(c: Ctx, r: Rec, variant: str, rows: plan.Rows) -> Emit:
     if variant == "rollback_failed":
         fields["stayed"] = _stayed(c, r)
     if variant in ("rolled_back", "rollback_failed"):
+        if variant == "rolled_back" and r.get("restored"):
+            fields["restored"] = True
         absent = rollback.absent(c, r, rows())
         if absent:
             fields["absent"] = [_place(c, slot) for slot in absent]

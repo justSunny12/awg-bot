@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from awgbot.render.updates import LOST
 from tests5.kit.shell import LIB_DIR, unflat
 from tests5.scripts.update.test_review_fixes_update_run import _Box, _exe
 
@@ -277,6 +278,7 @@ def test_a_cut_anywhere_in_the_swap_ends_in_the_old_version_at_service_start(tmp
             f.write("prev_return_run() { exit 98; }\n")
     r = box.start()
     assert "обновление до v3.4.3 прервано — возвращаю v3.4.2" in r.stderr, r.stderr
+    assert LOST[1:] not in r.stderr, "новая версия не работала — терять нечего"
     _back(box, before)
 
 
@@ -291,6 +293,7 @@ def test_the_plan_is_dropped_only_after_the_mark_of_the_second_half(tmp_path):
     assert post["VERSION"] == "3.4.3" and post["PREV"] == "3.4.2"
     r = box.start()
     assert "вторая половина обновления до v3.4.3 прервана — возвращаю v3.4.2" in r.stderr, r.stderr
+    assert LOST[1:] in r.stderr, "о возможной потере изменений не сказано"
     _back(box, before)
 
 

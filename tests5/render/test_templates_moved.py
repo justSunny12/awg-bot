@@ -145,14 +145,24 @@ def _stay(slot: dict | None = None, **why: object) -> dict:
 
 
 def test_the_one_that_stayed_and_the_one_that_failed_are_different_lines():
-    head, own_os, failed, os, tail = _fleet(
+    head, own_os, failed, os, lost, tail = _fleet(
         "rollback_failed", failed_slot=FAILED, reason="gateway", code="fetch", os="DUMMY fetch",
         stayed=[_stay(SLOT, reason="gw_revert_no_answer", os="DUMMY unit")]).splitlines()
     assert head.startswith("⚠️ <b>") and GW in head and FAILED_GW not in head
     assert head.endswith(f"v5.0.1 — {fleet.WHY['gw_revert_no_answer']}")
+    assert lost == updates.LOST
     assert (own_os, os) == ("<code>DUMMY unit</code>", "<code>DUMMY fetch</code>"), "текст системы не под своим хостом"
     assert failed == _fleet("rolled_back", failed_slot=FAILED, reason="gateway", code="fetch").splitlines()[1]
     assert FAILED_GW in failed and not tail.endswith(".")
+
+
+def test_a_possible_loss_is_told_after_the_reason_only_where_something_was_returned():
+    """Отказ до установки ничего не вернул и потерять ничего не мог; не вернулся сервер — откат на нём и кончился."""
+    told = _fleet("rolled_back", failed_slot=FAILED, reason="gateway", code="silent", restored=True).splitlines()
+    plain = _fleet("rolled_back", failed_slot=FAILED, reason="gateway", code="silent").splitlines()
+    assert told == [*plain, updates.LOST]
+    assert updates.LOST in _fleet("rollback_failed", stayed=[_stay(SLOT)])
+    assert updates.LOST not in _fleet("rollback_failed", stayed=[_stay(reason="server_no_prev")])
 
 
 def test_several_that_stayed_take_a_line_each():
@@ -173,7 +183,7 @@ def test_a_cancelled_run_names_each_gateway_it_did_not_find_connected():
     assert [line.startswith(f"🟡 {who} ") for line, who in zip(got[-2:], (GW, FAILED_GW))] == [True, True]
     failed = _fleet("rollback_failed", stayed=[_stay(SLOT, reason="gw_revert_no_answer")], absent=[FAILED])
     missed = failed.splitlines()[1]
-    assert missed.startswith(f"🟡 {FAILED_GW} ") and missed.endswith("v5.0.1") and len(failed.splitlines()) == 3
+    assert missed.startswith(f"🟡 {FAILED_GW} ") and missed.endswith("v5.0.1") and len(failed.splitlines()) == 4
     many = _fleet("rolled_back", absent=[SLOT] * (fleet.STAYED_SHOWN + 3)).splitlines()
     assert sum(GW in x for x in many) == fleet.STAYED_SHOWN and " 3 " in many[-1]
 

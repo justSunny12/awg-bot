@@ -1316,7 +1316,9 @@ urgency = "normal"
 live_end = true
 actions = ["open:menu"]
 [evt_softwareUpdate_fleet_progress.variant.rolled_back]
-fields = { absent = "list<slot>?" }     # обновлённые этим ходом шлюзы не на связи: вернутся, когда выйдут на неё
+# absent — обновлённые этим ходом шлюзы не на связи: вернутся, когда выйдут на неё; restored — хост успел встать на
+# новую версию или начал вставать (`Run.restored`): сделанное за это время могло пропасть
+fields = { absent = "list<slot>?", restored = "bool?" }
 urgency = "normal"
 live_end = true
 actions = ["do:fleet_retry", "open:menu"]

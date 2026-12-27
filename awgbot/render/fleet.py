@@ -21,7 +21,7 @@ from awgbot.proto import events as ev
 from awgbot.render import notice
 from awgbot.render.events import Shown, template
 from awgbot.render.gateway.why import upd_why
-from awgbot.render.updates import AGENT_JOURNAL
+from awgbot.render.updates import AGENT_JOURNAL, LOST
 from awgbot.render.words import HOST_REFUSED, OCCUPIED, entity, esc_q, gw_ref, num, os_line, text, ver
 
 # причина неудачи шага или отката (`updates.model.FleetWhy`) словами
@@ -128,7 +128,8 @@ def _done(s: Shown) -> str:
 @template(ev.evt_softwareUpdate_fleet_progress, variants=["rolled_back"])
 def _rolled_back(s: Shown) -> str:
     return "\n".join([f"⚠️ <b>Обновление до {_tag(s)} отменено</b>", *_failure(s),
-                      *_capped(_absent(s, "не на связи — вернётся на прежнюю версию, когда подключится"))])
+                      *_capped(_absent(s, "не на связи — вернётся на прежнюю версию, когда подключится")),
+                      *([LOST] if s.get("restored") is True else [])])
 
 
 def _absent(s: Shown, words: str) -> list[list[str]]:
@@ -154,12 +155,14 @@ def _rollback_failed(s: Shown) -> str:
     items = [replace(s, fields={"tag": s.get("tag"), **x}) for x in (stayed if isinstance(stayed, list) else [])]
     absent = _absent(s, f"был не на связи — остался на {_tag(s)}")
     head = "⚠️ <b>Откат не удался</b>"
+    # не вернулся сервер — откат на нём и кончился: никто ничего не возвращал
+    lost = [LOST] if items and all(_gw(x) for x in items) else []
     if len(items) == 1:
         first, *rest = _stay(items[0], inner=True)
         lines = _capped([[f"{head}: {first}", *rest], *absent])
     else:
         lines = [f"{head}:" if items else head, *_capped([*map(_stay, items), *absent])]
-    return "\n".join([*lines, *_failure(s), "Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; "
+    return "\n".join([*lines, *_failure(s), *lost, "Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; "
                       f"журнал хоста: {AGENT_JOURNAL}"])
 
 

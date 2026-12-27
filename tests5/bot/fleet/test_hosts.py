@@ -28,7 +28,7 @@ def run(state="running", steps=(), *, undo=None, server_step=None, **kw):
     made = [RunStep(slot=s, tag=NEW) for s in steps]
     base = dict(id=RUN, tag=NEW, prev=OLD, state=state, at=None, steps=made, undo=len(made) if undo is None else undo, n=0,
                 total=0, failed_main=False, failed_slot=None, reason=None, revert_failed_main=False, revert_failed=[],
-                reason_main=None, main_undone=False, server_step=server_step)
+                reason_main=None, main_undone=False, restored=False, server_step=server_step)
     return Run(**{**base, **kw})
 
 

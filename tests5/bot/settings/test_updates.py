@@ -51,7 +51,7 @@ def gw(slot: int, version: str = "5.0.0", *, online: bool = True, release: bool 
 def run(state: str, tag: str = "v5.0.1", **kw) -> Run:
     return Run(**{"id": "7", "tag": tag, "prev": "v5.0.0", "state": state, "at": NOW, "steps": [], "undo": 0, "n": 0,
                   "total": 2, "failed_main": False, "failed_slot": None, "reason": None, "revert_failed_main": False,
-                  "revert_failed": [], "reason_main": None, "main_undone": False, "server_step": None, **kw})
+                  "revert_failed": [], "reason_main": None, "main_undone": False, "restored": False, "server_step": None, **kw})
 
 
 def answers(*, state=IDLE, plan=PLAN, the_run=None, fleet=(), checked=Checked(target=None, failed=False)):

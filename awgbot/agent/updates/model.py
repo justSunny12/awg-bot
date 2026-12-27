@@ -210,7 +210,8 @@ class Run:
     `failed_main`/`failed_slot` — на ком ход не удался; `revert_failed_main`/`revert_failed` —
     кто не вернулся к итогу хода (`reason_main` — почему сервер; почему шлюз — `error` его записи, `gateway(slot).step`,
     пока её `run` — этот ход, а `state` — `revert_failed`: `reverted` — вернулся поздним ответом); `reason` — с чем ход
-    ушёл в откат, об оставшихся не говорит; `server_step` — сервер посреди своего шага.
+    ушёл в откат, об оставшихся не говорит; `restored` — откату есть кого возвращать: хост встал
+    на выпуск хода или начал вставать, и сделанное за это время могло пропасть; `server_step` — сервер посреди своего шага.
     Ключ обновляемого сообщения хода — `fleet:<id>`."""
     id: RunId
     tag: Tag
@@ -228,6 +229,7 @@ class Run:
     revert_failed: list[SlotId]
     reason_main: Reason | None
     main_undone: bool
+    restored: bool
     server_step: Literal["apply", "revert"] | None
 
 

@@ -15,6 +15,7 @@ import re
 
 import pytest
 
+from awgbot.render.updates import LOST
 from tests5.scripts.update.test_update_prev_data import _Cross
 
 pytestmark = pytest.mark.unit
@@ -51,6 +52,7 @@ def test_a_rollback_that_took_place_takes_the_guard_state_away_and_does_not_rear
     host, _ = _guarded(tmp_path)
     r = host.run("rollback", typed="rollback", timer_rc=0)
     assert r.returncode == 0, r.stdout + r.stderr
+    assert LOST[1:] not in r.stdout + r.stderr, "потеря сделанного после — смысл ручного возврата, о ней сказано до него"
     assert host.whose() == "old"
     assert not _state(host) and not (host.data / "update-guard").exists()
     assert _rearmed(host) == [], host.log()

@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from awgbot.render.updates import LOST
 from tests5.kit.shell import LIB_DIR, core_paths_into, flat, put_core_env
 
 from tests5.scripts.update.test_update_guard import _HEAVY, _Host
@@ -213,6 +214,7 @@ def test_a_fleet_chain_holds_the_very_first_code_and_the_revert_brings_it_back(b
     box.calls.write_text("", encoding="utf-8")
     r = box.run("__update_revert")
     assert r.returncode == 0, r.stdout + r.stderr
+    assert LOST[1:] in r.stderr, "о возможной потере изменений не сказано"
     assert box.whose() == "old" and box.venv() == box.env_a.resolve()
     assert not (box.inst / ".hold-code").exists() and not (box.data / "update-hold").exists()
     log = box.log()

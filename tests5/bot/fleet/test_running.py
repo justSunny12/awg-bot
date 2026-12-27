@@ -34,7 +34,7 @@ from awgbot.render import links
 from awgbot.render import running as page
 from awgbot.render.fleet import why_words
 from awgbot.render.textfmt import rich
-from awgbot.render.updates import AGENT_JOURNAL
+from awgbot.render.updates import AGENT_JOURNAL, LOST
 from tests5.bot._agent import until
 from tests5.bot.events._kit import event
 from tests5.bot.fleet.test_hosts import NEW, OLD, RUN, gw, plan, run, step
@@ -201,7 +201,7 @@ async def test_done_without_the_run_target_changes_shows_no_list(sockdir, world)
 
 async def test_rolled_back_shows_the_table_and_keeps_the_buttons(sockdir, world):
     reason = Reason(why="gateway", code="", detail="E: <dpkg> failed")
-    world["run"] = run("rolled_back", (1,), undo=0, failed_slot=2)
+    world["run"] = run("rolled_back", (1,), undo=0, failed_slot=2, restored=True)
     world["gws"] = [gw(step("reverted"), slot=1), gw(step("failed", error=reason), slot=2)]
     async with stand(sockdir, served=SERVED) as h:
         _wire(h, world)
@@ -209,14 +209,24 @@ async def test_rolled_back_shows_the_table_and_keeps_the_buttons(sockdir, world)
         shown = bodies(h.s)[-1]
         assert words.who(False, 2)[0] in shown and words.returned(True) in shown
         assert "&lt;dpkg&gt;" in shown and "<dpkg>" not in shown
+        assert shown.index("&lt;dpkg&gt;") < shown.index(LOST), "о потере — не после причины"
         assert not isinstance(sent, Denied) and sent.done
+
+
+async def test_a_run_refused_before_any_installation_does_not_speak_of_a_loss(sockdir, world):
+    world["run"] = run("rolled_back", (), undo=0, failed_slot=2)
+    world["gws"] = [gw(slot=1), gw(step("refused", error=Reason(why="gateway", code="digest")), slot=2)]
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, world)
+        await _deliver(h, "rolled_back")
+        assert LOST not in bodies(h.s)[-1]
 
 
 async def test_rollback_failed_says_who_stayed_why_who_returned_and_who_missed_it(sockdir, world):
     """Шлюз — с причиной своей записи; шлюз, вернувшийся поздним ответом, в оставшихся не назван; пропустивший откат без
     связи — отдельной строкой; вернулся шлюз — «кто вернулся»; команда журнала."""
     gw_why = Reason(why="gw_revert_no_answer", detail="unit <failed>")
-    world["run"] = run("rollback_failed", (1, 2, 3), undo=0, revert_failed=[1, 2])
+    world["run"] = run("rollback_failed", (1, 2, 3), undo=0, revert_failed=[1, 2], restored=True)
     world["gws"] = [gw(step("revert_failed", error=gw_why), slot=1, version=NEW), gw(step("reverted"), slot=2),
                     gw(step("done", hold=True), slot=3, version=NEW, online=False), gw(step("reverted"), slot=4)]
     world["slots"] = [slot(n) for n in (1, 2, 3, 4)]
@@ -224,7 +234,7 @@ async def test_rollback_failed_says_who_stayed_why_who_returned_and_who_missed_i
         _wire(h, world)
         await _deliver(h, "rollback_failed")
         shown = bodies(h.s)[-1]
-        assert "unit &lt;failed&gt;" in shown and AGENT_JOURNAL in shown
+        assert "unit &lt;failed&gt;" in shown and AGENT_JOURNAL in shown and LOST in shown
         lines = re.findall(r"(?:<p>|<br>)(.*?)(?=<br>|</p>)", shown)
         assert sum(gate(1) in x for x in lines) == 1 and sum(gate(3) in x for x in lines) == 1
         assert not any(gate(2) in x for x in lines), "вернувшийся поздним ответом — не в оставшихся"
@@ -236,7 +246,8 @@ async def test_the_server_that_did_not_return_is_named_and_the_gateways_are_said
     """Причина и текст системы — сервера; ни «вернулся», ни «пропустил откат» о шлюзах не сказано."""
     main = Reason(why="server_not_back", detail="unit <failed>")
     ids = tuple(range(1, count + 1))
-    world["run"] = run("rollback_failed", (*ids, None), undo=0, revert_failed_main=True, reason_main=main)
+    world["run"] = run("rollback_failed", (*ids, None), undo=0, revert_failed_main=True, reason_main=main,
+                       restored=True)
     world["gws"] = [gw(step("done", hold=True), slot=n, version=NEW, online=n == 1) for n in (1, 2)]
     async with stand(sockdir, served=SERVED) as h:
         _wire(h, world)
@@ -265,7 +276,7 @@ async def test_fifteen_gateways_with_long_names_and_reasons_fit_the_message(sock
     ids = list(range(1, 16))
     stepped = state != "running"
     world["run"] = run(state, tuple(ids) if stepped else (), undo=0, revert_failed=ids if state == "rollback_failed" else [],
-                       failed_slot=None)
+                       failed_slot=None, restored=stepped)
     gws = {"running": lambda n: gw(step("failed", error=why), slot=n),
            "rolled_back": lambda n: gw(step("failed", error=why), slot=n),
            "rollback_failed": lambda n: gw(step("revert_failed", error=why), slot=n, version=NEW),

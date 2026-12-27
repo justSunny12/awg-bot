@@ -19,6 +19,7 @@ import pytest
 
 from awgbot.agent.updates._host.marks import ABORTED, Marks
 from awgbot.agent.updates._self.apply import ABORTED_VARIANTS
+from awgbot.render.updates import LOST
 from tests5.kit.shell import flat, parts_life
 from tests5.scripts.update.test_cli_script import _extract_func, return_part
 
@@ -68,6 +69,7 @@ def test_each_outcome_leaves_a_mark_the_agent_takes(tmp_path, outcome):
     assert r.returncode == 1, r.stdout + r.stderr
     got = Marks(data).aborted_take()
     assert got == {"variant": outcome} and got["variant"] in ABORTED_VARIANTS, got
+    assert (LOST[1:] in r.stderr) is (outcome != "partial"), "о возможной потере — только когда прежняя версия вернулась"
     assert not (data / ABORTED).exists(), "метка не снята агентом"
     assert [p.name for p in data.iterdir()] == [], "рядом с меткой остался временный файл"
 

@@ -289,6 +289,7 @@
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">↩️ вернул v1.2.3</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">⚠️ не обновился, остался на v1.2.3: обновление сервера AWG не запустилось</td></tr>
 </table>
+<p>Изменения, сделанные в процессе обновления, могли быть утеряны</p>
 = edit #2
 <p>⚠️ <b>Обновление до v1.3.0 отменено</b> — шлюзы вернулись на v1.2.3</p>
 <table compact striped>
@@ -296,14 +297,15 @@
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">↩️ вернул v1.2.3</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">⚠️ не обновился, остался на v1.2.3: обновление сервера AWG не запустилось</td></tr>
 </table>
+<p>Изменения, сделанные в процессе обновления, могли быть утеряны</p>
   [🔁 Повторить | upd:retry] [⬅️ В меню | upd:menu]
 
 ### adm.fleet.rollback_failed — откат не прошёл: шлюз остался на новой, команд нет до «🔁 Повторить»
 > call такт набора
 = edit #2
-<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Шлюз — v1.2.3. Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
+<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Изменения, сделанные в процессе обновления, могли быть утеряны<br>Шлюз — v1.2.3. Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
 = edit #2
-<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Шлюз — v1.2.3. Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
+<p>⚠️ <b>Откат не удался</b>: <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button> остался на v1.3.0 — прежняя версия не вернулась<br>Изменения, сделанные в процессе обновления, могли быть утеряны<br>Шлюз — v1.2.3. Пока не нажмёшь «🔁 Повторить», сервер AWG шлюзам команд не шлёт; журнал шлюза: <code>journalctl -u awg-agent -o short-iso</code></p>
   [🔁 Повторить | upd:retry] [⬅️ В меню | upd:menu]
 
 ### adm.upd.retry — «🔁 Повторить» на итоге — новый ход, итог прошлого остаётся в истории

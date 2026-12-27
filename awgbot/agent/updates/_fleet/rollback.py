@@ -27,7 +27,7 @@ import logging
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (LOST_AFTER_S, REVERT_NO_ANSWER, Emit, Out, Rec, now_iso,
+from awgbot.agent.updates._fleet.common import (IN_FLIGHT, LOST_AFTER_S, REVERT_NO_ANSWER, Emit, Out, Rec, now_iso,
                                                 rec_reason, silent, since, unhold, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import plain
@@ -39,11 +39,21 @@ from awgbot.proto import release as own_release
 log = logging.getLogger("awgbot.agent.updates")
 
 
+def _begun(c: Ctx, r: Rec, reason: Reason) -> bool:
+    """Встал ли кто-то на выпуск хода или начал вставать. Отказ до установки (архив не скачался, проверка не прошла,
+    служба хоста занята) ничего на хосте не менял."""
+    if r.get("steps") or reason.why in ("gw_no_answer", "server_silent", "server_step_late", "server_step_not_applied"):
+        return True
+    mine = (gw(c, slot) for slot in c.store.gw_slots())
+    return any(st.get("run") == r.get("id") and st.get("state") in IN_FLIGHT + ("rolled_back",) for st in mine)
+
+
 def begin(c: Ctx, r: Rec, out: Out, failed_on: int | str, reason: Reason, data: Rec | None = None) -> Out:
     """Ход — в откат; шаги отката ведёт такт набора."""
     r["state"] = ROLLING_BACK
     r["failed_on"] = failed_on
     r["reason"] = why_rec(reason, data)
+    r["restored"] = _begun(c, r, reason)
     r.pop("busy_at", None)                                # ожидание свободы перед ступенью кончилось откатом
     run_set(c, r)
     out.live = True

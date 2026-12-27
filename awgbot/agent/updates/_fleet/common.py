@@ -2,10 +2,11 @@
 
 Ход (`fleet_target`): {"id", "tag", "prev", "digest", "why", "at", "state", "steps", "undo", "failed_on", "reason",
 "revert_failed", "reason_main", "server", "main_undone", "expect", "expect_at", "busy_at", "revert_at",
-"commit_at", "off", "unlisted_at"}; `prev` — тег версии сервера до хода (она же — выпуск парка до хода: откат сервера идёт к ней, шлюз
+"commit_at", "off", "unlisted_at", "restored"}; `prev` — тег версии сервера до хода (она же — выпуск парка до хода: откат сервера идёт к ней, шлюз
 без своей записи `prev` — тоже), `server` — шаг сервера в пути, `main_undone` —
 сервер уже откачен; `busy_at` — первое «занято» перед шагом (живёт до команды шлюзу, принятой ступени сервера или
 отката); `off` — обрывы шлюзов в ходе вперёд: {"слот": момент}; `unlisted_at` — выпуска хода не стало в списке;
+`restored` — откату есть кого возвращать: хост встал на выпуск хода или начал вставать (`rollback.begin`);
 `revert_at` — первая попытка отката сервера (от неё — срок повторов запуска); `commit_at` — фиксация сервера не
 принята службой хоста (такт повторяет её до срока); `state` — running | rolling_back | done | rolled_back |
 rollback_failed (словарь — `store`); `steps` — что сделано вперёд по порядку

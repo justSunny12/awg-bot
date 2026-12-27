@@ -274,6 +274,11 @@ prev_return_run() {  # по журналу (PR_*) → PR_RC: 0 — возвра�
         ok) log "данные и юниты v$PR_PREV возвращены из снимка" || true; prev_data_gone ;;
         partial) warn "данные из снимка легли не полностью — снимок оставлен в $PREV_DATA: проверь $ETC_DIR и $DATA_DIR" || true ;;
     esac
+    # Новая версия работала или начинала работать: сделанное на ней осталось в ней. Обрыв первой половины до этого
+    # не дошёл, а у ручного rollback потеря сделанного после — его смысл и сказана вопросом
+    case "$PR_WHO" in
+        guard|post|rescue|revert) warn "изменения, сделанные в процессе обновления, могли быть утеряны" || true ;;
+    esac
     case "$PR_WHO" in
         rollback) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" ;;      # сторож неподтверждённого обновления: решил откат
         guard) rm -f "$UPDATE_GUARD" "$UPDATE_GUARD_SEEN" "$UPDATE_OK" ;;

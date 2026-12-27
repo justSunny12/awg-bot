@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from awgbot.render.updates import LOST
 from tests5.kit.shell import core_paths_into, flat, lib_beside, put_core_env
 
 pytestmark = pytest.mark.unit
@@ -221,6 +222,7 @@ def test_no_mark_of_this_version_brings_the_old_one_back(tmp_path, mark):
         assert not (host.data / name).exists(), name
     assert "kernel prune" not in log
     assert f"v{host.new} не вышла на связь за 10 минут — возвращаю v{host.prev}" in r.stdout + r.stderr
+    assert LOST[1:] in r.stderr, "о возможной потере изменений не сказано"
 
 
 def test_the_guard_is_quiet_without_its_state_or_for_another_install(tmp_path):
