@@ -256,6 +256,23 @@ def test_a_spoilt_double_is_not_laid_over_the_host(box):
     assert box.at(f"{U42}/armed").exists()
 
 
+def test_the_return_leaves_nothing_built_for_the_new_version(box):
+    """После перезагрузки терминала, который убирает собранное, нет, а в собранном — новая база с токеном."""
+    built = (f"{U42}/stage/files/bot.db", f"{U42}/facts/units", f"{U42}/release.tgz", f"{U42}/release.tgz.sig")
+    _made(box)
+    for path in built:
+        box.put(path, "DUMMY", 0o600)
+    box.switch()
+    box.broken_tar()
+    assert box.back().returncode == 1
+    assert all(box.at(p).exists() for p in built), "возврат не кончен, а собранное тронуто"
+    (box.bin / "tar").unlink()
+    box.tar()
+    assert box.back().returncode == 0
+    assert not [p for p in built if box.at(p).exists()] and not box.at(f"{U42}/stage").exists()
+    assert box.at(f"{U42}/prev").is_dir() and box.at(f"{U42}/report.txt").is_file()
+
+
 def test_an_interrupted_return_starts_again_from_the_double(box):
     files = box.tree()
     _made(box)

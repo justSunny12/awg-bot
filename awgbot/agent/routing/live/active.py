@@ -96,7 +96,7 @@ def forget(c: Core, slot: int) -> None:
     для прежней. Поля записи обнуляются, сама запись остаётся: заводит и убирает её только такт."""
     m = c.mem.slots.get(slot)
     if m is not None:
-        m.standby_next, m.standby_last, m.evidence = 0.0, None, None
+        m.standby_next, m.standby_last, m.evidence, m.cut = 0.0, None, None, False
 
 
 def switch_now(c: Core, cand: Cand, found: list[Cand]) -> None:

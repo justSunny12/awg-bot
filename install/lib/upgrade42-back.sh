@@ -109,6 +109,8 @@ done < "$PREV/units"
   if [[ "${#odd[@]}" -gt 0 ]]; then printf 'Проверьте: %s\n' "${odd[@]}"; fi; } | tee "$REPORT"
 sync
 rm -f "$DIR/why" "$DIR/armed"
+# собранное для 5.0.0 убирает терминал, а после перезагрузки его нет: в stage — новая база с токеном и ключами
+rm -rf "$DIR/stage" "$DIR/facts" "$DIR/release.tgz" "$DIR/release.tgz.sig"
 sync
 systemctl disable awg-u42-back.service >/dev/null 2>&1      # после отметки: с нею возврат ещё понадобится загрузке
 systemctl --no-block start awg-bot.service \

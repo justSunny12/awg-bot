@@ -54,6 +54,7 @@ class SlotMem:
     standby_last: str | None = None                                       # вердикт последнего зонда; `None` — не было
     standby_next: float = 0.0                                             # когда следующий зонд (монотонные)
     evidence: Any = None                                                  # несущий трафик — улики по счётчикам линка
+    cut: bool = False                                                     # неудача несущего — при молчащем линке
 
 
 @dataclass
