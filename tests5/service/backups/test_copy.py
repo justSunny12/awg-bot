@@ -53,6 +53,7 @@ def test_a_copy_is_one_file_in_the_catalog_with_mode_0600(ready):
         path = ready.dir / name
         assert path.is_file(), f"файла копии {name} нет в каталоге копий"
         assert stat.S_IMODE(os.stat(path).st_mode) == 0o600, f"{name}: файл с ключами открыт не только владельцу"
+    assert stat.S_IMODE(os.stat(ready.dir).st_mode) == 0o700, "каталог копий открыт не только владельцу"
 
 
 def test_open_gives_the_very_file_of_the_copy(ready):

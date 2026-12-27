@@ -192,16 +192,20 @@ def test_the_sweep_removes_old_orphans_with_open_content_and_keeps_fresh_ones(b)
 def test_the_plan_folder_of_an_inspection_is_inside_the_copies_and_gone_after(ready, monkeypatch):
     data = copy_of(ready)
     seen: list[Path] = []
+    modes: list[int] = []
     orig = merging.stepped_db
 
     def spy(db: bytes, folder: Path, schema: Any) -> Path:
         seen.append(folder)
-        return orig(db, folder, schema)
+        path = orig(db, folder, schema)
+        modes.append(path.stat().st_mode & 0o777)
+        return path
     monkeypatch.setattr(merging, "stepped_db", spy)
     ready.api.inspect(ready.blob(data), "a")
     stash = ready.dir / _restore.STASH_DIR
     assert seen and seen[0].parent == stash, f"каталог плана не в каталоге отложенных: {seen}"
     assert stash.stat().st_mode & 0o077 == 0, "каталог отложенных открыт не только владельцу"
+    assert modes == [0o600], "открытая база копии читается не только владельцем"
     assert not seen[0].exists(), "каталог плана остался после осмотра"
 
 

@@ -336,6 +336,7 @@ def test_d_closing_the_job_intake_does_not_stall_the_event_loop(system, monkeypa
             if serving.done():
                 serving.result()
             await asyncio.sleep(0.02)
+        box["sock_mode"] = stat.S_IMODE(sock.lstat().st_mode)
         threading.Thread(target=hold, args=(built["base"].jobs._lock,), daemon=True).start()
         await asyncio.to_thread(taken.wait, WAIT_S)
         stop.set()
@@ -345,5 +346,6 @@ def test_d_closing_the_job_intake_does_not_stall_the_event_loop(system, monkeypa
             ran.set()
         await asyncio.gather(other(), serving)
     asyncio.run(go())
+    assert box["sock_mode"] == 0o660, "сокет службы хоста открыт не только владельцу и группе агента"
     assert released.is_set()
     assert box["ran_while_held"], "цикл событий стоял, пока замок реестра заданий был занят"

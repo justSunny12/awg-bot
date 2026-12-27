@@ -181,7 +181,7 @@ def test_a_missing_socket_folder_is_made_for_the_owner_only(rig, sockdir):
     listen(rig, path, serve.Seat(rig.assembled) if rig.assembled.ui is not None else None,
                bot_uid=os.getuid() + 1)
     st = os.lstat(os.path.dirname(path))
-    assert stat.S_IMODE(st.st_mode) == serve.DIR_MODE and st.st_uid == os.geteuid()
+    assert stat.S_IMODE(st.st_mode) == 0o700 and st.st_uid == os.geteuid()
 
 
 @pytest.mark.parametrize("make", ["group_writable", "not_a_folder", "foreign"])

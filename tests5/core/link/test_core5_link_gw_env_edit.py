@@ -4,7 +4,8 @@
 Цена ошибки: две правки юнита под замком транзакции, прочитавшие один текст, — вторая запись
 стирает первую (ключ признания или параметр обвязки молча пропадает, агент считает его
 записанным); лишнее чтение юнита в начале транзакции — ещё один отказ чтения посреди неё;
-недописанная копия конфига от оборванного прогона — закрытый ключ остаётся на диске.
+недописанная копия конфига от оборванного прогона — закрытый ключ остаётся на диске; конфиг линка,
+его каталог или юнит обвязки, открытые не только владельцу, — ключ и доступы читает любой процесс хоста.
 """
 from __future__ import annotations
 
@@ -128,6 +129,7 @@ def test_a_begin_reads_the_unit_once_under_the_lock_and_gives_the_script_the_wri
     ran = agent.call("link.gw_uplink_begin", conf=mk.conf("uplink"), uplink_if="awg0", keys=KEYS, wait=5)
     outcome.assert_ran(ran, "ok", how="installed")
     assert len(reads) == 2, f"юнит прочитан {len(reads)} раз: сверка имени до замка и правка ключей под ним"
+    assert scripts.mode(mk.UNIT) == 0o600, "переписанный юнит обвязки открыт не только владельцу"
     [call] = scripts.calls(mk.GW)
     assert mk.PEER_PUB in mk.env_values(call) and "awglink1" in mk.env_values(call), call.env
 
@@ -150,6 +152,8 @@ def test_a_sweep_during_a_call_leaves_the_staged_copy_of_that_call(scripts, core
     try:
         [call] = scripts.wait_started(mk.GW)
         live = next(a for a in call.args if a.startswith(TMP))
+        assert scripts.mode(live) == 0o600, "конфиг с ключом линка под прогоном скрипта открыт не только владельцу"
+        assert scripts.mode(TMP) == 0o700, "каталог конфигов с ключами открыт не только владельцу"
         name = live.rsplit("/", 1)[1]
         ours = f"{TMP}/.{name}.{os.getpid()}.0a1b2c3d.tmp"            # копия, которую этот вызов ещё пишет
         stale = f"{TMP}/.link-{os.getpid()}-999999.conf.{os.getpid()}.0a1b2c3d.tmp"

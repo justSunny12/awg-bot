@@ -49,9 +49,9 @@ async def test_the_socket_takes_its_place_closed_until_renamed_without_touching_
     no_umask(monkeypatch)
     await server.start()
     try:
-        assert seen == [(0o700, serve.SOCK_MODE, os.getgid())], "под временным именем сокет открыт не так"
+        assert seen == [(0o700, 0o660, os.getgid())], "под временным именем сокет открыт не так"
         assert os.listdir(here) == ["agent.sock"]
-        assert stat.S_IMODE(os.lstat(path).st_mode) == serve.SOCK_MODE
+        assert stat.S_IMODE(os.lstat(path).st_mode) == 0o660, "сокет агента открыт не только владельцу и группе бота"
     finally:
         await server.close()
     assert os.listdir(here) == []
