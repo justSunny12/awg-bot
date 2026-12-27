@@ -3,12 +3,19 @@
 Ядро хранит числовой адрес. Если за именем переехал сервер и рукопожатие устарело, такт снова спрашивает
 системный резолвер и меняет адрес живого пира через `iface.peer_endpoint_live`. Конфиг и юнит не трогаются.
 Ручное обращение `follow()` обслуживает только аплинк.
+
+Адрес прежний, а туннель молчит — новый исходный порт (`iface.rebind`). Роутер, перезагрузившись, может запомнить
+соединение, начатое до того, как поднялся его выход наружу, без подмены адреса: ответы по такой записи не приходят, а
+повторы рукопожатия с того же порта не дают ей истечь — туннель молчал бы до перезапуска шлюза, и с аплинком без DNS
+стояла бы вся локальная сеть. Порт меняется, пока туннель молчит, снова и снова: новое соединение могло начаться так же
+рано. Порт, закреплённый в конфиге, не трогается.
 """
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Callable, Final, Protocol
 
 from awgbot.agent.gw.host._host import Ifaces, Rig
 from awgbot.agent.gw.host.lock import ApplyLock
@@ -17,12 +24,16 @@ from awgbot.agent.gw.host.probe import Prober, reads
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.common import nets, srvaddr
+from awgbot.common.backoff import jitter
 from awgbot.core.link.model import GwEnv
 from awgbot.core.iface.model import PeerState
 
 log = logging.getLogger("awgbot.gateway")
 
 RESOLVE_S: Final = 3.0                 # потолок разрешения имени Endpoint
+# новый исходный порт: первый — через столько после порога молчания (180 с), следующие — пока молчит; со сдвигом
+REBIND_FIRST_S: Final = 120.0
+REBIND_EVERY_S: Final = 300.0
 
 
 class Names(Protocol):
@@ -43,22 +54,30 @@ class _LinkTarget:
 
 
 class Follower:
-    def __init__(self, *, rig: Rig, ifaces: Ifaces, lock: ApplyLock, names: Names, clock: Clock, prober: Prober) -> None:
+    def __init__(self, *, rig: Rig, ifaces: Ifaces, lock: ApplyLock, names: Names, clock: Clock, prober: Prober,
+                 monotonic: Callable[[], float] = time.monotonic, spread: Callable[[float], float] = jitter) -> None:
         self._rig: Final = rig
         self._ifaces: Final = ifaces
         self._lock: Final = lock
         self._names: Final = names
         self._clock: Final = clock
         self._prober: Final = prober
+        self._monotonic: Final = monotonic
+        self._spread: Final = spread
+        self._rebind_at: dict[str, float] = {}   # молчащий интерфейс → когда сменить порт
         self._ip_told: set[str] = set()          # аплинк, о котором сказано «Endpoint — адрес»: раз за запуск
 
     def tick(self) -> None:
         env = reads.env(self._rig)                        # окружение обвязки — одно чтение на такт, на оба интерфейса
-        self._by_cache(link=reads.link_if(env))
+        iface, got = self._by_cache(link=reads.link_if(env))
+        if got.state == "fresh":
+            self._rebind_at.pop(iface, None)
+        elif iface and (got.state == "same" or got.why == "ip"):
+            self._rebind(iface, label="аплинк")
         self._follow_link(env)
 
     def follow(self) -> Followed:
-        return self._by_cache()
+        return self._by_cache()[1]
 
     # ── общее ───────────────────────────────────────────────────────────────
     def _conf(self) -> tuple[str, int]:
@@ -87,35 +106,54 @@ class Follower:
             return False
         return True
 
+    def _rebind(self, iface: str, *, label: str) -> None:
+        """Туннель молчит, адрес второй стороны верный: в свой срок — новый исходный порт."""
+        now = self._monotonic()
+        if now < self._rebind_at.setdefault(iface, now + self._spread(REBIND_FIRST_S)):
+            return
+        if not self._lock.acquire(blocking=False):
+            return                                        # применяется документ: он и сам меняет туннель
+        try:
+            done = self._ifaces.rebind(iface)
+        except HostRefused as e:
+            log.warning("%s %s: исходный порт не сменён: %s", label, iface, e)
+            done = False
+        finally:
+            self._lock.release()
+        self._rebind_at[iface] = now + self._spread(REBIND_EVERY_S)
+        if done:
+            log.info("%s %s: молчит, адрес сервера прежний — новый исходный порт", label, iface)
+
     # ── такт ────────────────────────────────────────────────────────────────
-    def _by_cache(self, *, link: str | None = None) -> Followed:
+    def _by_cache(self, *, link: str | None = None) -> tuple[str, Followed]:
+        """(аплинк — пусто, если его нет, исход перерезолва)."""
         iface = self._prober.uplink_if(link=link)
         if not iface:
-            return Followed("skip", "no_uplink")
+            return "", Followed("skip", "no_uplink")
         hs, age = reads.handshake(self._ifaces, iface, self._clock, UPLINK_STALE_S)
         if hs in ("fresh", "stale") and age is not None and age < UPLINK_STALE_S:
-            return Followed("fresh")
+            return iface, Followed("fresh")
         if hs == "absent":
-            return Followed("skip", "no_uplink")
+            return iface, Followed("skip", "no_uplink")
         if hs == "unknown":
-            return Followed("skip")                       # ядро не ответило: не «мёртв», решать не по чему
+            return iface, Followed("skip")                       # ядро не ответило: не «мёртв», решать не по чему
         host, port = self._conf()
         if not host or not port:
-            return Followed("skip", "no_uplink")
+            return iface, Followed("skip", "no_uplink")
         if nets.is_ip(host):
-            return self._ip_endpoint(iface, host)
+            return iface, self._ip_endpoint(iface, host)
         ip = self._names.resolve4(host, RESOLVE_S)
         if not ip:
-            return Followed("skip", "unresolved")
+            return iface, Followed("skip", "unresolved")
         live, pub = self._peer(iface)
         if live == ip:
-            return Followed("same")
+            return iface, Followed("same")
         if not pub:
-            return Followed("skip", "no_uplink")
+            return iface, Followed("skip", "no_uplink")
         if not self._set(iface, pub, ip, port):
-            return Followed("skip", "set_failed")
+            return iface, Followed("skip", "set_failed")
         log.info("аплинк %s: адрес %s переехал — Endpoint %s:%s", iface, host, ip, port)
-        return Followed("set")
+        return iface, Followed("set")
 
     def _link_target(self, env: GwEnv | None) -> _LinkTarget | None:
         if env is None:
@@ -130,13 +168,14 @@ class Follower:
         peer = peers[0]
         # свежесть — как у `srvaddr.fresh_host`: рукопожатие «из будущего» (часы перевели назад) свежим не считается
         if peer.handshake is not None and 0 <= self._clock.now().timestamp() - peer.handshake <= srvaddr.FRESH_S:
+            self._rebind_at.pop(iface, None)
             return None
         try:
             conf = self._rig.gw_link_get("link")
         except HostRefused:
             return None
         host, port = reads.conf_endpoint(conf)
-        if conf is None or not host or nets.is_ip(host):
+        if conf is None or not host:
             return None
         pub = next((line.value for line in conf.lines if line.section == "Peer" and line.key == "PublicKey"), "")
         if pub != peer.pub:
@@ -149,8 +188,12 @@ class Follower:
         target = self._link_target(env)
         if target is None:
             return
-        ip = srvaddr.unicast(self._names.resolve4(target.host, RESOLVE_S))
-        if not ip or ip == srvaddr.split(target.endpoint)[0]:
+        fixed = nets.is_ip(target.host)
+        ip = target.host if fixed else srvaddr.unicast(self._names.resolve4(target.host, RESOLVE_S))
+        if not ip:
+            return
+        if fixed or ip == srvaddr.split(target.endpoint)[0]:
+            self._rebind(target.iface, label="линк")
             return
         # DNS может идти параллельно с применением документа. Сверяем живой пир и конфиг под замком записи.
         if not self._lock.acquire(blocking=False):
@@ -168,4 +211,4 @@ def _of(peers: tuple[PeerState, ...]) -> tuple[str, str]:
     return live, (str(peers[0].pub) if peers else "")
 
 
-__all__ = ["Follower", "Names", "RESOLVE_S"]
+__all__ = ["Follower", "Names", "REBIND_EVERY_S", "REBIND_FIRST_S", "RESOLVE_S"]

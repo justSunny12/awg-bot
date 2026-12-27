@@ -119,5 +119,8 @@ class Core:
     def peer_endpoint_live(self, iface: str, pub: str, endpoint: str) -> None:
         self._iface.peer_endpoint_live(IfName(iface), WgKey(pub), endpoint)
 
+    def rebind(self, iface: str) -> bool:
+        return self._iface.rebind(IfName(iface))
+
 
 __all__ = ["Core", "UNIT"]

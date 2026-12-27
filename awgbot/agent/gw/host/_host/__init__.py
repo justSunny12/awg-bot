@@ -95,5 +95,7 @@ class Ifaces(Protocol):
 
     def peer_endpoint_live(self, iface: str, pub: str, endpoint: str) -> None: ...
 
+    def rebind(self, iface: str) -> bool: ...
+
 
 __all__ = ["Ifaces", "Rig", "Routes"]

@@ -234,6 +234,30 @@ def test_the_same_endpoint_twice_is_harmless(core_gateway, core_system, core_as)
     assert k.peers("awglink1")[mk.key(6)]["endpoint"] == "203.0.113.7:51820"
 
 
+# ── rebind ────────────────────────────────────────────────────────────────
+def test_a_new_source_port_goes_to_the_kernel_and_nothing_else_changes(core_gateway, core_system, core_as):
+    k = mk.server(core_system, "awg0", text=mk.conf_text(port=None), peers=[(mk.key(6), None, "198.51.100.2/32")])
+    before, peers = mk.conf(core_system, "awg0"), k.peers("awg0")
+    assert core_as("agent").call("iface.rebind", iface="awg0") is True
+    assert [tuple(c.argv[1:]) for c in core_system.calls("awg") if "set" in c.argv] == [("set", "awg0", "listen-port", "0")]
+    assert mk.conf(core_system, "awg0") == before and k.peers("awg0") == peers
+
+
+def test_a_port_fixed_in_the_config_is_left_alone(core_gateway, core_system, core_as):
+    mk.server(core_system, "awg0", text=mk.conf_text(port=40000))
+    assert core_as("agent").call("iface.rebind", iface="awg0") is False
+    assert not [c for c in core_system.calls("awg") if "set" in c.argv]
+
+
+def test_a_new_port_of_an_interface_without_its_config_is_invalid_and_a_refusal_is_failed(core_gateway, core_system,
+                                                                                               core_as):
+    mk.Kernel(core_system).up("awg7")
+    assert core_as("agent").refused("iface.rebind", iface="awg7").name == "invalid"
+    k = mk.server(core_system, "awg0", text=mk.conf_text(port=None))
+    k.fail("set")
+    assert core_as("agent").refused("iface.rebind", iface="awg0").name == "failed"
+
+
 @pytest.mark.parametrize("err_text, said", [("awg: device busy\n", "device busy"), ("", "")], ids=["errors", "no-errors"])
 def test_a_refusal_of_a_program_with_keys_carries_its_errors_and_never_its_ordinary_output(core_system, core_as,
                                                                                                 err_text, said):

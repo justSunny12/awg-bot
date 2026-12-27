@@ -27,7 +27,7 @@ TABLE = {
     "live_addrs": ("read", "read", False), "names": ("read", "read", False), "params": ("read", "read", False),
     "peer_del": ("act", "apply", False),
     "peer_endpoint_live": ("act", "apply", False), "peer_put": ("act", "apply", False), "psk": ("read", "read", True),
-    "rebuild": ("act", "apply", False), "restart": ("act", "script", False), "retire": ("act", "apply", False),
+    "rebind": ("act", "apply", False), "rebuild": ("act", "apply", False), "restart": ("act", "script", False), "retire": ("act", "apply", False),
     "show": ("read", "read", False),
 }
 

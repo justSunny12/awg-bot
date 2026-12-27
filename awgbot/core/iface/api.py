@@ -204,6 +204,12 @@ class Api(Protocol):
         `invalid`; программа отказала — `failed` без ключей."""
 
     @act
+    def rebind(self, iface: IfName) -> bool:
+        """Исходный порт UDP интерфейса — новый случайный, в ядре, не в конфиге (`awg set … listen-port 0`): ключи,
+        пиры и маршруты прежние, интерфейс не перезапускается. Порт закреплён в конфиге (`ListenPort`) — `false`,
+        ничего не тронуто. Интерфейса без своего конфига — `invalid`; программа отказала — `failed` без ключей."""
+
+    @act
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:
         """Пир — из модели интерфейса сервера (файл — пересборкой) и из ядра. Не было в
         модели — `false` (файл, разошедшийся с моделью, пересобирается: пир, дописанный
@@ -258,4 +264,4 @@ class Api(Protocol):
 _BOTH: Final = frozenset({"addrs_all", "live_addrs", "params", "restart", "show"})
 SERVED: Final = {"server": _BOTH | frozenset({"addrs", "allowed", "conf_peers", "conf_wait", "define", "define_result",
                                               "heads", "peer_del", "peer_put", "psk", "rebuild", "retire"}),
-                 "gateway": _BOTH | frozenset({"handshake", "names", "peer_endpoint_live"})}
+                 "gateway": _BOTH | frozenset({"handshake", "names", "peer_endpoint_live", "rebind"})}

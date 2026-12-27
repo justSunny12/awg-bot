@@ -208,6 +208,7 @@ class Scene:
     job_running: bool = False                  # задание `gwjoin` идёт: второе служба хоста не запускает (`busy{job}`)
     job_ran: Any = None                        # итог задания `gwjoin` (`None` — ok/done)
     peer_sets: list[tuple[str, str, str]] = field(default_factory=list)     # (iface, pub, endpoint)
+    rebinds: list[str] = field(default_factory=list)            # интерфейсы, которым сменили исходный порт
     sleeps: list[float] = field(default_factory=list)
     lock_held: bool = False                    # замок обвязки у службы хоста (транзакция аплинка)
     uplink_backup: tuple[str | None, GwEnv] | None = None
@@ -241,6 +242,7 @@ class Scene:
             "iface.names": self._names, "iface.params": self._params,
             "iface.live_addrs": lambda iface: (LINK_ADDR,) if iface == self.env.link_if else (),
             "iface.restart": self._restart, "iface.peer_endpoint_live": self._peer_set,
+            "iface.rebind": self._rebind,
             "unit.state": self._unit_state, "net.socket": self._socket,
         }.items():
             h.answer_with(op, self._wrapped(op, fn))
@@ -302,7 +304,7 @@ class Scene:
         """Записи на хосте по порядку (что модуль тронул)."""
         acts = ("link.gw_env_put", "link.gw_link_apply", "link.gw_reassert", "link.gw_uplink_begin",
                 "link.gw_uplink_end", "link.gw_join", "link.gw_join_finish", "link.gw_issued_put",
-                "iface.restart", "iface.peer_endpoint_live", "route.gw_policy_put")
+                "iface.restart", "iface.peer_endpoint_live", "iface.rebind", "route.gw_policy_put")
         return [op for op in self.host.ops() if op in acts]
 
     # ── ответы ───────────────────────────────────────────────────────────────
@@ -479,6 +481,10 @@ class Scene:
 
     def _restart(self, iface: str) -> None:
         self._relink("restarted")
+
+    def _rebind(self, iface: str) -> bool:
+        self.rebinds.append(iface)
+        return True
 
     def _peer_set(self, iface: str, pub: str, endpoint: str) -> None:
         self.peer_sets.append((iface, pub, endpoint))

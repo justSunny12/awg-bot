@@ -184,6 +184,14 @@ class Iface:
             raise invalid("iface", "unknown")
         self._c.secret(["awg", "set", iface, "peer", pub, "endpoint", endpoint], READ_S)
 
+    def rebind(self, iface: IfName) -> bool:
+        if not self._c.host.exists(self._c.path(iface)):
+            raise invalid("iface", "unknown")
+        if self.params(iface).port is not None:
+            return False
+        self._c.secret(["awg", "set", iface, "listen-port", "0"], READ_S)
+        return True
+
     def restart(self, iface: IfName) -> None:
         self._edit.restart(iface)
 

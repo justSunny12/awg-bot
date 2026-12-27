@@ -26,7 +26,7 @@ from tests5.kit.core import contract, outcome
 GATEWAY_FORBIDDEN = ["fw.host_put", "iface.define", "iface.peer_put", "route.provision", "files.export",
                      "update.restore"]
 SERVER_FORBIDDEN = ["link.gw_join", "lan.feed_put", "fw.gw_set_put", "route.gw_policy_put",
-                    "iface.peer_endpoint_live"]
+                    "iface.peer_endpoint_live", "iface.rebind"]
 
 
 def _open_fds() -> int:

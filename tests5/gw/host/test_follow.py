@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.gw.host.follow import REBIND_EVERY_S, REBIND_FIRST_S
+
 from ._make import (LINK_IF, LINK_MOVED, LINK_TEXT, MOVED_IP, NAME, NEW_PUB, SRV_IP, SRV_PUB, UPLINK_IF, UPLINK_SRV,
                     UPLINK_TEXT, Scene, host_stand, uplink_text)
 
@@ -255,3 +257,86 @@ def test_the_tick_reads_the_plumbing_environment_once(tmp_path):
     st.tick("gw.host.follow")
     assert scene.ops().count("link.gw_env") - before == 1, scene.ops()
 
+
+# ── молчит, а адрес прежний: новый исходный порт ─────────────────────────────
+FIRST = (REBIND_FIRST_S * 0.6, REBIND_FIRST_S * 1.4)             # края сдвига
+EVERY = (REBIND_EVERY_S * 0.6, REBIND_EVERY_S * 1.4)
+
+
+def _tick(st, scene, after: float = 0) -> list[str]:
+    """Такт через `after` секунд; ответ — кому он сменил порт."""
+    scene.clock.shift(seconds=after)
+    was = len(scene.rebinds)
+    st.tick("gw.host.follow")
+    return scene.rebinds[was:]
+
+
+def _silent(which: str, **kw) -> tuple[Scene, str]:
+    if which == "link":
+        scene = Scene(uplink=None, **kw)
+        scene.link_age(600)
+        return scene, LINK_IF
+    scene = _stale(**kw)
+    return scene, UPLINK_IF
+
+
+@pytest.mark.parametrize("which", ["uplink", "link"])
+def test_a_silent_tunnel_with_the_same_address_gets_a_new_source_port_again_and_again(tmp_path, which):
+    """Роутер после перезагрузки держит испорченную запись соединения, а повторы с того же порта не дают ей истечь."""
+    scene, iface = _silent(which)
+    st, _ = host_stand(tmp_path, scene)
+    mine = [iface]
+    assert iface not in _tick(st, scene) + _tick(st, scene, FIRST[0] - 1), "порт сменён, едва туннель замолчал"
+    assert [x for x in _tick(st, scene, FIRST[1] - FIRST[0] + 2) if x == iface] == mine
+    assert iface not in _tick(st, scene, EVERY[0] - 1), "порт меняется каждый такт"
+    assert [x for x in _tick(st, scene, EVERY[1] - EVERY[0] + 2) if x == iface] == mine, "вторая попытка не сделана"
+    assert scene.peer_sets == [] and st.events.kinds() == []
+
+
+@pytest.mark.parametrize("which", ["uplink", "link"])
+def test_a_tunnel_that_answered_starts_the_count_anew(tmp_path, which):
+    scene, iface = _silent(which)
+    st, _ = host_stand(tmp_path, scene)
+    _tick(st, scene)
+    scene.clock.shift(seconds=FIRST[1])
+    (scene.link_age if which == "link" else scene.uplink_age)(5)
+    assert iface not in _tick(st, scene)
+    (scene.link_age if which == "link" else scene.uplink_age)(600)
+    assert iface not in _tick(st, scene), "прежний срок пережил связь"
+
+
+def test_a_numeric_endpoint_gets_a_new_port_too(tmp_path):
+    scene = _stale()
+    scene.uplink = uplink_text(f"{SRV_IP}:51820")
+    scene.link_age(600)
+    scene.link_text = LINK_MOVED
+    st, _ = host_stand(tmp_path, scene)
+    _tick(st, scene)
+    assert _tick(st, scene, FIRST[1] + 1) == [UPLINK_IF, LINK_IF]
+
+
+def test_a_port_is_not_changed_while_the_address_is_unknown(tmp_path):
+    """Имя не разрешается — не узнать, верен ли адрес; чаще всего это значит, что сети у шлюза нет вовсе."""
+    scene = _stale()
+    scene.link_age(600)
+    scene.dns.cache[NAME] = ()
+    st, _ = host_stand(tmp_path, scene)
+    assert _tick(st, scene) + _tick(st, scene, FIRST[1] + 1) + _tick(st, scene, EVERY[1] + 1) == []
+
+
+def test_a_refused_or_locked_change_waits_and_the_manual_call_changes_nothing(tmp_path):
+    scene = _stale()
+    st, _ = host_stand(tmp_path, scene)
+    _tick(st, scene)
+    scene.clock.shift(seconds=FIRST[1])
+    assert _state(st.api.uplink_follow()) == ("same", "") and scene.rebinds == [], "перерезолв рукой сменил порт"
+    lock = st.api._rs.lock
+    assert lock.acquire(blocking=False)
+    try:
+        assert _tick(st, scene) == [], "порт сменён посреди применения документа"
+    finally:
+        lock.release()
+    scene.fail("iface.rebind")
+    assert UPLINK_IF not in _tick(st, scene)
+    assert UPLINK_IF not in _tick(st, scene, EVERY[0] - 1), "отказ повторяется каждый такт"
+    assert UPLINK_IF in _tick(st, scene, EVERY[1] - EVERY[0] + 2)
