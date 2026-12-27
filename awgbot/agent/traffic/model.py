@@ -62,12 +62,6 @@ class Total:
 
 
 @dataclass(frozen=True)
-class RfOf:
-    profile: ProfileId
-    rf_month: Flow
-
-
-@dataclass(frozen=True)
 class ProfileMonth:
     profile: ProfileId
     month: Flow
@@ -170,5 +164,5 @@ SETTINGS: Final = (BONUS_SETTING, WARN_PERCENT, TELL_OVER, TELL_BONUS, ONLINE_AF
 __all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind",
            "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "NO_DEVICE", "NO_PROFILE",
            "ONLINE_AFTER", "OVER_PROFILE", "Online", "POLL_MINUTES", "ProfileMonth", "RESET_DAY",
-           "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfState", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
+           "RESET_HOUR", "RfFault", "RfFaultCode", "RfState", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
            "Usage", "WARN_PERCENT", "Ym", "delta"]

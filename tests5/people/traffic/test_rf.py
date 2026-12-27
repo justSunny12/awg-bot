@@ -40,7 +40,7 @@ def test_without_links_there_is_no_accounting_and_nothing_to_show(w):
     w.poll()
     shown = w.traffic.rf_state()
     assert (shown.enabled, shown.fault) == (False, None)
-    assert w.traffic.rf_by_profile() == []
+    assert [(m.rf_month.rx, m.rf_month.tx) for m in w.traffic.months()] == [(0, 0)]
 
 
 def test_with_links_the_composition_is_put_after_the_poll(w):
@@ -86,7 +86,7 @@ def test_rf_counters_go_into_the_device_month_by_generation(w):
     w.poll()
     rf = w.traffic.of_device(d).rf_month
     assert (rf.rx, rf.tx) == (80, 20), "пересозданная таблица посчитана разницей с прежним поколением"
-    assert [x.profile for x in w.traffic.rf_by_profile()] == [p]
+    assert [(m.profile, m.rf_month.rx, m.rf_month.tx) for m in w.traffic.months()] == [(p, 80, 20)]
     total = w.traffic.month_total()
     assert (total.rf_devices.rx, total.rf_devices.tx) == (80, 20), "трафик через шлюзы не дошёл до итога месяца"
     assert w.traffic.rf_state().enabled is True

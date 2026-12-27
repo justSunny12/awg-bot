@@ -61,26 +61,29 @@ class Far:
 
 @dataclass(frozen=True)
 class Seen:
-    """`far` — `None`: шлюз не ответил."""
+    """`far` — `None`: шлюз не ответил; `blocked` — что мешает SMB в туннеле (код), пусто — ничего или не узнать."""
     slot: Slot
     lan: Lan
     smb: Smb
     far: Far | None
+    blocked: str = ""
 
 
 async def _seen(link: Link, slot: int) -> Seen:
     slots = link.of(slots_api.Api, "slots")
     own = link.of(own_api.Api, "gw.own", to=slot)
-    here, there, items, health = await asyncio.gather(
+    here, there, items, health, tunnel = await asyncio.gather(
         link.batch(slots.get.call(slot), slots.lan.call(slot), slots.smb.call(slot)),
         link.batch(link.of(lan_api.Api, "gw.lan", to=slot).state.call(), own.state.call(),
                    link.of(channel_api.Api, "gw.channel", to=slot).server.call(), to=slot),
         reads.tried(own.items(), limit=common.SLOW_READ),
-        reads.tried(link.of(mon_api.Api, "gw.mon", to=slot).state(), limit=common.SLOW_READ))
+        reads.tried(link.of(mon_api.Api, "gw.mon", to=slot).state(), limit=common.SLOW_READ),
+        reads.tried(slots.smb_tunnel(), limit=common.SLOW_READ))
     row, lan, smb = reads.batch_ok(here, NO_SLOT)
     got = [common.far(one) for one in there]
     far = None if any(one is None for one in got[1:]) else Far(got[0], got[1], got[2], common.far(items), common.far(health))
-    return Seen(row, lan, smb, far)
+    block = common.far(tunnel)
+    return Seen(row, lan, smb, far, "" if block is None else str(block.blocked))
 
 
 def _state(f: Far | None) -> str:
@@ -145,6 +148,9 @@ def _details(s: Seen) -> str:
     if t is not None:
         rows.append((vw.DNS, vw.dns(t.resolver, t.uplink)))
     rows.append((vw.SMB, vw.smb(int(s.smb.own), int(s.smb.peer), s.smb.delivery.state == "none")))
+    why = vw.smb_blocked(s.blocked) if s.smb.own or s.smb.peer else ""
+    if why:
+        rows.append((vw.SMB_TUNNEL, why))
     return rich.fold(vw.DETAILS, rich.facts(rows))
 
 

@@ -14,7 +14,7 @@ from awgbot.agent.access.model import DeviceId, DeviceSet, ProfileId
 from awgbot.agent.traffic import _bonus, _limits, _poll, _reset, _view
 from awgbot.agent.traffic._ctx import Ctx
 from awgbot.agent.traffic.model import (BONUS_SETTING, Bonus, DeviceUsage,
-                                        Handshake, LimitSet, Online, ProfileMonth, RfOf, RfState, Total,
+                                        Handshake, LimitSet, Online, ProfileMonth, RfState, Total,
                                         Usage)
 from awgbot.agent.users.model import Leaving, ProfileSet
 from awgbot.proto.types import Bytes
@@ -51,9 +51,6 @@ class Traffic:
 
     def handshakes(self, devices: DeviceSet) -> list[Handshake]:
         return _view.handshakes(self._ctx, devices)
-
-    def rf_by_profile(self) -> list[RfOf]:
-        return _view.rf_by_profile(self._ctx)
 
     def rf_state(self) -> RfState:
         return _view.rf_state(self._ctx)

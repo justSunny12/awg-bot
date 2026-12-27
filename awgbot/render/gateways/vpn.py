@@ -37,6 +37,13 @@ NO_ADDRS: Final = "адресов нет"
 UPLINK: Final = "аплинк"
 SMB_NONE: Final = "не найдены"
 SMB_WAIT: Final = "обновляю…"
+SMB_TUNNEL: Final = "SMB в туннеле"          # видны ли серверы SMB устройствам администратора через VPN
+# что мешает (коды `slots.model.SmbBlock`): имена не отдаются, пока это не поправить
+SMB_BLOCKED: Final = {
+    "filter": "не видны: включи «🛡 Фильтр снаружи» в ⚙️ Настройки → 🛡 SSH-доступ",
+    "admin_dns": "не видны: резолвер администратора не поставлен — обнови сервер AWG или запусти установщик ещё раз",
+    "resolver": "не видны: нет своего резолвера — разверни РФ-доступ",
+}
 
 NOTE: Final = ("Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель "
                "(через сервер AWG), остальное — напрямую (через провайдера).",
@@ -91,11 +98,16 @@ def smb(own: int, peer: int, waiting: bool) -> str:
     return f"свои — {own}, внешние — {peer}" if own or peer else SMB_NONE
 
 
+def smb_blocked(code: str) -> str:
+    """Почему имена SMB не видны через VPN; не мешает ничего или причина незнакома — пусто."""
+    return SMB_BLOCKED.get(code, "")
+
+
 def note(shared_on: bool) -> tuple[str, ...]:
     return (*NOTE, NOTE_SHARED) if shared_on else NOTE
 
 
 __all__ = ["COMMANDS", "COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE", "NETS_FIRST",
            "NEVER", "NOTE", "NOTE_SHARED", "NOT_KNOWN", "NO_ADDRS", "OFF", "ON", "ROUTER",
-           "SHARED", "SMB", "SMB_NONE", "SMB_WAIT", "STATE", "TURN_OFF", "TURN_ON", "UNCHECKED", "UNKNOWN", "UPLINK",
-           "WORKS", "broken", "code", "dns", "iface", "note", "packets", "rest", "shared", "smb", "virtual"]
+           "SHARED", "SMB", "SMB_BLOCKED", "SMB_NONE", "SMB_TUNNEL", "SMB_WAIT", "STATE", "TURN_OFF", "TURN_ON", "UNCHECKED", "UNKNOWN", "UPLINK",
+           "WORKS", "broken", "code", "dns", "iface", "note", "packets", "rest", "shared", "smb", "smb_blocked", "virtual"]

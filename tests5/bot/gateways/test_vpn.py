@@ -14,6 +14,7 @@ import asyncio
 import html
 import threading
 from dataclasses import replace
+from typing import get_args
 
 import pytest
 
@@ -27,7 +28,7 @@ from awgbot.agent.gw.mon.model import Health
 from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.own.model import Edited, Item, Own, Rejected, Result
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import NO_SLOT, Delivery, Lan, Smb, Space
+from awgbot.agent.slots.model import NO_SLOT, Delivery, Lan, Smb, SmbBlock, SmbTunnel, Space
 from awgbot.bot import screens
 from awgbot.bot.callbacks import GwSlotCB, PageCB
 from awgbot.bot.keyboards.gateways import domains as owned
@@ -58,13 +59,13 @@ FINE = Health(fresh=True, checks=(Check("transit", True, "lan"), Check("lan_tabl
               problems=0, at=AT)
 ITEMS = [Item("vpn", "b.example.org"), Item("ru", "z.example.org"), Item("vpn", "a.example.org")]
 SERVED = {
-    "slots": (slots_api.Api, ("lan", "smb")),
+    "slots": (slots_api.Api, ("lan", "smb", "smb_tunnel")),
     "gw.lan": (lan_api.Api, ("state",)),
     "gw.own": (own_api.Api, ("state", "items", "edit")),
     "gw.channel": (channel_api.Api, ("server",)),
     "gw.mon": (mon_api.Api, ("state",)),
 }
-ANSWERS = {"slots": {"lan": LAN, "smb": SMB}, "gw.lan": {"state": TRANSIT}, "gw.own": {"state": SYNCED, "items": ITEMS},
+ANSWERS = {"slots": {"lan": LAN, "smb": SMB, "smb_tunnel": SmbTunnel(blocked="", applied=True)}, "gw.lan": {"state": TRANSIT}, "gw.own": {"state": SYNCED, "items": ITEMS},
            "gw.channel": {"server": SERVER}, "gw.mon": {"state": FINE}}
 AWAY = ("unavailable", {"via": "gateway", "why": "offline"})
 HOST_DOWN = ("unavailable", {"via": "core", "code": "unavailable"})
@@ -370,3 +371,23 @@ async def test_a_refused_edit_says_why_with_the_system_text_escaped(sockdir):
         await h.press(GwSlotCB(action=kb.IN_TUNNEL, slot=1))
         await h.say("a.example.org")
         assert html.escape(dw.not_added("EIO <disk>"), quote=False) in h.shown and await h.waiting()
+
+
+@pytest.mark.parametrize("code", get_args(SmbBlock))
+async def test_what_keeps_smb_out_of_the_tunnel_is_said_only_when_something_does(sockdir, code):
+    """Папки не видны через VPN, а причина — в другом разделе: сказать её здесь. Ничего не мешает — строки нет."""
+    async with _stand(sockdir, slots__smb_tunnel=SmbTunnel(blocked=code, applied=not code)) as h:
+        await h.press(OPEN)
+        assert (vw.SMB_TUNNEL in h.shown) is bool(code)
+        assert not code or vw.SMB_BLOCKED[code] in h.shown
+
+
+async def test_without_smb_servers_or_an_answer_nothing_is_said_of_smb_in_the_tunnel(sockdir):
+    blocked = SmbTunnel(blocked="filter", applied=False)
+    async with _stand(sockdir, slots__smb=replace(SMB, own=0, peer=0), slots__smb_tunnel=blocked) as h:
+        await h.press(OPEN)
+        assert vw.SMB_TUNNEL not in h.shown
+    async with _stand(sockdir) as h:
+        h.modules["slots"].reset("smb_tunnel").refuse("smb_tunnel", "unavailable", {"via": "core", "code": "unavailable"})
+        await h.press(OPEN)
+        assert vw.SMB in h.shown and vw.SMB_TUNNEL not in h.shown, "не узнать — не «мешает» и не отказ экрана"

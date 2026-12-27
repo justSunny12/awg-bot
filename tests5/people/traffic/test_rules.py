@@ -27,13 +27,13 @@ def rules() -> dict[str, Rule]:
 
 
 OPS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
-       "rf_by_profile", "rf_state", "bonus", "limit_device_put", "limit_profile_put",
+       "rf_state", "bonus", "limit_device_put", "limit_profile_put",
        "limit_device_check", "poll_now", "period_reset", "recheck"}
 READS = {"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online", "handshakes",
-         "rf_by_profile", "rf_state", "bonus", "limit_device_check"}
+         "rf_state", "bonus", "limit_device_check"}
 
 
-def test_the_contract_has_exactly_the_eighteen_operations():
+def test_the_contract_has_exactly_the_operations_of_the_table():
     ops = ops_of(traffic_api.Api, "traffic")
     assert set(ops) == OPS
     assert {n for n in ops if kind_of(ops[n]) == "read"} == READS
@@ -62,7 +62,7 @@ def test_the_usage_of_held_devices_is_for_the_holder_himself(rules):
     assert rules["of_held"] == Rule(roles=HANDS, owning="self", arg="holder")
 
 
-@pytest.mark.parametrize("op", ["of_gateways", "month_total", "months", "online", "rf_by_profile", "rf_state", "bonus"])
+@pytest.mark.parametrize("op", ["of_gateways", "month_total", "months", "online", "rf_state", "bonus"])
 def test_server_wide_reads_are_for_the_admin_through_any_entry(rules, op):
     assert rules[op] == Rule(roles=ADMINS), f"traffic.{op}: чтение открыто не только администратору"
 

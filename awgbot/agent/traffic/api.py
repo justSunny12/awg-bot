@@ -24,7 +24,7 @@ from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, DeviceSet, ProfileId, internal, rule
 from awgbot.agent.traffic.model import (Bonus, DeviceUsage, Handshake,
-                                        LimitSet, Online, ProfileMonth, RfOf, RfState, Total, Usage)
+                                        LimitSet, Online, ProfileMonth, RfState, Total, Usage)
 from awgbot.agent.users.model import ProfileSet
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Bytes
@@ -81,11 +81,6 @@ class Api(Protocol):
     @internal
     def handshakes(self, devices: DeviceSet) -> list[Handshake]:
         """Отметки связи записей — переезду (первое рукопожатие двойника)."""
-
-    @read
-    @rule(ADMINS)
-    def rf_by_profile(self) -> list[RfOf]:
-        """Трафик через шлюзы за месяц по профилям — только у кого он был."""
 
     @read
     @rule(ADMINS)
@@ -147,7 +142,7 @@ class Api(Protocol):
         переналожение после него."""
 
 _ALL: Final = frozenset({"month", "of_device", "of_devices", "of_held", "of_gateways", "month_total", "months", "online",
-                         "handshakes", "rf_by_profile", "rf_state", "bonus", "limit_device_put",
+                         "handshakes", "rf_state", "bonus", "limit_device_put",
                          "limit_profile_put", "limit_device_check", "poll_now", "period_reset", "recheck"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}
 
