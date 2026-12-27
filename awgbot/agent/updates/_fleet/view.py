@@ -33,8 +33,7 @@ def step(st: Rec) -> GwStep | None:
     return GwStep(run=str(st.get("run") or ""), target=str(st.get("target") or ""), prev=str(st.get("prev") or ""),
                   state=cast(GwState, state) if state in _GW_STATES else "", step=str(st.get("step") or "")[:32],
                   error=rec_reason(st.get("error")), why=cast(CommandWhy, why) if why in _WHYS else None,
-                  hold=bool(st.get("hold")), tries=int(st.get("tries") or 0), next_at=_moment(st.get("next_at")),
-                  final=bool(st.get("final")))
+                  hold=bool(st.get("hold")))
 
 
 def gateway(c: Ctx, row: Rec) -> FleetGw:
@@ -107,12 +106,14 @@ def plan_of(c: Ctx, target: str = "") -> Plan:
         # память причин пишет только ход вперёд; в откате ход стоит за сервером (это говорит `settled`) или за
         # переподключением — его называют факты, а не прежняя причина хода вперёд
         wait = Wait(why="reconnect")
-    goal = None if state in ("running", "rolling_back") else tgt or ready.stands(c)
-    bad = ready.obstacles(c, plan.gateways(c), goal) if goal is not None else []
+    going = state in ("running", "rolling_back")
+    rows = [] if going else plan.gateways(c)
+    goal = None if going else ready.goal(c, rows, top)
+    bad = ready.obstacles(c, rows, goal) if goal is not None else []
     return Plan(release=aim.release(c), tag=tgt.tag if tgt is not None else "",
-                body=tgt.body if tgt is not None else "", server=tag_of(own_release.VERSION), settled=settled, wait=wait,
+                body=tgt.body if tgt is not None else "", goal=goal.tag if goal is not None else "", server=tag_of(own_release.VERSION), settled=settled, wait=wait,
                 expect=Expect(slots=expect[0], until=expect[1]) if expect is not None else None,
-                blocked=tg.blocked(c, tgt, top), obstacles=bad)
+                blocked=tg.blocked(c, goal or tgt, top), obstacles=bad)
 
 
 __all__ = ["current", "gateways", "one", "plan_of", "run_of", "step"]

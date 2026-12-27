@@ -9,17 +9,14 @@ import pytest
 
 from awgbot.agent.updates.model import FleetGw, GwStep, Plan, Reason, Run, RunStep, Wait
 from awgbot.bot.fleet import hosts
-from awgbot.proto.types import Moment
 from awgbot.render import hosts as words
 
 OLD, NEW, RUN = "v5.0.0", "v5.0.1", "a1b2"
 WHY = Reason(why="gateway", code="busy")
-AT = Moment("2026-12-26T12:00:00+05:00")
 
 
-def step(state, *, hold=False, run=RUN, why="fleet", target=NEW, prev=OLD, error=None, next_at=None, final=False):
-    return GwStep(run=run, target=target, prev=prev, state=state, step="", error=error, why=why, hold=hold, tries=0,
-                  next_at=next_at, final=final)
+def step(state, *, hold=False, run=RUN, why="fleet", target=NEW, prev=OLD, error=None):
+    return GwStep(run=run, target=target, prev=prev, state=state, step="", error=error, why=why, hold=hold)
 
 
 def gw(st=None, *, slot=1, version=OLD, online=True, participant=None):
@@ -36,7 +33,7 @@ def run(state="running", steps=(), *, undo=None, server_step=None, **kw):
 
 
 def plan(server=OLD, *, settled=True, wait=None):
-    return Plan(release=OLD, tag=NEW, body="", server=server, settled=settled, wait=wait, expect=None, blocked=None, obstacles=[])
+    return Plan(release=OLD, tag=NEW, body="", goal="", server=server, settled=settled, wait=wait, expect=None, blocked=None, obstacles=[])
 
 
 @pytest.mark.parametrize("state, g, want", [
@@ -67,7 +64,7 @@ def plan(server=OLD, *, settled=True, wait=None):
     ("rolled_back", gw(step("refused", error=WHY)), "failed"),
     ("rolled_back", gw(online=False), "stayed"),
     ("rollback_failed", gw(step("revert_failed", error=WHY), version=NEW), "rfailed"),
-    ("done", gw(online=False), "offline"),
+    ("done", gw(online=False), "stayed"),
 ])
 def test_a_gateway_in_the_run(state, g, want):
     assert hosts.gateway(g, run(state), NEW).state == want
@@ -80,14 +77,10 @@ def test_the_gateways_stay_with_the_server_that_did_not_return():
 
 
 @pytest.mark.parametrize("g, want", [
-    (gw(), ""),                                                             # отстал, но на связи: дойдёт очередь — скажет
+    (gw(), ""),                                                             # отстал, но на связи: версия видна и так
     (gw(online=False), "offline"),
     (gw(version=NEW, online=False), ""),
     (gw(version="", online=False), ""),                                     # версии не знаем — «отстаёт» не говорим
-    (gw(step("accepted", run="", why="catchup")), "updating"),
-    (gw(step("failed", run="", error=WHY, next_at=AT)), "retry"),
-    (gw(step("failed", run="", error=WHY, final=True)), "given_up"),
-    (gw(step("failed", run="", error=WHY, final=True), version=NEW), ""),   # обновили руками
     (gw(step("failed", run=RUN, error=WHY)), ""),                           # итог кончившегося хода — слова самого хода
     (gw(step("revert_failed", error=WHY), version=NEW), "rfailed"),
     (gw(step("revert_failed", error=WHY), version=OLD), ""),                # вернули руками
@@ -103,10 +96,8 @@ def test_a_gateway_following_the_server_back_names_where_it_goes():
         assert (got.tag, got.prev) == (NEW, OLD)
 
 
-def test_the_reason_and_the_retry_moment_come_with_the_state():
+def test_the_reason_comes_with_the_state():
     assert hosts.gateway(gw(step("failed", error=WHY)), run("rolled_back"), NEW).reason is WHY
-    got = hosts.gateway(gw(step("failed", run="", error=WHY, next_at=AT)), None, NEW)
-    assert (got.reason, got.next_at) == (WHY, AT)
 
 
 @pytest.mark.parametrize("r, p, want", [

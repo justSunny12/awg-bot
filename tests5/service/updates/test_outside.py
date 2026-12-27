@@ -1,8 +1,8 @@
 """Что видно по ответам основного модуля после стыка: снятие отметки ожидания в сборке шлюза, ожидание переподключения шлюзов
-после перезапуска сервера, «повторов догона больше нет», выпуск для подключения шлюза к серверу на своей сборке.
+после перезапуска сервера, выпуск для подключения шлюза к серверу на своей сборке.
 
 Цена ошибки: шлюз сохраняет отметку ожидания после перезапуска или выпускает событие об итоге команды; новый процесс сервера считает шлюзы, ещё не переподключившиеся после его перезапуска, недоступными и
-фиксирует набор без них; неудачный догон повторяется бесконечно или молча перестаёт; команда подключения шлюза к
+фиксирует набор без них; команда подключения шлюза к
 серверу на своей сборке ведёт на GitHub, где такого выпуска нет.
 """
 from __future__ import annotations
@@ -12,8 +12,6 @@ from awgbot.core.update.model import Accepted
 
 from ._make import NEWER, NEWEST, VERSION, Gw, accept_apply, bare, release_as, ports, releases_port, rider, \
     upd_ack
-
-FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
 
 def _step_ref(u, version: str):
@@ -152,35 +150,6 @@ def test_a_gateway_that_did_not_come_back_to_the_new_server_rolls_the_fleet_back
     assert (run.state, run.reason.why, run.failed_slot) == ("rolling_back", "gw_lost", 1)
     assert u.p.host.ops().count("update.revert") == 1, "сервер не возвращается"
     assert "update.commit" not in u.p.host.ops() and u.p.fleet.words("upd_commit") == []
-
-
-# ── «повторов больше нет» ────────────────────────────────────────────────────
-
-def test_a_catchup_failing_past_its_retries_is_final(make):
-    u = make(Gw(1, version=VERSION))
-    u.p.gh.add(VERSION)
-    u.p.gh.add(NEWER)
-    u.api.check()
-    release_as(u.monkeypatch, NEWER)                   # сервер встал на NEWER сам — шлюз следует за ним
-    u.p.gh.asked.clear()
-    u.restart()
-    u.st.start()
-    u.api.check()
-    variants: list[str] = []
-    for _ in range(4):
-        u.st.tick("updates.fleet")
-        sent = u.p.fleet.words("upd")
-        assert sent, "команды вне хода не ушло"
-        upd_ack(u.st, 1, sent[-1][1], "failed", version=VERSION, why=FAIL)
-        u.st.tick("updates.fleet")
-        variants = [e.variant for e in u.st.events.of("evt_gateway_catchup_failed")]
-        u.st.clock.shift(hours=9)                        # дальше самого долгого повтора (6 ч + 40 %)
-    assert variants == ["retry", "retry", "retry", "final"], "после трёх повторов не сказано «повторов больше нет»"
-    step = u.api.gateway(1).step
-    assert step is not None and step.final is True and step.next_at is None
-    n = len(u.p.fleet.words("upd"))
-    u.st.tick("updates.fleet")
-    assert len(u.p.fleet.words("upd")) == n, "после последнего повтора догон идёт сам"
 
 
 # ── выпуск для подключения шлюза ─────────────────────────────────────────────

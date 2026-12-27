@@ -151,7 +151,7 @@ async def test_the_state_comes_from_the_read_run_not_the_variant(sockdir, world)
         _wire(h, world)
         await _deliver(h, "step")
         shown = bodies(h.s)[-1]
-        assert shown == page.done(NEW, True, [page.door(1, "Орион")], [], "", "")
+        assert shown == page.done(NEW, True, [page.door(1, "Орион")], "", "")
         assert h.settings.calls_of("get") == [], "репозиторий читает только итог `done`"
         sent = h.s.tg.sent[-1]
         assert getattr(sent, "reply_markup", None) is None
@@ -171,11 +171,11 @@ async def test_rolling_back_names_whom_it_returns(sockdir, world, main, steps, f
         assert head is not None and f"возвращаю {who} на" in head[1]
 
 
-async def test_done_names_only_those_it_updated_and_those_who_will_later(sockdir, world):
-    """Сервер уже стоял на выпуске — его в итоге нет; шлюз не на связи — «обновится, когда выйдет на связь»; список
+async def test_done_names_only_those_it_updated(sockdir, world):
+    """Сервер уже стоял на выпуске — его в итоге нет, как и шлюза, который уже стоял; список
     изменений — раскрываемым блоком со ссылкой на выпуск в репозитории из настроек, обрезанный под предел."""
     world["run"] = run("done", steps=(1,))
-    world["gws"] = [gw(step("done"), slot=1, version=NEW), gw(slot=2, online=False)]
+    world["gws"] = [gw(step("done"), slot=1, version=NEW), gw(slot=2, version=NEW)]
     world["plan"] = dataclasses.replace(plan(NEW), body="\n".join(f"- правка {n}" for n in range(900)))
     async with stand(sockdir, served=SERVED, **{"updates.repo": "example/fork"}) as h:
         _wire(h, world)
@@ -183,7 +183,7 @@ async def test_done_names_only_those_it_updated_and_those_who_will_later(sockdir
         shown = bodies(h.s)[-1]
         head = re.search(r"<p>(.*?)</p>", shown)
         assert head is not None and gate(1) in head[1] and "сервер AWG" not in head[1]
-        assert page.gw_label(2, "Вега", "дача") in shown
+        assert gate(2) not in shown
         assert page.CHANGES in shown and "github.com/example/fork/releases/tag/" in shown
         assert page.seen(shown) <= page.BUDGET
         assert [dict(c) for c in h.settings.calls_of("get")] == [{"keys": ["updates.repo"]}]

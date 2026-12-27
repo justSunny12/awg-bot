@@ -32,7 +32,7 @@ INSTALL = UpdateCB(action="install", tag="v5.0.1").pack()
 
 
 def _plan(**kw) -> Plan:
-    return Plan(**{"release": "v5.0.1", "tag": "v5.0.1", "body": "+ раз\n* два <b>", "server": "v5.0.0", "settled": True,
+    return Plan(**{"release": "v5.0.1", "tag": "v5.0.1", "body": "+ раз\n* два <b>", "goal": "v5.0.1", "server": "v5.0.0", "settled": True,
                    "wait": None, "expect": None, "blocked": None, "obstacles": [], **kw})
 
 

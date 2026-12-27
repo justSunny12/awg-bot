@@ -4,7 +4,7 @@
 Сервер отвечает пачкой; агент шлюза — своей пачкой мгновенных чтений и долгим чтением проверок рядом. Все три идут разом:
 молчащий шлюз держит экран не дольше одного предела, а не их суммы. Нет связи — «Нагрузка» и «Здоровье» говорят об этом,
 строк питания и дисков нет, остальное — со слов сервера; момент замера тогда не выдумывается. Шлюз чужой линии
-выпусков — сказано под путём, действий шлюзу («Сделать активным», «Восстановить») нет.
+выпусков или на версии старше сервера — сказано под путём; чужой линии действий шлюзу («Сделать активным», «Восстановить») нет.
 
 Пинг — сам значение: нажатие меряет заново, карточка на месте с подсвеченным новым значением; «нет ответа» — исход
 замера, а не отказ. Второе нажатие, пока первое меряет, уходит без замера: замер — несколько секунд службы хоста.
@@ -25,9 +25,11 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import NO_SLOT
 from awgbot.agent.traffic import api as traffic_api
+from awgbot.agent.updates import api as updates_api
 from awgbot.bot import dialog, errors, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
+from awgbot.bot.fleet import hosts
 from awgbot.bot.handlers.admin.gateways import common
 from awgbot.bot.keyboards.gateways import card as kb
 from awgbot.bot.keyboards.gateways import terms as gw
@@ -58,9 +60,11 @@ async def _read(link: Link, slot: int) -> tuple[list[Any], Any, Any, Any]:
     отказов. Документ — рядом с пачкой: сервер собирает его чтением службы хоста."""
     slots = link.of(slots_api.Api, "slots")
     mon = link.of(mon_api.Api, "gw.mon", to=slot)
+    updates = link.of(updates_api.Api, "updates")
     server, own, checks, cfg = await asyncio.gather(
         link.batch(slots.get.call(slot), link.of(routing_api.Api, "routing").active.call(), slots.link.call(slot),
-                   slots.lan.call(slot), slots.smb.call(slot), link.of(traffic_api.Api, "traffic").of_gateways.call()),
+                   slots.lan.call(slot), slots.smb.call(slot), link.of(traffic_api.Api, "traffic").of_gateways.call(),
+                   updates.gateway.call(slot), updates.installed.call()),
         reads.tried(link.batch(link.of(health_api.Api, "health", to=slot).resources.call(), mon.hardware.call(), to=slot),
                     common.SLOW_READ),
         reads.tried(mon.state(), common.SLOW_READ), reads.tried(slots.cfg(slot), common.SLOW_READ))
@@ -77,7 +81,7 @@ def _unbuilt(cfg: Any) -> str:
 
 async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pinged | None = None) -> screens.Parts:
     """(текст, панель) карточки; слота нет — отказ «слота нет» наружу. `pinged` — замер, только что сделанный."""
-    (s, active, ln, lan, smb, usage), own, checks, cfg = await _read(link, slot)
+    (s, active, ln, lan, smb, usage, agent, installed), own, checks, cfg = await _read(link, slot)
     heard, (res, hw) = _gw(own, 2)
     told, (health,) = _gw([checks], 1)
     smart_failed = hw is not None and hw.smart == "fail"
@@ -112,6 +116,8 @@ async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pi
     top = words.head(gw.path(), terms.name(slot, str(s.name), str(s.label)), ln.ok, carries, bool(s.replacing))
     why = _unbuilt(cfg) if s.usable else ""
     notes = [words.unbuilt(why)] if why else [] if s.usable else [words.other_line()]
+    if s.usable and agent is not None and hosts.behind(str(agent.version), str(installed.version)):
+        notes.append(words.behind(str(agent.version), str(installed.version)))
     return words.page(top, notes, rows, *blocks), common.under()
 
 

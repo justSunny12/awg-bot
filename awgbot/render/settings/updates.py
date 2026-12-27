@@ -30,6 +30,8 @@ ROLLBACK_FAILED: Final = "⚠️ Откат не удался — пока не 
 ORDER: Final = ("Шлюзы обновятся по одному: сначала резервные, последним — активный, за ними сервер AWG. Линк шлюза на "
                 "время его обновления ненадолго пропадёт. Не удастся обновить один из шлюзов — все вернутся на прежнюю "
                 "версию")
+ORDER_LATE: Final = ("Обновятся только отставшие шлюзы, по одному: сервер AWG уже на этой версии. Линк шлюза на время его "
+                     "обновления ненадолго пропадёт. Не удастся обновить один из них — все вернутся на прежнюю версию")
 # срок проверки выпусков: слово ключа → как его говорит строка, и подпись кнопки слоя
 EVERY: Final = {"day": "раз в день", "week": "раз в неделю", "month": "раз в месяц"}
 PICKS: Final = (("day", "День"), ("week", "Неделя"), ("month", "Месяц"))
@@ -61,7 +63,7 @@ def more(n: int) -> str:
 
 
 def late(n: int) -> str:
-    """Обновлять больше нечего, а `n` шлюзов старше сервера: версия сервера — строкой ниже."""
+    """`n` шлюзов старше сервера: его версия — строкой ниже."""
     return f"🟡 {n} {plural_ru(n, 'шлюз не обновлён', 'шлюза не обновлены', 'шлюзов не обновлены')}"
 
 
@@ -71,6 +73,11 @@ def running(tag: str) -> str:
 
 def available(tag: str) -> str:
     return f"⬆️ <b>Доступна {_v(tag)}</b>"
+
+
+def available_after(tag: str) -> str:
+    """Есть выпуск новее, но сперва выравнивается парк: к новому выпуску с отставшим шлюзом не обновиться."""
+    return f"⬆️ Доступна {_v(tag)} — сначала обнови отставшие шлюзы"
 
 
 def back(tag: str, who: str, returned: str, now: str, why: str, newer: str = "") -> str:
@@ -135,6 +142,6 @@ def schedule_layer(word: str) -> str:
 
 
 __all__ = ["CHECKING", "EVERY", "FAILED", "LAST", "MORE", "NEVER", "NOTIFY", "NOTIFY_SAID", "OK",
-           "ORDER", "PICKS", "ROLLBACK_FAILED", "SCHEDULE", "SKIPPED_SHOWN", "UNKNOWN", "arrow", "available", "back",
+           "ORDER", "ORDER_LATE", "PICKS", "ROLLBACK_FAILED", "SCHEDULE", "SKIPPED_SHOWN", "UNKNOWN", "arrow", "available", "available_after", "back",
            "blocked", "changes", "every", "gateway", "late", "more", "other_build", "running", "schedule_layer",
            "schedule_said", "skipped", "start", "unknown", "version", "visible"]

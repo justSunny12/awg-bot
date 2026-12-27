@@ -178,13 +178,13 @@ def test_a_record_without_the_mark_is_left_alone(make):
 
 # ── ход сменился другим ──────────────────────────────────────────────────────
 
-def test_a_gateway_below_the_release_is_committed_and_then_caught_up(make):
+def test_a_gateway_below_the_release_is_committed_and_left_for_a_run(make):
     u, store = _record(make, version=OLDER, run_state="done")
     u.st.tick(JOB)
     assert u.p.fleet.said == [(1, "upd_commit", {"id": "c1"})]
     assert u.st.sched.run_woken() == (JOB,)
-    (_s, body), = u.p.fleet.words("upd")
-    assert body["id"] != "c1" and body["target"] == "v" + VERSION
+    u.st.tick(JOB)
+    assert u.p.fleet.words("upd") == [], "сервер сам повёл шлюз вперёд"
     assert "kept" not in store.gw(1)
 
 
@@ -328,7 +328,8 @@ def test_a_commit_not_handed_in_is_left_to_the_tick(make):
 def test_a_new_command_after_the_commit_drops_the_repeat(make):
     u, _store = _record(make, version=OLDER, run_state="done")
     u.st.tick(JOB)
-    u.st.sched.run_woken()                                # догон новым номером
+    assert u.api.fleet_start("v" + VERSION)
+    u.st.tick(JOB)                                        # шаг хода новым номером
     assert [k for k, _ in rider(u.st).opened(1, OLDER)] == ["upd"]
 
 

@@ -1,10 +1,10 @@
-"""actions.py — действия администратора над набором: начать ход, повторить откатившийся, догнать шлюз.
+"""actions.py — действия администратора над набором: начать ход, повторить откатившийся, вернуть шлюз вслед за сервером.
 
 Ход начинается со свежего списка выпусков (кнопка ведёт к выпуску, который администратор видел, — список
 сверяется перед ходом), затем ход записан, и такт будится сразу. Пока идёт установка, фиксация или откат (в том
 числе ход переходного пакета, который держит замок установки), идёт ход или меняются ключи линка, ход не
 начинается — отказ `busy`: он не хранится под ключом идемпотентности, и то же нажатие после конца занятости
-исполняется. Занятость проверяется раньше сети и раньше первой записи: после отказа запись хода и строки догонов
+исполняется. Занятость проверяется раньше сети и раньше первой записи: после отказа запись хода и записи шлюзов
 прежние. Не узнать занятость — отказ службы хоста, а не «свободна». Не все шлюзы в строю (`ready`) — отказ с перечнем
 мешающих, тоже до первой записи. Повтор того же нажатия под тем же ключом
 идемпотентности отдаёт тот же номер хода (ключ ведёт диспетчер), второе нажатие с другим ключом — «ход уже идёт».
@@ -47,24 +47,23 @@ def _same(a: str, b: str) -> bool:
     return parse_version(a) is not None and parse_version(a) == parse_version(b)
 
 
-def _in_order(c: Ctx, tgt: Release) -> plan.Rows:
-    """Строки слотов этого нажатия, если каждый шлюз в строю; иначе — отказ с перечнем мешающих."""
-    rows = plan.once(c)
+def _in_order(c: Ctx, tgt: Release, rows: plan.Rows) -> None:
+    """Каждый шлюз в строю; иначе — отказ с перечнем мешающих."""
     bad = ready.obstacles(c, rows(), tgt)
     if bad:
         raise own.failed(NOT_READY, gateways=[asdict(o) for o in bad])
-    return rows
 
 
-def _begin(c: Ctx, tgt: Release | None, tag: str) -> RunId:
+def _begin(c: Ctx, tgt: Release | None, tag: str, rows: plan.Rows) -> RunId:
     """Ход к цели, выбранной вызывающим под тем же замком (потолок поколения прочитан один раз — до первой
     записи): событие `started`, такт будится. Слово старта считается по черновику до записи хода: всё, что
-    спрашивает службу хоста или соседей, идёт раньше записи, и отказ такого чтения не оставляет хода без слова."""
+    спрашивает службу хоста или соседей, идёт раньше записи, и отказ такого чтения не оставляет хода без слова. `rows` —
+    строки слотов этого нажатия."""
     if tgt is None:
         raise own.failed(NOTHING)
     if not _same(tgt.tag, tag):
         raise own.failed(CHANGED)
-    rows = _in_order(c, tgt)
+    _in_order(c, tgt, rows)
     r = order.draft(c, tgt)
     e = progress(c, r, "started", rows)
     rid = order.begin(c, r)
@@ -92,7 +91,10 @@ def fleet_start(c: Ctx, tag: str) -> RunId:
         # ниже линии) выпуск не другой линии, а не цель — это скажет выбор цели (`nothing`)
         if rel is not None and rel.usable() and rel.line() != own_release.LINE:
             raise own.failed(LINE, line=rel.line(), own=own_release.LINE)
-        rid = _begin(c, found, tag)
+        # выровнять парк по серверу можно и тогда, когда есть выпуск новее; к нему самому с отставшим шлюзом не начать
+        rows = plan.once(c)
+        level = ready.level(c, rows()) if _same(tag, own_release.VERSION) else None
+        rid = _begin(c, level or found, tag, rows)
     kick(c)
     return rid
 
@@ -101,22 +103,22 @@ def fleet_retry(c: Ctx) -> RunId | None:
     _installing(c)
     with c.mem.lock:
         rolled = run(c).get("state") in (ROLLED_BACK, ROLLBACK_FAILED)
-        tgt = None
+        tgt, rows = None, plan.once(c)
         if rolled:
-            _links(c)                                    # до сброса догонов: отказ ничего не трогает
-            # поколение — до первой записи: его отказ не закрывает откатившийся ход и не сбрасывает догоны
-            tgt = aim.target(c, aim.ceiling(c)) or ready.stands(c)
+            _links(c)                                    # до сброса возвратов: отказ ничего не трогает
+            # поколение — до первой записи: его отказ не закрывает откатившийся ход и не сбрасывает возвраты
+            tgt = ready.goal(c, rows(), aim.ceiling(c))
             if tgt is not None:
-                _in_order(c, tgt)                        # тоже до сброса
+                _in_order(c, tgt, rows)                  # тоже до сброса
         r = rollback.retry_reset(c)
         if not rolled:
-            kick(c)                                      # хода нет: сброшенные догоны ведёт такт, не их срок
+            kick(c)                                      # хода нет: сброшенные возвраты ведёт такт
             return None
         if tgt is None:
             raise own.failed(NOTHING)
         if r.get("state") == ROLLED_BACK and not _same(tgt.tag, str(r.get("tag") or "")):
             raise own.failed(CHANGED)                    # повтор пошёл бы на другую цель — пусть её и выберут
-        rid = _begin(c, tgt, tgt.tag)                    # запись нового хода закрывает откатившийся
+        rid = _begin(c, tgt, tgt.tag, rows)                    # запись нового хода закрывает откатившийся
     kick(c)
     return rid
 

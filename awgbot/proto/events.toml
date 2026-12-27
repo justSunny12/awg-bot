@@ -529,41 +529,6 @@ conf = "int"
 listening = 2222
 conf = 22
 
-[evt_gateway_catchup_failed]
-owner = "agent.updates"
-side = "server"
-variants = ["retry", "final"]
-audience = ["admin"]
-urgency = "silent"
-ttl = "none"
-thread = "gateway_catchup:{slot}"
-actions = ["do:gateway_retry"]
-[evt_gateway_catchup_failed.fields]
-slot = "slot"
-label = "str?"
-version = "version"
-reason = "reason_code"                  # updates.model.FleetWhy
-code = "reason_code?"
-key = "str?"                            # версия при коде шлюза (`k` причины)
-generation = "int?"                     # поколение AmneziaWG выпуска при коде `generation`
-os = "os_text?"
-tries = "int"
-[evt_gateway_catchup_failed.sample]
-tries = 1
-
-[evt_gateway_caught_up]
-owner = "agent.updates"
-side = "server"
-audience = ["admin"]
-urgency = "silent"
-ttl = "24h"
-thread = "gateway_catchup:{slot}"
-clears = true
-[evt_gateway_caught_up.fields]
-slot = "slot"
-label = "str?"
-version = "version"
-
 [evt_gateway_cfg_applied]
 owner = "agent.gw.cfg"
 side = "gateway"
@@ -620,10 +585,12 @@ slot = "slot"
 # шлюз последовал за сервером вне хода: `up` — сервер обновили мимо кнопки, шлюз обновлён за ним; `down` — сервер
 # вернулся на прежнюю версию откатом по снимку, шлюз возвращён вслед за ним (итог — ответ шлюза или его приветствие
 # версией цели, что раньше)
+# шлюз вернулся вслед за сервером, вернувшимся откатом по снимку; `server` — версия сервера, когда шлюз вернулся ниже
+# неё (источник — снимок старше): до сервера его доведёт только ход
 [evt_gateway_followed]
 owner = "agent.updates"
 side = "server"
-variants = ["up", "down"]
+variants = ["down"]
 audience = ["admin"]
 urgency = "silent"
 ttl = "24h"
@@ -631,6 +598,7 @@ ttl = "24h"
 slot = "slot"
 label = "str?"
 version = "version"
+server = "version?"
 
 # отбой «шлюз молчит»: сессия канала слота снова открыта и линк жив; только после сказанной тревоги
 [evt_gateway_heard]

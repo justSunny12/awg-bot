@@ -223,7 +223,7 @@
 <table compact striped>
 <tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
 <tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button></td><td align="right">v1.2.3 → v1.3.0</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 не на связи с 15.09 11:52, обновится позже</td></tr>
+<tr><td>🛰 <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button></td><td align="right">v1.2.3 → v1.3.0 · 🟡 не на связи с 15.09 11:52</td></tr>
 <tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>

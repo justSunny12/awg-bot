@@ -36,9 +36,9 @@ def _away(seen: str) -> str:
     return "🟡 не на связи" + (f" с {seen}" if seen else "")
 
 
-def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen: str = "", again: str = "") -> str:
+def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen: str = "") -> str:
     """Что со шлюзом — значением его строки (HTML); сказать нечего — пусто. `reason` — причина словами (готовый HTML),
-    `seen` — когда был на связи, `again` — когда повтор."""
+    `seen` — когда был на связи."""
     if state == "done":
         return f"✅ {_v(tag)}"
     if state == "old":
@@ -46,7 +46,7 @@ def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen
     if state == "away":
         return f"{_away(seen)}, жду его"
     if state == "offline":
-        return f"{_away(seen)}, обновится позже"
+        return _away(seen)
     if state == "stayed":
         return f"{_away(seen)}, остался на {_v(prev)}"
     if state == "lost_back":
@@ -61,10 +61,6 @@ def gateway(state: str, *, tag: str = "", prev: str = "", reason: str = "", seen
         return f"⚠️ не обновился, вернул {_v(prev)}{_why(reason)}"
     if state == "rfailed":
         return f"⚠️ не вернулся на {_v(prev)}{_why(reason)}"
-    if state == "retry":
-        return f"⚠️ не обновился{_why(reason)}" + (f" — повтор {again}" if again else "")
-    if state == "given_up":
-        return f"⚠️ не обновился{_why(reason)}"
     return {"updating": UPDATING, "queue": QUEUE}.get(state, "")
 
 

@@ -55,7 +55,8 @@ def test_one_gateway_out_of_order_keeps_the_run_from_starting_and_is_named(make,
     gw, version = BAD[why]
     u = _fleet(make, Gw(1), gw, Gw(3))
     want = [(2, why, version)]
-    assert _planned(u) == want
+    # с отставшим шлюзом план ведёт к версии сервера, а до неё он не помеха
+    assert _planned(u) == ([] if why == "version" else want)
     assert _refused(u, lambda: _start(u)) == want
     assert u.api.run() is None and u.p.fleet.said == [], "после отказа — ни записи хода, ни слова шлюзу"
     assert u.st.events.of("evt_softwareUpdate_fleet_progress") == []
@@ -64,14 +65,14 @@ def test_one_gateway_out_of_order_keeps_the_run_from_starting_and_is_named(make,
 def test_every_obstacle_is_named_at_once_in_slot_order(make):
     u = _fleet(make, Gw(4, online=False), Gw(3, usable=False, online=False), Gw(1), Gw(2, version=OLDER))
     got = _refused(u, lambda: _start(u))
-    assert [(s, w) for s, w, _ in got] == [(2, "version"), (3, "line"), (4, "offline")] and got == _planned(u)
+    assert [(s, w) for s, w, _ in got] == [(2, "version"), (3, "line"), (4, "offline")] and got[1:] == _planned(u)
 
 
 @pytest.mark.parametrize("state, why", [("accepted", "updating"), ("reverting", "returning")])
 def test_a_gateway_in_the_middle_of_its_command_is_waited_for(make, state, why):
     u = _fleet(make, Gw(1))
     Store(u.st.kernel).gw_put(1, {"id": "aa", "run": "", "target": "v" + VERSION, "prev": "v" + VERSION, "state": state,
-                                  "why": "back" if state == "reverting" else "follow", "at": u.st.base.clock.moment()})
+                                  "why": "back" if state == "reverting" else "fleet", "at": u.st.base.clock.moment()})
     assert [w for _, w, _ in _planned(u)] == [why]
     assert [w for _, w, _ in _refused(u, lambda: _start(u))] == [why]
 

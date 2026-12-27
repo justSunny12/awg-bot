@@ -1,5 +1,5 @@
 """server.py — часть пакета gateway (см. __init__): сервер AWG о своих слотах —
-догон и следование шлюзов за выпуском набора, смена ключей линка, линк без I1,
+возврат шлюзов вслед за сервером, смена ключей линка, линк без I1,
 порт линка изменён руками, итоги документа канала (аплинк),
 шлюз настроен, подключение командой не доведено.
 
@@ -15,43 +15,21 @@ from datetime import datetime, tzinfo
 from typing import Any, Final
 
 from awgbot.proto import events as ev
-from awgbot.render import fleet, moment as _moment, notice
+from awgbot.render import fleet, moment as _moment
 from awgbot.render.events import Shown, template
 from awgbot.render.gateway.why import rekey_why
 from awgbot.render.words import entity, esc_q, gw_link, gw_ref, lines, now, os_line, text, ver
 
-# повторы догона: через сколько — словами (в тексте)
-RETRY_WORDS: Final = ("30 минут", "2 часа", "6 часов")
-
-
-# ── набор обновлений: догон и следование ─────────────────────────────────────
-
-def caught_up(gw: str, tag: str) -> str:
-    """Шлюз вышел на связь и догнал выпуск набора; `gw` — «имя» (подпись) разметкой."""
-    return f"✅ {gw} вышел на связь и обновлён до {esc_q(ver(tag))}"
-
-
-def followed_up(gw: str, tag: str) -> str:
-    """Следование вверх: сервер AWG обновили мимо кнопки — шлюз за ним."""
-    return f"✅ {gw} обновлён до {esc_q(ver(tag))} вслед за сервером AWG"
-
+# ── набор обновлений: возврат вслед за сервером ─────────────────────────────────────
 
 def followed_down(gw: str, tag: str) -> str:
     """Следование вниз: сервер AWG вернулся на прежнюю версию откатом по снимку — шлюз вслед за ним."""
     return f"↩️ {gw} возвращён на {esc_q(ver(tag))} вслед за сервером AWG"
 
 
-def catchup_given_up(gw: str, tag: str, reason: str, os: str = "") -> str:
-    """Догон не удался в последний раз: повторов больше нет; `reason` и `os` — разметкой. Повтор — кнопкой самого
-    уведомления, а после «Скрыть» — с экрана обновлений."""
-    return lines(f"⚠️ {gw} не обновился до {esc_q(ver(tag))}: {reason} — повторов больше не будет; «{notice.RETRY}» — "
-                 f"здесь или в {fleet.PLACE}", os)
-
-
-def catchup_failed(gw: str, tag: str, reason: str, tries: int, os: str = "") -> str:
-    """Догон не удался — когда повтор; `reason` и `os` — разметкой."""
-    when = RETRY_WORDS[min(max(tries, 1), len(RETRY_WORDS)) - 1]
-    return lines(f"⚠️ {gw} вышел на связь, но не обновился до {esc_q(ver(tag))}: {reason} — повторю через {when}", os)
+def followed_below(gw: str, tag: str, server: str) -> str:
+    """Шлюз вернулся ниже сервера: своего выпуска сервера у него не осталось, и сам он до него не дойдёт."""
+    return f"↩️ {gw} возвращён на {esc_q(ver(tag))}, а сервер AWG на {esc_q(ver(server))} — обнови шлюз в {fleet.PLACE}"
 
 
 # ── смена ключей линка ───────────────────────────────────────────────────────
@@ -205,31 +183,10 @@ def _gw(s: Shown) -> str:
     return gw_ref(name, text(s, "label"), slot=slot)
 
 
-@template(ev.evt_gateway_caught_up)
-def _caught_up(s: Shown) -> str:
-    return caught_up(_gw(s), text(s, "version"))
-
-
-@template(ev.evt_gateway_followed, variants=["up"])
-def _followed_up(s: Shown) -> str:
-    return followed_up(_gw(s), text(s, "version"))
-
-
 @template(ev.evt_gateway_followed, variants=["down"])
 def _followed_down(s: Shown) -> str:
-    return followed_down(_gw(s), text(s, "version"))
-
-
-@template(ev.evt_gateway_catchup_failed, variants=["retry"])
-def _catchup_retry(s: Shown) -> str:
-    tries = s.get("tries")
-    return catchup_failed(_gw(s), text(s, "version"), fleet.event_why(s), tries if isinstance(tries, int) else 0,
-                          os_line(s))
-
-
-@template(ev.evt_gateway_catchup_failed, variants=["final"])
-def _catchup_final(s: Shown) -> str:
-    return catchup_given_up(_gw(s), text(s, "version"), fleet.event_why(s), os_line(s))
+    server = text(s, "server")
+    return followed_below(_gw(s), text(s, "version"), server) if server else followed_down(_gw(s), text(s, "version"))
 
 
 @template(ev.evt_gateway_rekey_failed, variants=["not_raised"])

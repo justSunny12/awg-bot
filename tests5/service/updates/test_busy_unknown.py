@@ -232,7 +232,7 @@ def test_a_rekey_begun_while_the_press_was_listing_is_busy_without_a_run(make, m
     assert u.api.run() is None and _started(u) == []
 
 
-def _rolled_back_with_a_spent_catchup(make):
+def _rolled_back_with_a_gateway_not_back(make):
     u = make(Gw(1))
     u.p.gh.add(VERSION)
     u.p.gh.add(NEWER)
@@ -240,34 +240,34 @@ def _rolled_back_with_a_spent_catchup(make):
     store = Store(u.st.kernel)
     store.put_dict(RUN, {"id": "r1", "tag": "v" + NEWER, "prev": "v" + VERSION, "state": "rolled_back", "steps": [],
                          "undo": 0, "revert_failed": [], "failed_on": 1, "reason": ""})
-    store.gw_put(1, {"id": "c1", "run": "", "why": "catchup", "target": "v" + NEWER, "prev": "v" + VERSION,
-                     "state": "failed", "tries": 3, "final": True, "next_at": ""})
+    store.gw_put(1, {"id": "c1", "run": "", "why": "back", "target": "v" + VERSION, "prev": "v" + NEWER,
+                     "state": "revert_failed", "tries": 0, "next_at": ""})
     return u
 
 
-def test_a_retry_during_a_rekey_leaves_the_run_and_the_catchups_as_they_were(make):
-    u = _rolled_back_with_a_spent_catchup(make)
+def test_a_retry_during_a_rekey_leaves_the_run_and_the_returns_as_they_were(make):
+    u = _rolled_back_with_a_gateway_not_back(make)
     u.p.fleet.rekeying.add(1)
     run, gw = u.api.run(), u.api.gateway(1)
     e = refused(u.api.fleet_retry)
     assert (e.name, e.data) == ("busy", {"why": "links"})
     assert u.api.run() == run
-    assert u.api.gateway(1) == gw, "отказ «занято» сбросил исчерпанные догоны"
+    assert u.api.gateway(1) == gw, "отказ «занято» сбросил несостоявшийся возврат"
 
 
-def test_a_retry_without_a_run_during_a_rekey_resets_the_catchups(make):
-    """Без откатившегося хода «повторить» смену ключей не проверяет: исчерпанные догоны сбрасываются."""
-    u = _rolled_back_with_a_spent_catchup(make)
+def test_a_retry_without_a_run_during_a_rekey_resets_the_returns(make):
+    """Без откатившегося хода «повторить» смену ключей не проверяет: несостоявшиеся возвраты идут снова."""
+    u = _rolled_back_with_a_gateway_not_back(make)
     store = Store(u.st.kernel)
     store.put_dict(RUN, {**store.get_dict(RUN), "state": "done"})
     u.p.fleet.rekeying.add(1)
     assert u.api.fleet_retry() is None
     step = u.api.gateway(1).step
-    assert step is not None and (step.tries, step.final) == (0, False), "смена ключей помешала сбросу догонов"
+    assert step is not None and step.state == "", "смена ключей помешала сбросу возвратов"
 
 
 def test_a_gateway_retry_during_a_run_is_busy(make):
-    u = _rolled_back_with_a_spent_catchup(make)
+    u = _rolled_back_with_a_gateway_not_back(make)
     store = Store(u.st.kernel)
     store.put_dict(RUN, {**store.get_dict(RUN), "state": "running"})
     gw = u.api.gateway(1)
@@ -368,21 +368,21 @@ def test_the_start_reads_the_generation_once_before_the_run_is_written_and_tells
     assert u.api.run().id == rid and _started(u) == [rid], "ход записан без слова старта"
 
 
-def test_a_silent_host_at_the_retry_keeps_the_rolled_back_run_and_the_catchups(make):
-    u = _rolled_back_with_a_spent_catchup(make)
+def test_a_silent_host_at_the_retry_keeps_the_rolled_back_run_and_the_returns(make):
+    u = _rolled_back_with_a_gateway_not_back(make)
     run, gw = u.api.run(), u.api.gateway(1)
     _migration(u, silent=True)
     e = refused(u.api.fleet_retry)
     assert (e.name, e.data["via"]) == ("unavailable", "core")
     assert u.api.run() == run, "отказ чтения поколения закрыл откатившийся ход"
-    assert u.api.gateway(1) == gw, "отказ чтения поколения сбросил догоны"
+    assert u.api.gateway(1) == gw, "отказ чтения поколения сбросил возвраты"
     _migration(u)
     rid = u.api.fleet_retry()
     assert rid and u.api.run().id == rid and u.api.run().state == "running", "повторить после отказа нечего"
 
 
 def test_the_retry_reads_the_generation_once_and_tells_started(make):
-    u = _rolled_back_with_a_spent_catchup(make)
+    u = _rolled_back_with_a_gateway_not_back(make)
     _flaky(u, 1)
     rid = u.api.fleet_retry()
     assert _gens(u) == 1, "повтор читал поколение не один раз"

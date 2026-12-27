@@ -23,6 +23,8 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import (I1, NO_SLOT, Cfg, Delivery, Lan, LanIssue, Link, Ping, Rekey, Smb, Space, Twin)
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Flow
+from awgbot.agent.updates import api as updates_api
+from awgbot.agent.updates.model import FleetGw, Installed
 from awgbot.bot import screens
 from awgbot.bot.callbacks import GwSlotCB, SetCB
 from awgbot.bot.handlers.admin.gateways import card, common
@@ -56,10 +58,13 @@ RES = Resources(cpu=Load(shown=12, centi=1200), ram=Load(shown=37, centi=3700), 
                 uptime=None, hostname="gw", at=AT, fresh=True)
 HW = Hardware(hostname="gw", temp_mc=48500, power=Power(now=(), ever=()), smart="ok", kernels_total=1, kernels_missing=(),
               module=Module(version="", srcversion="", tag=""), at=AT, fresh=True)
+AGENT = FleetGw(slot=1, version="5.0.1", online=True, active=True, release=True, participant=True, step=None)
 FINE = Health(fresh=True, checks=(Check(code="guard", ok=True),), egress_ok=True, problems=0, at=AT)
 SERVED = {"slots": (slots_api.Api, ("link", "lan", "smb", "ping", "cfg")), "traffic": (traffic_api.Api, ("of_gateways",)),
+          "updates": (updates_api.Api, ("gateway", "installed")),
           "health": (health_api.Api, ("resources",)), "gw.mon": (mon_api.Api, ("state", "hardware"))}
 ANSWERS = {"slots": {"link": LINKED, "lan": LAN, "smb": SMB, "ping": 43, "cfg": BUILT}, "traffic": {"of_gateways": [USED]},
+           "updates": {"gateway": AGENT, "installed": Installed(version="5.0.1", digest="", release_build=True, generation=1)},
            "health": {"resources": RES}, "gw.mon": {"state": FINE, "hardware": HW}}
 GATEWAY_OPS = (("health", "resources"), ("gw.mon", "hardware"), ("gw.mon", "state"))
 OFFLINE = ("unavailable", {"via": "gateway", "why": "offline"})
@@ -172,6 +177,26 @@ async def test_a_gateway_of_another_line_is_not_told_about_settings(sockdir):
         await h.press(CARD1)
         shown = h.shown
     assert chat.GATEWAY_LINE in shown and words.unbuilt("conf") not in shown
+
+
+@pytest.mark.parametrize("version, usable, said", [
+    ("5.0.0", True, True), ("5.0.1", True, False), ("5.0.2", True, False), ("", True, False), ("4.9.0", False, False)],
+    ids=["behind", "same", "newer", "unknown", "other-line"])
+async def test_a_gateway_behind_the_server_is_told_with_both_versions(sockdir, version, usable, said):
+    """Сервер отставший шлюз сам не обновляет: молчащая карточка оставила бы его на прежней версии незамеченным."""
+    served = {"updates": {"gateway": dataclasses.replace(AGENT, version=version)}}
+    async with _stand(sockdir, **served) as h:
+        if not usable:
+            h.modules["slots"].reset("get").answer_with("get", lambda slot: dataclasses.replace(ORION, usable=False))
+        await h.press(CARD1)
+        assert (words.behind(version, "5.0.1") in h.shown) is said
+        assert h.shown.count("5.0.1") == int(said), "версия сервера названа не той строкой"
+
+
+async def test_a_gateway_missing_from_the_fleet_keeps_the_card(sockdir):
+    async with _stand(sockdir, updates={"gateway": None}) as h:
+        await h.press(CARD1)
+        assert _row(words.PING, kb.ping(words.ping(61, False), 1)) in h.shown
 
 
 async def test_no_link_to_the_gateway_says_so_and_keeps_what_the_server_knows(sockdir):

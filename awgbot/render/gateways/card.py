@@ -13,6 +13,7 @@ from typing import Final
 
 from awgbot.proto.types import Moment
 from awgbot.render.clock import Clock
+from awgbot.render.fleet import PLACE
 from awgbot.render.gateways import checks, terms
 from awgbot.render.gateways.terms import REFRESH, REPAIR, SMB
 from awgbot.render.overview import month
@@ -21,6 +22,7 @@ from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.fit import Step
 from awgbot.render.timeutil.fmt import age_short
 from awgbot.render.units import Split, disk_lines, pair, volume_split
+from awgbot.render.words import esc_q, ver
 
 LINK: Final = "📡 Линк"
 PING: Final = "Пинг"
@@ -79,6 +81,11 @@ def unbuilt(code: str) -> str:
     """Сервер собрал шлюзу настройки не полностью: несобранное до него не дойдёт, и на шлюзе остаётся прежнее."""
     return rich.para(f"⚠️ Настройки для шлюза не собраны: {_UNBUILT.get(code, _UNBUILT['conf'])}. На шлюзе остаются прежние. "
                      "Подробности — <code>journalctl -u awg-agent</code> на сервере AWG")
+
+
+def behind(gateway: str, server: str) -> str:
+    """Шлюз на выпуске старше сервера: сам он до него не обновится — ведёт ход, который начинает администратор."""
+    return rich.para(f"🟡 Шлюз на {esc_q(ver(gateway))}, сервер AWG на {esc_q(ver(server))} — обнови его в {PLACE}")
 
 
 def link(iface: str, port: int, handshake_s: float | None) -> str:
@@ -188,6 +195,6 @@ def page(top: str, notes: Sequence[str], rows: Sequence[tuple[str, str]], *block
 
 __all__ = ["ADDRESS", "ALL", "CARRIES", "DISKS", "HEALTH_ASK", "HEALTH_BAD", "HEALTH_OK", "HEALTH_SMART", "LINK", "LOAD",
            "MAKE_ACTIVE", "NOT_MEASURED", "NO_ADDRESS", "NO_DATA", "NO_HANDSHAKE", "OFF", "ON", "PING", "PING_ASK",
-           "PING_SILENT", "POWER", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address",
+           "PING_SILENT", "POWER", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address", "behind",
            "foot", "head", "health", "link", "load", "network", "other_line", "page", "ping", "power", "smb", "switch",
            "traffic", "traffic_label", "unbuilt", "unseen"]

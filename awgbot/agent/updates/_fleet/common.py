@@ -12,8 +12,9 @@ rollback_failed (словарь — `store`); `steps` — что сделано 
 ([["gw", слот, тег], ["main", тег]]), `undo` — сколько из них ещё не откачено (откат идёт с конца).
 
 Шлюз (`gwupd_<слот>`): {"id", "run", "target", "prev", "state", "step", "error", "why", "hold", "tries", "at",
-"off_since", "next_at", "final", "digest", "pending", "kept", "back", "resent", "commit_said", "committed",
-"busy_said", "freed"}; `run` — номер хода (пусто — догон или следование вне хода); `off_since` — первый такт, заставший
+"off_since", "next_at", "digest", "pending", "kept", "back", "resent", "commit_said", "committed",
+"busy_said", "freed"}; `run` — номер хода (пусто — возврат вслед за сервером, вне хода); `tries`, `next_at` — повторы такого возврата
+«занятому» шлюзу; `off_since` — первый такт, заставший
 шлюз без сессии посреди его команды вне хода; `freed` — шлюз без сессии посреди своей команды дольше `LOST_AFTER_S`: ход
 откатился, вне хода очередь за шлюзом отпущена, довоз I1 (`outside.in_flight`) — тоже; обе отметки снимает приветствие;
 `hold` — шлюз держит прежнее до фиксации или отката этого хода (снятое догадкой «откат сюда не дошёл» возвращает ответ
@@ -179,11 +180,9 @@ def unhold(st: Rec, *, back: bool) -> None:
 
 
 def upd_body(st: Rec) -> Rec:
-    """Тело слова `upd`. Следование вне хода на проводе — догон: шлюзу оба — команда вне хода."""
-    why = str(st.get("why") or "fleet")
+    """Тело слова `upd` — шага хода: другого обновления шлюза нет."""
     return {"id": st["id"], "target": st["target"], "digest": str(st.get("digest") or "").removeprefix("sha256:"),
-            "why": "fleet" if why == "fleet" else "catchup", "hold": bool(st.get("hold")),
-            "tries": int(st.get("tries") or 0)}
+            "why": "fleet", "hold": bool(st.get("hold")), "tries": 0}
 
 
 # ── причины — кодом с данными ────────────────────────────────────────────────

@@ -1,11 +1,15 @@
-"""ready.py — все ли шлюзы парка в строю: без этого ход не начинается.
+"""ready.py — куда ведёт ход кнопка и все ли шлюзы парка в строю: без этого ход не начинается.
 
 Ошибка любого хоста возвращает весь парк, поэтому и начинать можно, только когда каждый шлюз способен дойти до
 выпуска: на связи, своей линии, на сборке из выпуска, не посреди своей команды и на версии, с которой ход его поведёт.
 Судят действие (`actions` — до первой записи) и экран (`view.plan_of`) одним и тем же: отказ не спорит с кнопкой.
 
-Версия: шлюз — на версии сервера или уже на выпуске хода. Ход к версии самого сервера (после неудавшегося отката сервер
-остался на выпуске хода) ведёт отставших — там годится и версия ниже.
+Версия: шлюз — на версии сервера или уже на выпуске хода. Ход к версии самого сервера ведёт отставших — там годится и
+версия ниже.
+
+Цель (`goal`) — одна «Обновить», «🔁 Повторить» и экрану. Есть шлюз ниже сервера — версия сервера (`level`): сам сервер
+вперёд его не ведёт, а ход к выпуску новее с ним не начать. Откат не удался — выпуск того же хода: на нём остались не
+вернувшиеся, и к выпуску новее их не поведёт никакой ход. Иначе — новейший выпуск.
 """
 from __future__ import annotations
 
@@ -21,14 +25,27 @@ from awgbot.agent.updates.store import ROLLBACK_FAILED
 from awgbot.proto import release as own_release
 
 
-def stands(c: Ctx) -> Release | None:
-    """Цель повтора, когда выше сервера ничего нет: откат не удался, и сервер остался на выпуске хода — вернувшиеся шлюзы
-    догоняют его ходом. Иначе — `None`: парк стоял бы вразнобой до следующего выпуска, а команд без повтора нет."""
-    r = run(c)
-    tag = str(r.get("tag") or "")
-    if r.get("state") != ROLLBACK_FAILED or plan.behind(own_release.VERSION, parse_version(tag) or ()):
+def level(c: Ctx, rows: list[Rec]) -> Release | None:
+    """Выпуск версии сервера, если есть шлюз ниже неё; шлюз чужой линии и сборка не из выпуска не в счёт: их ход не ведёт."""
+    own = parse_version(own_release.VERSION)
+    late = [ver for g in rows if g["usable"] and g["release"] and (ver := parse_version(g["version"])) is not None]
+    if own is None or all(ver >= own for ver in late):
         return None
-    return aim.release_of(c, tag)
+    return aim.release_of(c, aim.release(c))
+
+
+def _same_run(c: Ctx, top: int | None) -> Release | None:
+    """Выпуск хода, чей откат не удался, — если сервер на нём или может до него дойти."""
+    r = run(c)
+    rel = aim.release_of(c, str(r.get("tag") or "")) if r.get("state") == ROLLBACK_FAILED else None
+    if rel is None or (rel.version != parse_version(own_release.VERSION) and plan.server_step(c, rel, top) is None):
+        return None
+    return rel
+
+
+def goal(c: Ctx, rows: list[Rec], top: int | None) -> Release | None:
+    """Выпуск, к которому ход поведёт кнопка; `None` — некуда. `top` — потолок поколения, прочитанный вызывающим."""
+    return level(c, rows) or _same_run(c, top) or aim.target(c, top)
 
 
 def fits(version: str, want: tuple[int, ...]) -> bool:
@@ -62,4 +79,4 @@ def obstacles(c: Ctx, rows: list[Rec], tgt: Release) -> list[Obstacle]:
             if why is not None]
 
 
-__all__ = ["fits", "obstacles", "stands"]
+__all__ = ["fits", "goal", "level", "obstacles"]

@@ -37,16 +37,16 @@ def _rolled(make, *gws: Gw):
 
 
 def test_outside_a_run_a_handed_in_revert_from_the_hold_holds_the_queue(make):
-    """Вне хода другой шлюз ниже версии сервера команды не получает, пока первый возвращается из удержания; ответ —
+    """Вне хода другой шлюз новее сервера команды не получает, пока первый возвращается из удержания; ответ —
     получает."""
-    u = _rolled(make, Gw(2, version=OLDER))
+    u = _rolled(make, Gw(2, version=NEWER))
     u.st.tick(JOB)
     u.st.tick(JOB)
-    assert u.p.fleet.words("upd") == [], "второй шлюз получил команду, пока первый возвращается"
+    assert u.p.fleet.words("upd_revert") == [], "второй шлюз получил команду, пока первый возвращается"
     upd_ack(u.st, 1, {"id": "c1"}, "reverted", version=VERSION)
     u.p.fleet.gws[1].version = VERSION
     u.st.tick(JOB)
-    assert [s for s, _ in u.p.fleet.words("upd")] == [2], "после ответа первого очередь не пошла"
+    assert [s for s, _ in u.p.fleet.words("upd_revert")] == [2], "после ответа первого очередь не пошла"
 
 
 @pytest.mark.parametrize("record, held", [
@@ -54,7 +54,7 @@ def test_outside_a_run_a_handed_in_revert_from_the_hold_holds_the_queue(make):
     ({"why": "fleet", "run": "r1", "hold": True, "state": "reverting", "pending": ""}, True),
     ({"why": "back", "state": "reverting", "pending": "upd_revert"}, False),
     ({"why": "fleet", "run": "r1", "hold": True, "state": "reverting", "pending": "upd_revert"}, False),
-    ({"why": "follow", "state": "sent", "off_since": moment(T0 - timedelta(minutes=20)), "freed": True}, False),
+    ({"why": "fleet", "run": "r1", "state": "sent", "off_since": moment(T0 - timedelta(minutes=20)), "freed": True}, False),
     ({"why": "back", "state": "reverting", "pending": "", "off_since": moment(T0 - timedelta(minutes=20)),
       "freed": True}, False),
 ], ids=["back", "from-hold", "back-not-handed-in", "from-hold-not-handed-in", "step-freed", "revert-freed"])

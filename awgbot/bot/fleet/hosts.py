@@ -1,8 +1,8 @@
 """hosts.py — что происходит с каждым хостом парка: шлюз и сервер AWG по фактам хода. Одно и то же видят экран
 «⬆️ Обновления» и живое сообщение хода; слова — `render/hosts.py`.
 
-Запись шлюза в наборе (`FleetGw.step`) переживает ход: чужая ходу — это команда вне его (догон, следование, возврат вслед
-за сервером) или итог прежнего. Поэтому о ходе судит только запись с его номером. Хода нет или он кончился (`run` —
+Запись шлюза в наборе (`FleetGw.step`) переживает ход: чужая ходу — это возврат вслед за сервером
+или итог прежнего хода. Поэтому о ходе судит только запись с его номером. Хода нет или он кончился (`run` —
 `None`) — говорит запись вне хода, а без неё отстаёт ли шлюз от выпуска `want`.
 
 Пусто (`""`) — сказать нечего: шлюз на своём месте, а его версия видна и так, либо ходу он не участник и на связи.
@@ -15,14 +15,12 @@ from typing import Final, Literal
 
 from awgbot.agent.updates.model import FleetGw, GwStep, Plan, Reason, Run
 from awgbot.common import version as versions
-from awgbot.proto.types import Moment
 
-# done — на выпуске хода; updating — обновляется; queue — ждёт очереди; away — не на связи, ход его ждёт; offline — не на связи, обновится позже; stayed — не на связи, ход отменён: на прежней;
+# done — на выпуске хода; updating — обновляется; queue — ждёт очереди; away — не на связи, ход его ждёт; offline — отстал от парка и не на связи; stayed — не на связи, ход отменён: на прежней;
 # absent — откат его не застал: обновиться успел и ещё на новой; lost_back — пропал посреди обновления, а ход отменён; reverting, reverted — откат; failed — не
-# обновился и вернул прежнюю; rfailed — не вернулся; retry — не обновился вне хода, повтор назначен (`next_at`); given_up —
-# то же, повторов больше нет; old — ход его не тронул, на прежней
+# обновился и вернул прежнюю; rfailed — не вернулся; old — ход его не тронул, на прежней
 GwState = Literal["", "done", "updating", "queue", "lost_back", "away", "offline", "stayed", "absent", "reverting", "reverted",
-                  "failed", "rfailed", "retry", "given_up", "old"]
+                  "failed", "rfailed", "old"]
 # next, last, turn — сервер ещё на новой версии и вернётся следующим, последним, в свою очередь; wait — ход стоит
 # (`Plan.wait`); failed — новая версия стояла, и её вернули; kept — не вставала: сервер прежней не покидал
 ServerState = Literal["done", "updating", "wait", "queue", "reverting", "reverted", "next", "last", "turn", "failed",
@@ -40,7 +38,6 @@ class Gw:
     tag: str = ""
     prev: str = ""
     reason: Reason | None = None
-    next_at: Moment | None = None
 
 
 @dataclass(frozen=True)
@@ -106,7 +103,7 @@ def _untouched(g: FleetGw, run: Run) -> Gw:
     if not g.online:
         if not late:
             return Gw("old" if g.version else "", g.version)
-        return Gw("offline" if run.state == "done" else "stayed", run.tag, g.version)
+        return Gw("stayed", run.tag, g.version)
     if not g.participant:
         return Gw("")
     if late and run.state == "running":
@@ -115,23 +112,15 @@ def _untouched(g: FleetGw, run: Run) -> Gw:
 
 
 def _outside(g: FleetGw, want: str) -> Gw:
-    """Вне хода: команда догона, следования или возврата, а без неё — отстал и не на связи."""
+    """Вне хода: возврат вслед за сервером или из удержания, а без него — отстал и не на связи."""
     st = g.step
     if st is not None and st.state == "revert_failed":
         if st.why == "back":
             return Gw("rfailed", st.prev, st.target, st.error)
         if same(g.version, st.target):                    # с тех пор его могли обновить руками
             return Gw("rfailed", st.target, st.prev, st.error)
-    if st is not None and not st.run:
-        if st.state in _GOING:
-            return Gw("updating", st.target, st.prev)
-        if st.state == "reverting":
-            return Gw("reverting", *((st.prev, st.target) if st.why == "back" else (st.target, st.prev)))
-        if st.state in _FAILED and behind(g.version, st.target):
-            if st.final:
-                return Gw("given_up", st.target, st.prev, st.error)
-            if st.next_at is not None:
-                return Gw("retry", st.target, st.prev, st.error, st.next_at)
+    if st is not None and not st.run and st.state == "reverting":
+        return Gw("reverting", st.prev, st.target)
     if not g.online and behind(g.version, want):
         return Gw("offline", want, g.version)
     return Gw("")

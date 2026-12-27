@@ -2,7 +2,7 @@
 
 Событие называют парой из закрытых списков: имя (`evt_<область>_<объект>_<факт>`)
 и вариант — уточнение из перечня этого имени (у события без вариантов — пусто).
-В журнале и тестах пара пишется через точку: `evt_gateway_catchup_failed.final`.
+В журнале и тестах пара пишется через точку: `evt_gateway_revert_failed.back`.
 Имя — константа с тем же написанием: опечатка в месте выпуска падает при
 импорте, а не теряется в строке.
 
@@ -81,8 +81,6 @@ evt_firewall_ssh_port_followed: Final = "evt_firewall_ssh_port_followed"
 evt_firewall_ssh_port_locked: Final = "evt_firewall_ssh_port_locked"
 
 # ── gateway ───────────────────────────────────────────────────────────────────
-evt_gateway_catchup_failed: Final = "evt_gateway_catchup_failed"
-evt_gateway_caught_up: Final = "evt_gateway_caught_up"
 evt_gateway_cfg_applied: Final = "evt_gateway_cfg_applied"
 evt_gateway_cfg_rejected: Final = "evt_gateway_cfg_rejected"
 evt_gateway_config_drift: Final = "evt_gateway_config_drift"
@@ -227,13 +225,11 @@ CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
     evt_firewall_ssh_port_change: ("done", "failed"),
     evt_firewall_ssh_port_followed: ("server",),
     evt_firewall_ssh_port_locked: (),
-    evt_gateway_catchup_failed: ("retry", "final"),
-    evt_gateway_caught_up: (),
     evt_gateway_cfg_applied: (),
     evt_gateway_cfg_rejected: (),
     evt_gateway_config_drift: (),
     evt_gateway_config_drift_cleared: (),
-    evt_gateway_followed: ("up", "down"),
+    evt_gateway_followed: ("down",),
     evt_gateway_heard: (),
     evt_gateway_installed: (),
     evt_gateway_join_failed: ("expired", "stuck", "stale", "revert_failed"),

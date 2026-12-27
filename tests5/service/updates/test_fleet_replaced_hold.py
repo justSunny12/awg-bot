@@ -105,12 +105,13 @@ def test_a_step_of_a_replaced_run_ending_at_the_server_version_is_committed(make
 
 def test_the_return_waits_for_another_gateway_and_is_not_replaced_by_a_commit(make):
     """Второй шлюз посреди своей команды: возврат ждёт очереди, фиксации тем временем нет."""
-    u, store = _replaced(make, version=NEWER, state="reverting", others=(Gw(2, version=OLDER, since=LONG_AGO),))
+    u, store = _replaced(make, version=NEWER, state="reverting", others=(Gw(2, version=NEWER, since=LONG_AGO),))
     cmd = {"id": "f2", "target": "v" + VERSION}
-    store.gw_put(2, {**cmd, "run": "", "why": "follow", "prev": "v" + OLDER, "state": "accepted", "at": moment()})
+    store.gw_put(2, {**cmd, "run": "", "why": "back", "prev": "v" + NEWER, "state": "reverting", "pending": "",
+                     "at": moment()})
     u.st.tick(JOB)
     assert u.p.fleet.said == [], "слово ушло, пока другой шлюз посреди своей команды"
-    upd_ack(u.st, 2, cmd, "done", version=VERSION)
+    upd_ack(u.st, 2, cmd, "reverted", version=VERSION)
     u.p.fleet.gws[2].version = VERSION
     u.st.tick(JOB)
     assert u.p.fleet.said == [(1, "upd_revert", {"id": "c1", "to": "v" + VERSION})]

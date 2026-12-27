@@ -6,7 +6,7 @@
 него осталось — `kept`: снимет фиксация хода, который дойдёт до его версии), остальные откатываются дальше;
 кто остался, решает один раз вердикт — шлюз, вернувшийся поздним ответом до итога, и снятый слот не остались; остался
 хоть кто-то — итог `rollback_failed`, и автоматических команд шлюзам нет до «🔁 Повторить» (приветствие повторяет лишь
-команду вне хода, по которой ждёт ответа). Удержание сервера одно на ход и держит самое первое прежнее: сервер
+возврат, по которому ждёт ответа). Удержание сервера одно на ход и держит самое первое прежнее: сервер
 откатывается один раз — на первом же его шаге с конца, сразу на версию до хода. Откат шлюза, сданный в сессию и не
 дошедший, повторяет его приветствие тем же номером (`hello.hello`), такт повторяет только несданный; свободы своей
 службы хоста шлюз ждёт сам, и его «занят» — уже итог, как любая неудача; сдача отката снимает отметку `resent` — повтор
@@ -27,7 +27,7 @@ import logging
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (FAILURES, LOST_AFTER_S, REVERT_NO_ANSWER, Emit, Out, Rec, now_iso,
+from awgbot.agent.updates._fleet.common import (LOST_AFTER_S, REVERT_NO_ANSWER, Emit, Out, Rec, now_iso,
                                                 rec_reason, silent, since, unhold, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import plain
@@ -169,35 +169,29 @@ def _not_followed(st: Rec) -> bool:
     return st.get("why") == "back" and st.get("state") == "revert_failed" and not st.get("run")
 
 
+def _again(c: Ctx, slot: int) -> bool:
+    """Итог «не вернулся вслед за сервером» снят: возврат снова ведёт такт. Нечего снимать — `False`."""
+    st = gw(c, slot)
+    if not _not_followed(st):
+        return False
+    st.update(state="", tries=0, next_at="")
+    gw_set(c, slot, st)
+    return True
+
+
 def gw_retry(c: Ctx, slot: int) -> str:
-    """Догон одного шлюза — ближайшим тактом; шлюз, не вернувшийся вслед за сервером, — возврат снова (запись без
-    итога такт возьмёт, если шлюз всё ещё новее выпуска набора). Пусто — сброшено; «running» — идёт ход; «nothing» —
-    нечего."""
+    """Шлюз, не вернувшийся вслед за сервером, — возврат снова ближайшим тактом (запись без итога он возьмёт, если шлюз
+    всё ещё новее выпуска набора). Пусто — сброшено; «running» — идёт ход; «nothing» — нечего."""
     with c.mem.lock:
         if run(c).get("state") in ACTIVE_RUN:
             return "running"
-        st = gw(c, slot)
-        if _not_followed(st):
-            st.update(state="", tries=0, next_at="", final=False)
-            gw_set(c, slot, st)
-            return ""
-        if st.get("run") or st.get("state") not in FAILURES:
-            return "nothing"
-        st["tries"], st["next_at"], st["final"] = 0, "", False
-        gw_set(c, slot, st)
-        return ""
+        return "" if _again(c, slot) else "nothing"
 
 
 def retry_reset(c: Ctx) -> Rec:
-    """Догоны, исчерпавшие повторы, и шлюзы, не вернувшиеся вслед за сервером, — заново; ответ — ход."""
+    """Шлюзы, не вернувшиеся вслед за сервером, — заново; ответ — ход."""
     for slot in c.store.gw_slots():
-        st = gw(c, slot)
-        if _not_followed(st):
-            st.update(state="", tries=0, next_at="", final=False)
-            gw_set(c, slot, st)
-        elif not st.get("run") and st.get("state") in FAILURES:
-            st["tries"], st["next_at"], st["final"] = 0, "", False
-            gw_set(c, slot, st)
+        _again(c, slot)
     return run(c)
 
 

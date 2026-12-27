@@ -17,8 +17,8 @@ from awgbot.agent.updates.store import RUN, Store
 from awgbot.proto import events as ev
 from tests5.kit import T0
 
-from ._make import NEWER, OLDER, VERSION, Gw, moment, rider, upd_ack
-from .test_fleet_back import FAIL, LONG_AGO, _done, _fleet, _step, _variants
+from ._make import NEWER, VERSION, Gw, moment, rider, upd_ack
+from .test_fleet_back import FAIL, _done, _fleet, _step
 from .test_fleet_hello_step import _back, _lost_step
 from .test_fleet_not_back import _after_run
 
@@ -109,55 +109,10 @@ def test_a_failure_answered_to_the_question_is_the_reason_of_the_rollback(make):
     assert run.state == "rolling_back" and (run.reason.why, run.reason.code) == ("gateway", FAIL["c"])
 
 
-# ── вне хода ─────────────────────────────────────────────────────────────────
-
-def _catchup(make, run: dict | None = None):
-    u = _fleet(make, Gw(1, version=OLDER, since=LONG_AGO))
-    u.api.check()
-    store = Store(u.st.kernel)
-    if run is not None:
-        store.put_dict(RUN, run)
-    store.gw_put(1, {"id": "c1", "run": "", "why": "catchup", "target": "v" + VERSION, "prev": "v" + OLDER,
-                     "state": "accepted", "step": "", "hold": False, "at": moment(), "tries": 0})
-    return u, store
-
-
-def test_a_lost_outcome_outside_a_run_is_told_once(make):
-    u, _store = _catchup(make)
-    u.st.clock.shift(minutes=10)
-    (kind, body), = _back(u, 1, VERSION)
-    u.p.fleet.gws[1].version = VERSION
-    assert (kind, body["id"]) == ("upd", "c1")
-    upd_ack(u.st, 1, body, "done", version=VERSION)
-    u.st.clock.shift(minutes=40)
-    u.st.tick(JOB)
-    assert len(u.st.events.of(ev.evt_gateway_caught_up)) == 1
-    assert u.st.events.of(ev.evt_gateway_catchup_failed) == []
-
-
-def test_a_flickering_session_does_not_put_the_outcome_off(make):
-    u, store = _catchup(make)
-    at = store.gw(1)["at"]
-    for _ in range(3):
-        u.st.clock.shift(minutes=9)
-        (_k, body), = _back(u, 1, OLDER)
-        upd_ack(u.st, 1, body, "accepted", version=OLDER)
-        assert store.gw(1)["at"] == at, "ответ на вопрос продлил срок"
-    u.st.clock.shift(minutes=5)
-    u.st.tick(JOB)
-    assert _variants(u, ev.evt_gateway_catchup_failed) == ["retry"]
-
-
-def test_after_a_failed_rollback_a_command_outside_the_run_is_still_asked(make):
-    u, _store = _catchup(make, {"id": "r1", "tag": "v" + NEWER, "prev": "v" + VERSION, "state": "rollback_failed",
-                                "steps": [], "undo": 0, "revert_failed": [2]})
-    assert [(k, b["id"]) for k, b in _back(u, 1, OLDER)] == [("upd", "c1")]
-
-
 # ── не переспрашивается ──────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("run_id, run_state", [("r1", "rolling_back"), ("r1", "rolled_back"), ("r1", "rollback_failed"),
-                                               ("r2", "running"), ("r2", "done")])
+                                               ("r2", "running"), ("r2", "done"), ("r1", "done")])
 def test_an_accepted_step_the_run_no_longer_leads_is_not_asked(make, run_id, run_state):
     u, store = _lost_step(make, run_state, was="sent")
     store.put_dict(RUN, {**store.get_dict(RUN), "id": run_id})

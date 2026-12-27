@@ -59,7 +59,7 @@ def door(slot: int, name: str) -> str:
 
 
 def gw_label(slot: int, name: str, label: str = "") -> str:
-    """Подпись шлюза в таблице хода и в строке «обновится позже»: дверь и подпись места."""
+    """Подпись шлюза в таблице хода: дверь и подпись места."""
     return f"{GATEWAY} {door(slot, name)}" + (f" ({esc_q(label)})" if label else "")
 
 
@@ -120,19 +120,17 @@ def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host])
     return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b>{back}", hosts)
 
 
-def done(tag: str, server: bool, names: Sequence[str], later: Sequence[str], body: str, repo: str) -> str:
-    """Итог: обновлено. `server` и `names` (двери) — кто обновлялся этим ходом; `later` — подписи шлюзов не на связи,
-    которые обновятся, выйдя на неё; `body` — список изменений выпуска (пусто — блока нет)."""
+def done(tag: str, server: bool, names: Sequence[str], body: str, repo: str) -> str:
+    """Итог: обновлено. `server` и `names` (двери) — кто обновлялся этим ходом; `body` — список изменений выпуска
+    (пусто — блока нет)."""
     who = [*(["сервер AWG"] if server else []), *names]
 
     def make(k: int, _details: bool) -> str:
-        shown = who[:int(server) + min(k, len(names))]
-        left = max(0, k - len(names))
-        rest = len(names) + len(later) - k
-        lines = [f"{label} обновится, когда выйдет на связь" for label in later[:left]]
+        shown = who[:int(server) + k]
+        rest = len(names) - k
         head = f"✅ <b>Обновлено до {_v(tag)}</b>" + (f": {', '.join(shown)}" if shown else "")
-        return rich.para(head, *lines, *([more(rest)] if rest > 0 else []))
-    text = _fit(make, len(names) + len(later))
+        return rich.para(head, *([more(rest)] if rest > 0 else []))
+    text = _fit(make, len(names))
     if not str(body or "").strip():
         return text
     budget = BUDGET - seen(text) - _ROOM

@@ -2,8 +2,8 @@
 в откате и вне хода); откат удержания после хода, сданный в сессию, молчащему шлюзу — «откат не удался» по сроку;
 невставшая ступень сервера в уже идущем откате его не держит.
 
-Цена ошибки: готовый ответ шлюза, переподключившегося после долгой ступени, теряется — ход откатывается, догон
-записан неудачным при удавшемся обновлении; откат после хода без ответа держит такт набора навсегда (чтение службы
+Цена ошибки: готовый ответ шлюза, переподключившегося после долгой ступени, теряется — ход откатывается, возврат
+записан неудачным при удавшемся; откат после хода без ответа держит такт набора навсегда (чтение службы
 хоста раз в такт); откат стоит лишний такт после того, как ступень сервера признана невставшей.
 """
 from __future__ import annotations
@@ -81,21 +81,21 @@ def test_a_server_step_found_not_applied_during_a_rollback_does_not_hold_it(make
 # ── минута вернувшемуся: вне хода ────────────────────────────────────────────
 
 def _outside(make, since):
-    """Следование вне хода, команда ушла 45 минут назад; сессия шлюза открыта в `since`."""
-    u = _fleet(make, Gw(1, since=since))
+    """Возврат вслед за сервером, сдан 45 минут назад; сессия шлюза открыта в `since`."""
+    u = _fleet(make, Gw(1, version=NEWER, since=since))
     u.api.check()
-    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "follow", "target": "v" + NEWER,
-                                  "prev": "v" + VERSION, "state": "sent", "at": moment(T0 - timedelta(minutes=45))})
+    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "back", "target": "v" + VERSION, "prev": "v" + NEWER,
+                                  "state": "reverting", "pending": "", "at": moment(T0 - timedelta(minutes=45))})
     return u
 
 
 def test_a_gateway_back_after_the_term_hands_in_its_answer(make):
     u = _outside(make, T0)
     u.st.tick(JOB)
-    assert "retry" not in _variants(u, "evt_gateway_catchup_failed"), "вернувшийся шлюз признан молчащим сразу"
-    upd_ack(u.st, 1, {"id": "c1", "target": "v" + NEWER}, "done")
-    assert _variants(u, "evt_gateway_followed") == ["up"]
-    assert _variants(u, "evt_gateway_catchup_failed") == []
+    assert _variants(u, "evt_gateway_revert_failed") == [], "вернувшийся шлюз признан молчащим сразу"
+    upd_ack(u.st, 1, {"id": "c1"}, "reverted", version=VERSION)
+    assert _variants(u, "evt_gateway_followed") == ["down"]
+    assert _variants(u, "evt_gateway_revert_failed") == []
 
 
 def test_a_gateway_back_after_the_term_and_silent_for_a_minute_failed(make):
@@ -103,16 +103,16 @@ def test_a_gateway_back_after_the_term_and_silent_for_a_minute_failed(make):
     u.st.tick(JOB)
     u.st.clock.shift(seconds=61)
     u.st.tick(JOB)
-    (got,) = u.st.events.of("evt_gateway_catchup_failed")
-    assert got.variant == "retry" and got.fields["reason"] == "gw_no_answer"
+    (got,) = u.st.events.of("evt_gateway_revert_failed")
+    assert got.variant == "back" and got.fields["reason"] == "gw_revert_no_answer"
 
 
 @pytest.mark.parametrize("since", [LONG_AGO, None], ids=["session_long_open", "session_moment_unknown"])
 def test_a_gateway_long_in_session_is_judged_by_the_term_alone(make, since):
     u = _outside(make, since)
     u.st.tick(JOB)
-    (got,) = u.st.events.of("evt_gateway_catchup_failed")
-    assert got.variant == "retry" and got.fields["reason"] == "gw_no_answer"
+    (got,) = u.st.events.of("evt_gateway_revert_failed")
+    assert got.variant == "back" and got.fields["reason"] == "gw_revert_no_answer"
 
 
 # ── минута вернувшемуся: в ходе и в откате ───────────────────────────────────

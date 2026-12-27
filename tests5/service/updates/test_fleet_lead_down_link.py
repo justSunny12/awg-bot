@@ -11,7 +11,7 @@ from __future__ import annotations
 from awgbot.agent.updates.store import RUN, Store
 
 from ._make import NEWER, OLDER, VERSION, Fleet, Gw, moment, rider, upd_ack
-from .test_fleet_lead_down import FOLLOWED, JOB, LONG_AGO, NOT_BACK, _fleet, _led, _rec, _reverts
+from .test_fleet_lead_down import JOB, LONG_AGO, NOT_BACK, _fleet, _led, _rec, _reverts
 
 
 def test_a_record_of_a_cancelled_run_without_hold_does_not_stop_the_lead_down(make):
@@ -36,19 +36,18 @@ def test_an_undelivered_revert_is_sent_again_with_its_number_and_holds_nobody_af
     def say(self, slot, kind, body):                      # сессия оборвалась на отправке — слово не сдано
         return False if cut["on"] and kind == "upd_revert" else real(self, slot, kind, body)
     monkeypatch.setattr(Fleet, "_say", say)
-    u = _fleet(make, Gw(1, version=NEWER, since=LONG_AGO), Gw(2, version=OLDER, since=LONG_AGO), active=2)
+    u = _fleet(make, Gw(1, version=NEWER, since=LONG_AGO), Gw(2, version=NEWER, since=LONG_AGO), active=2)
     u.st.tick(JOB)
     first = _rec(u, 1)
     assert (first["state"], first["pending"]) == ("reverting", "upd_revert")
     cut["on"] = False
     u.st.tick(JOB)
-    [(slot, body)] = _reverts(u)
+    [(slot, body)] = _reverts(u)                          # и только он: второй шлюз ждёт очереди
     assert slot == 1 and body["id"] == first["id"], "несданный возврат не повторён тем же номером"
-    assert u.p.fleet.words("upd") == [], "догон начат, пока возврат в пути"
     upd_ack(u.st, 1, body, "reverted", version=VERSION)
     u.p.fleet.gws[1].version = VERSION
     u.st.tick(JOB)
-    assert [s for s, _ in u.p.fleet.words("upd")] == [2], "ведение остальных шлюзов заперто"
+    assert [s for s, _ in _reverts(u)] == [1, 2], "ведение остальных шлюзов заперто"
 
 
 def test_a_hello_with_an_undelivered_revert_leaves_it_to_the_tick_once(make, monkeypatch):
@@ -140,23 +139,3 @@ def test_a_hello_after_a_lost_revert_sends_it_again_with_its_number(make):
     again = rider(u.st).opened(1, NEWER)                  # слово сдано, но не дошло: шлюз вернулся той же версией
     assert [(k, dict(b)) for k, b in again] == [("upd_revert", body)], "приветствие не повторило возврат тем же номером"
     assert u.st.events.of(NOT_BACK) == []
-
-
-def test_an_answer_below_the_target_is_no_word_and_the_catch_up_leads_it_up(make):
-    u, body = _led(make)
-    upd_ack(u.st, 1, body, "reverted", version=OLDER)
-    assert u.st.events.of(FOLLOWED) == [] and u.st.events.of(NOT_BACK) == [], "возврат ниже цели сказан словом"
-    assert _rec(u, 1)["state"] == ""
-    u.p.fleet.gws[1].version = OLDER
-    rider(u.st).opened(1, OLDER)
-    u.st.tick(JOB)
-    [(slot, cmd)] = u.p.fleet.words("upd")
-    assert slot == 1 and cmd["target"] == "v" + VERSION, "шлюз ниже цели не доведён догоном"
-
-
-def test_a_hello_below_the_target_settles_the_revert_without_a_word(make):
-    u, _body = _led(make)
-    u.p.fleet.gws[1].version = OLDER
-    rider(u.st).opened(1, OLDER)
-    assert u.st.events.of(FOLLOWED) == [] and u.st.events.of(NOT_BACK) == []
-    assert _rec(u, 1)["state"] == "" and len(_reverts(u)) == 1

@@ -1,6 +1,6 @@
-"""outcome.py — итог команды вне хода: событие, повтор по сроку, «откат не удался».
+"""outcome.py — итог возврата вне хода: событие, повтор «занятому» по сроку, «откат не удался».
 
-Шлюз на связи, молчащий на команду (`common.silent`), — её неудача; молчащий на откат удержания, сданный в сессию после
+Шлюз на связи, молчащий (`common.silent`) на откат удержания, сданный в сессию после
 хода, — «откат не удался»: удержание сервер больше не ведёт, дальше — обычное ведение вне хода; прежнее, оставшееся у
 шлюза (`kept`), фиксируется, когда парк дойдёт до его версии, а пока шлюз новее сервера — лежит: это его источник
 возврата (откат из удержания хода, сменившегося другим, этим не судится: запись снимает такт, а ответ шлюза «откат не
@@ -8,9 +8,8 @@
 «Откат не удался» вне хода — по сроку или ответом шлюза — администратору говорится одним словом на команду: на переходе
 записи в `revert_failed` и только о последнем ходе (новый ход к тому же выпуску мог пройти — «не вернулся» было бы
 ложной тревогой); поздний ответ после суждения по сроку уточняет причину в записи, второго слова нет (4.2.0 молчал в
-обоих случаях). Неудачный догон набор не откатывает: повторы через 30 мин, 2 ч, 6 ч (±40 %), после последнего —
-«повторов больше нет». «Занят» шлюз отвечает, когда ведёт другую команду или прождал свободы своей службы хоста весь
-срок: на откат удержания это итог, как любая неудача; на возврат вслед за сервером — повтор по тем же срокам, после
+обоих случаях). «Занят» шлюз отвечает, когда ведёт другую команду или прождал свободы своей службы хоста весь
+срок: на откат удержания это итог, как любая неудача; на возврат вслед за сервером — повтор через 30 мин, 2 ч, 6 ч (±40 %), после
 последнего — тоже итог. Остаток: возврат вслед за сервером не дошёл и рассужен по сроку — номер у шлюза другой, и
 фиксацию оставшегося он пропустит (два обрыва подряд).
 """
@@ -21,7 +20,7 @@ from typing import Final
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import FAILURES, Emit, Out, Rec, after, rec_reason, unhold
+from awgbot.agent.updates._fleet.common import Emit, Out, Rec, after, rec_reason, unhold
 from awgbot.agent.updates._fleet.state import gw_set, run
 from awgbot.agent.updates.github.release import parse_version, plain
 from awgbot.agent.updates.model import Reason
@@ -60,12 +59,10 @@ def _reason_fields(reason: Reason) -> dict[str, object]:
     return fields
 
 
-def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = None, was: str = "",
-                version: str = "") -> Out:
-    """Итог команды вне хода: догнал или последовал — событие; не удалось — повтор по сроку или «повторов
-    больше нет»; откат доведён — удержание снято; откат не удался — удержание снято и слово администратору
-    (`was` — состояние записи до суждения: слово — только на переходе в `revert_failed`; `version` — версия шлюза
-    из ответа или приветствия)."""
+def outside_ack(c: Ctx, slot: int, st: Rec, state: str, was: str = "", version: str = "") -> Out:
+    """Итог возврата вне хода (`state` — `reverted` или `revert_failed`): доведён — удержание снято; не удался —
+    удержание снято и слово администратору (`was` — состояние записи до суждения: слово — только на переходе в
+    `revert_failed`; `version` — версия шлюза из ответа или приветствия)."""
     out = Out()
     got = ref(c, slot)
     if got is None:
@@ -74,30 +71,9 @@ def outside_ack(c: Ctx, slot: int, st: Rec, state: str, reason: Reason | None = 
     base: dict[str, object] = {"slot": place, "version": plain(str(st.get("target") or ""))}
     if label:
         base["label"] = label
-    if state == "done":
-        st.update(tries=0, next_at="", final=False)
-        gw_set(c, slot, st)
-        if st.get("why") == "catchup":
-            out.emits.append(Emit(ev.evt_gateway_caught_up, "", base))
-        else:
-            up = (parse_version(str(st.get("target") or "")) or ()) > (parse_version(str(st.get("prev") or "")) or ())
-            if up:
-                out.emits.append(Emit(ev.evt_gateway_followed, "up", base))
-    elif state in FAILURES:
-        tries = int(st.get("tries") or 0) + 1
-        st["tries"], st["state"] = tries, state
-        why = reason or rec_reason(st.get("error")) or Reason(why="gateway", code=state)
-        fields: dict[str, object] = {**base, **_reason_fields(why), "tries": tries}
-        if tries > RETRY_MAX:
-            st["final"], st["next_at"] = True, ""
-            out.emits.append(Emit(ev.evt_gateway_catchup_failed, "final", fields))
-        else:
-            st["next_at"] = after(c, int(jitter(RETRY_S[tries - 1], RETRY_JITTER)))
-            out.emits.append(Emit(ev.evt_gateway_catchup_failed, "retry", fields))
-        gw_set(c, slot, st)
-    elif state in ("reverted", "revert_failed") and st.get("why") == "back":
+    if st.get("why") == "back":
         out.emits += _back_ack(c, slot, st, state, was, place, base, version)
-    elif state in ("reverted", "revert_failed"):
+    else:
         r = run(c)
         last = bool(st.get("run")) and st["run"] == r.get("id")
         st["state"] = state
@@ -114,17 +90,11 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
               base: dict[str, object], version: str = "") -> list[Emit]:
     """Итог возврата вслед за сервером: вернулся — «последовал вниз»; не вернулся — слово администратору; оба — одним
     словом на переходе записи (второй ответ или приветствие после ответа молчат). «Занят» — ещё не итог: повтор по
-    срокам догона, без слова, не больше `RETRY_MAX` раз подряд; дальше — «не вернулся» с этой причиной. Вернулся ниже
-    цели (источник — снимок старше её) — без слова: запись свободна, до цели шлюз доведёт обычный догон ближайшего
-    такта. Итог снимает и несданное слово (`pending`): слать больше нечего, а отметка держала бы такт впустую."""
+    срокам `RETRY_S`, без слова, не больше `RETRY_MAX` раз подряд; дальше — «не вернулся» с этой причиной. Вернулся ниже
+    цели (источник — снимок старше её) — «последовал вниз» с его версией и версией сервера: сам он до неё не дойдёт,
+    его приведёт ход, который начнёт администратор. Итог снимает и несданное слово (`pending`): слать больше нечего, а отметка держала бы такт впустую."""
     have, aim_ = parse_version(version), parse_version(str(st.get("target") or ""))
-    if state == "reverted" and have is not None and aim_ is not None and have < aim_:
-        st.update(state="", tries=0, next_at="", final=False, pending="")
-        unhold(st, back=True)
-        gw_set(c, slot, st)
-        log.info("набор: шлюз слота %s вернулся на v%s ниже цели %s — доведу догоном", slot, plain(version),
-                 st.get("target"))
-        return []
+    low = state == "reverted" and have is not None and aim_ is not None and have < aim_
     why = rec_reason(st.get("error"))
     if st.get("kept") and not (why is not None and why.code == "busy" and why.key):
         st["kept"] = st["id"]                             # шлюз номер записал; занятый своей командой — нет
@@ -135,17 +105,20 @@ def _back_ack(c: Ctx, slot: int, st: Rec, state: str, was: str, place: dict[str,
             return []
         tries = int(st.get("tries") or 0) + 1
         if tries <= RETRY_MAX:
-            st.update(state="", tries=tries, final=False, pending="", busy_said=st.get("id"),
+            st.update(state="", tries=tries, pending="", busy_said=st.get("id"),
                       next_at=after(c, int(jitter(RETRY_S[tries - 1], RETRY_JITTER))))
             gw_set(c, slot, st)
             log.info("набор: шлюз слота %s занят — возврат повторю по сроку", slot)
             return []
-    st.update(state=state, tries=0, next_at="", final=False, pending="")
+    st.update(state=state, tries=0, next_at="", pending="")
     unhold(st, back=state == "reverted")
     gw_set(c, slot, st)
     if was == state:
         return []
     if state == "reverted":
+        if low:
+            log.info("набор: шлюз слота %s вернулся на v%s — ниже сервера (%s)", slot, plain(version), st.get("target"))
+            base = {**base, "version": plain(version), "server": base["version"]}
         return [Emit(ev.evt_gateway_followed, "down", base)]
     why = why or Reason(why="gateway")
     fields: dict[str, object] = {"slot": place, "version": plain(str(st.get("prev") or "")), **_reason_fields(why)}

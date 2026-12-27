@@ -147,7 +147,7 @@ class Updates:
                            kit=aim.release_of(self._c, own_release.VERSION) is None)
 
     def _in_flight(self) -> bool:
-        """Какой-либо шлюз посреди своей команды — шаг хода, догон, следование или сданный возврат — и держит
+        """Какой-либо шлюз посреди своей команды — шаг хода или сданный возврат — и держит
         очередь (`outside.in_flight`: то же определение, что у очереди вне хода, со сроком `LOST_AFTER_S` без сессии)."""
         return outside.in_flight(self._c)
 

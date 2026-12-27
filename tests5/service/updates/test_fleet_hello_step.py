@@ -65,32 +65,32 @@ def test_in_a_run_a_late_hello_gives_the_resent_command_its_own_term(make):
 
 
 def test_outside_a_run_a_late_hello_gives_the_resent_command_its_own_term(make):
-    """Команда вне хода ушла 45 минут назад; шлюз вернулся: повтор даёт срок от себя — через минуту не «не обновился»,
-    через срок от повтора без ответа — один повтор по срокам."""
+    """Возврат вне хода сдан 45 минут назад; шлюз вернулся: повтор даёт срок от себя — через минуту не «не вернулся»,
+    через срок от повтора без ответа — одно слово."""
     u = _outside(make, LONG_AGO)
-    assert [(k, b["id"]) for k, b in _back(u, 1, VERSION)] == [("upd", "c1")], "приветствие не повторило команду"
+    assert [(k, b["id"]) for k, b in _back(u, 1, NEWER)] == [("upd_revert", "c1")], "приветствие не повторило слово"
     assert Store(u.st.kernel).gw(1)["at"] == _now(u)
     u.st.tick(JOB)
     u.st.clock.shift(seconds=61)
     u.st.tick(JOB)
-    assert _variants(u, "evt_gateway_catchup_failed") == [], "вернувшийся шлюз признан молчащим через минуту"
+    assert _variants(u, "evt_gateway_revert_failed") == [], "вернувшийся шлюз признан молчащим через минуту"
     u.st.clock.shift(minutes=29)
     u.st.tick(JOB)
-    assert _variants(u, "evt_gateway_catchup_failed") == ["retry"], "через срок от повтора неудача не признана"
+    assert _variants(u, "evt_gateway_revert_failed") == ["back"], "через срок от повтора неудача не признана"
 
 
 def test_a_flickering_session_moves_the_term_of_a_resent_command_once(make):
     """Второе приветствие слово повторяет, но срок не отодвигает: неудача — через срок от первого повтора."""
     u = _outside(make, LONG_AGO)
     store = Store(u.st.kernel)
-    _back(u, 1, VERSION)
+    _back(u, 1, NEWER)
     first = store.gw(1)["at"]
     u.st.clock.shift(minutes=20)
-    assert [k for k, _ in _back(u, 1, VERSION)] == ["upd"], "второе приветствие не повторило слово"
+    assert [k for k, _ in _back(u, 1, NEWER)] == ["upd_revert"], "второе приветствие не повторило слово"
     assert store.gw(1)["at"] == first, "срок отодвинут вторым приветствием"
     u.st.clock.shift(minutes=11)
     u.st.tick(JOB)
-    assert _variants(u, "evt_gateway_catchup_failed") == ["retry"], "через срок от первого повтора неудачи нет"
+    assert _variants(u, "evt_gateway_revert_failed") == ["back"], "через срок от первого повтора неудачи нет"
 
 
 def test_a_revert_handed_in_after_a_resent_step_gets_its_own_resent_term(make):
@@ -160,10 +160,9 @@ def test_after_the_rollback_a_dropped_step_already_applied_is_reverted_from_the_
         "шлюз, обновившийся без связи, не откачен из удержания тем же номером"
 
 
-def test_a_step_of_a_replaced_run_is_dropped_then_committed_and_caught_up(make):
+def test_a_step_of_a_replaced_run_is_dropped_then_committed_and_left_for_a_run(make):
     """Ход r1 сменился ходом r2, тот зафиксирован на версии сервера; шлюз ниже вернулся посреди шага r1: слов в
-    приветствии нет, такт фиксирует удержание r1 прежним номером, сданная фиксация будит такт — догон новым номером
-    без удержания, не дожидаясь нового приветствия."""
+    приветствии нет, такт фиксирует удержание r1 прежним номером, и до версии сервера шлюз ведёт только ход."""
     u = _fleet(make, Gw(1, version=OLDER, online=False))
     u.api.check()
     store = Store(u.st.kernel)
@@ -175,14 +174,13 @@ def test_a_step_of_a_replaced_run_is_dropped_then_committed_and_caught_up(make):
     u.st.tick(JOB)
     assert [dict(b) for _, b in u.p.fleet.words("upd_commit")] == [{"id": "c0"}]
     assert u.st.sched.run_woken() == (JOB,), "сданная фиксация не разбудила такт"
-    (_s, body), = u.p.fleet.words("upd")
-    assert body["id"] != "c0" and bare(body["target"]) == VERSION
-    got = store.gw(1)
-    assert got["state"] == "sent" and not got["hold"] and not got["run"]
+    assert u.p.fleet.words("upd") == [], "сервер сам повёл шлюз вперёд"
+    assert store.gw(1)["state"] == "" and not store.gw(1)["hold"]
+    assert bare(u.api.plan().goal) == VERSION
 
 
-def test_a_hello_resends_a_step_of_the_last_run_that_is_done(make):
-    """Граница: шаг зафиксированного последнего хода приветствие повторяет тем же номером."""
+def test_a_hello_does_not_resend_a_step_of_a_finished_run(make):
+    """Граница: зафиксированный ход шагов не ведёт — повтор шага был бы обновлением шлюза мимо хода."""
     u = _fleet(make, Gw(1, version=OLDER, online=False))
     u.api.check()
     store = Store(u.st.kernel)
@@ -190,8 +188,7 @@ def test_a_hello_resends_a_step_of_the_last_run_that_is_done(make):
                          "steps": [["gw", 1, "v" + VERSION]], "undo": 0, "revert_failed": []})
     store.gw_put(1, {"id": "c1", "run": "r1", "why": "fleet", "target": "v" + VERSION, "prev": "v" + OLDER,
                      "state": "sent", "hold": True, "at": moment(T0 - timedelta(hours=1))})
-    words = _back(u, 1, OLDER)
-    assert [(k, b["id"]) for k, b in words] == [("upd", "c1")], "шаг зафиксированного хода не повторён"
+    assert _back(u, 1, OLDER) == [], "повторён шаг кончившегося хода"
     assert store.gw(1)["state"] == "sent"
 
 
@@ -296,8 +293,8 @@ def _silent(make, *, run_id: str, run_state: str, target: str, version: str):
     store = Store(u.st.kernel)
     store.put_dict(RUN, {"id": "r1", "tag": "v" + target, "prev": "v" + version, "state": run_state, "steps": [],
                          "undo": 0, "revert_failed": [], "failed_on": 2 if run_state != "done" else "", "reason": ""})
-    store.gw_put(1, {"id": "c1", "run": run_id, "why": "fleet" if run_id else "follow", "target": "v" + target,
-                     "prev": "v" + version, "state": "accepted", "hold": bool(run_id),
+    store.gw_put(1, {"id": "c1", "run": run_id, "why": "fleet", "target": "v" + target,
+                     "prev": "v" + version, "state": "accepted", "hold": True,
                      "at": moment(T0 - timedelta(minutes=31))})
     u.st.tick(JOB)
     return u, store
@@ -305,7 +302,7 @@ def _silent(make, *, run_id: str, run_state: str, target: str, version: str):
 
 def test_silence_on_a_step_of_a_rolled_back_run_is_not_a_promise_to_repeat(make):
     u, store = _silent(make, run_id="r1", run_state="rolled_back", target=NEWER, version=VERSION)
-    assert u.st.events.of(ev.evt_gateway_catchup_failed) == [], "обещан повтор шага отменённого хода"
+    assert not [k for k in u.st.events.kinds() if k.startswith("evt_gateway_")], "о снятом шаге сказано слово"
     got = store.gw(1)
     assert got["state"] == "" and not got["hold"] and not got.get("next_at") and not got.get("tries")
     reads = len(u.p.host.calls_of("update.state"))
@@ -315,8 +312,3 @@ def test_silence_on_a_step_of_a_rolled_back_run_is_not_a_promise_to_repeat(make)
     assert len(u.p.host.calls_of("update.state")) == reads, "снятый шаг держит такт набора"
 
 
-@pytest.mark.parametrize("run_id", ["r1", ""], ids=["last_done_run", "outside"])
-def test_silence_on_a_command_still_led_is_told_with_a_retry(make, run_id):
-    u, store = _silent(make, run_id=run_id, run_state="done", target=VERSION, version=OLDER)
-    assert _variants(u, ev.evt_gateway_catchup_failed) == ["retry"]
-    assert store.gw(1)["tries"] == 1

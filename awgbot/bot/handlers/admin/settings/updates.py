@@ -5,9 +5,9 @@
 «проверить не удалось», остальное — по памяти. Идёт ход или проверено только что — не проверяем. Тумблер, срок, возврат по «отмене», ссылка и
 дверь — из памяти. Кнопка уведомления приводит экран новым меню ниже, у уведомления кнопки гаснут.
 
-Кнопка на экране одна: «🔁 Повторить» — у отменённого хода с той же целью, неудавшегося отката и, когда обновляться не на
-что, у шлюзов, чей догон не удался; «⬆️ Обновить до vX» — у прочего с целью, на которую сейчас можно встать: ход берёт и
-отставшие шлюзы. Что со шлюзом — по фактам хода
+Кнопка на экране одна и ведёт к `Plan.goal`: «🔁 Повторить» — у отменённого хода с той же целью, неудавшегося отката и,
+когда обновляться не на что, у шлюзов, не вернувшихся вслед за сервером; «⬆️ Обновить до vX» — у прочего. Шлюзы ниже
+сервера выравниваются первыми: пока они есть, vX — версия сервера, а о выпуске новее сказано строкой. Что со шлюзом — по фактам хода
 (`bot/fleet/hosts.py`); шлюзов больше десяти — первые и счёт прочих. Список изменений режется так, чтобы экран влез в
 предел сообщения. Цель при идущем переезде узнаётся у службы хоста: молчит она — цель называется, а кнопки нет.
 """
@@ -57,7 +57,6 @@ HERE: Final = (sections.kind(kb.SEC), 0)       # экран раздела: це
 CHECK_S: Final = 12.0          # проверка: запрос агента к GitHub держится до 10 с — ответу агента нужно чуть больше
 FRESH_S: Final = 60            # проверенное только что второй раз не проверяется: у GitHub предел запросов на адрес
 SHOWN: Final = 10              # шлюзов строками; прочие — счётом
-_AGAIN: Final = frozenset({"given_up", "retry", "rfailed"})     # шлюз вне хода, которому нужен повтор
 
 
 @dataclass(frozen=True)
@@ -90,20 +89,26 @@ async def _seen(link: Link) -> Seen:
 
 # ── что показать ─────────────────────────────────────────────────────────────
 def _status(s: Seen) -> str:
-    """Состояние экрана по порядку правила: ход идёт, откат не удался, ход отменён (цель та же или новее), есть цель."""
+    """Состояние экрана по порядку правила: ход идёт, откат не удался, ход отменён (цель та же), есть шлюзы ниже сервера,
+    ход отменён (цель новее), есть цель."""
     run, avail = s.run, str(s.state.available)
     if hosts.active(run) is not None:
         return "running"
     if run is not None and run.state == "rollback_failed":
         return "rbfail"
-    if run is not None and run.state == "rolled_back" and avail:
-        return "back" if hosts.same(str(run.tag), _want(s)) else "back_newer"
+    cancelled = run is not None and run.state == "rolled_back"
+    if cancelled and run is not None and hosts.same(str(run.tag), _want(s)):
+        return "back"
+    if s.plan is not None and hosts.same(str(s.plan.goal), str(s.installed.version)):
+        return "late"
+    if cancelled and avail:
+        return "back_newer"
     return "avail" if avail else "ok"
 
 
 def _want(s: Seen) -> str:
-    """Цель: выпуск плана, а не узнать его — последний найденный."""
-    return str(s.plan.tag) if s.plan is not None and s.plan.tag else str(s.state.available)
+    """Куда ведёт кнопка; плана не узнать или вести некуда — последний найденный выпуск."""
+    return str(s.plan.goal) if s.plan is not None and s.plan.goal else str(s.state.available)
 
 
 def _late(s: Seen) -> int:
@@ -112,7 +117,7 @@ def _late(s: Seen) -> int:
 
 
 def _lead(s: Seen, st: str) -> str:
-    run, late = s.run, _late(s) if st == "ok" else 0
+    run, late = s.run, _late(s) if st in ("ok", "late") else 0
     if st == "running" and run is not None:
         line = words.running(str(run.tag))
     elif st == "rbfail":
@@ -125,6 +130,8 @@ def _lead(s: Seen, st: str) -> str:
                           _want(s) if st == "back_newer" else "")
     elif st == "avail":
         line = words.available(_want(s))
+    elif st == "late" and s.state.available:
+        line = f"{words.late(late)}<br>{words.available_after(str(s.state.available))}"
     else:
         line = words.late(late) if late else words.OK
     if not s.failed:
@@ -140,15 +147,14 @@ def _gw_said(g: FleetGw, st: hosts.Gw, s: Seen, clock: Clock) -> str:
     r, seen = st.reason, s.seen_at.get(int(g.slot))
     return host_words.gateway(st.state, tag=str(st.tag), prev=str(st.prev),
                               reason="" if r is None else fleet_words.why_words(r.why, r.code, r.key, int(r.n)),
-                              seen="" if seen is None else clock.tg_dt(seen),
-                              again="" if st.next_at is None else clock.tg_r(st.next_at))
+                              seen="" if seen is None else clock.tg_dt(seen))
 
 
 def _gateways(s: Seen, aim: str, clock: Clock) -> tuple[list[tuple[str, str]], list[str], bool]:
     """(строки шлюзов, строки «не из выпуска», нужен повтор)."""
     run, rows, others, again = hosts.active(s.run), [], [], False
     named = {int(o.slot) for o in s.plan.obstacles} if s.plan is not None else set()
-    fleet_want = str(s.plan.tag or s.plan.release) if s.plan is not None else str(s.state.available)
+    fleet_want = str(s.plan.goal or s.plan.release) if s.plan is not None else str(s.state.available)
     for g in s.fleet:
         slot = s.slots.get(int(g.slot))
         if slot is None:                                   # слот сняли между чтениями
@@ -160,7 +166,7 @@ def _gateways(s: Seen, aim: str, clock: Clock) -> tuple[list[tuple[str, str]], l
             continue
         st = hosts.gateway(g, run, fleet_want)
         # «не вернулся» в записи хода — итог того хода: повторить его нечем, шлюз ведут дальше сами
-        again = again or (run is None and st.state in _AGAIN and g.step is not None and not g.step.run)
+        again = again or (run is None and st.state == "rfailed" and g.step is not None and not g.step.run)
         late = g.release and hosts.behind(str(g.version), aim)
         # выпуски ещё не проверялись — из выпуска ли сборка, не узнать; мешающий начать ход назван своей строкой
         if not g.release and s.state.checked is not None and int(g.slot) not in named:
@@ -213,14 +219,15 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
         lines.append(words.blocked(want))
     elif not going:
         lines += _obstacles(s, "" if st == "rbfail" else want, clock)
-    start = (not going and st in ("avail", "back_newer") and plan is not None and bool(plan.tag)
+    start = (not going and st in ("avail", "back_newer", "late") and plan is not None and bool(plan.goal)
              and plan.blocked is None and not plan.obstacles)
-    button = fleet.start(words.start(str(plan.tag)), str(plan.tag)) if start and plan is not None else (
+    button = fleet.start(words.start(str(plan.goal)), str(plan.goal)) if start and plan is not None else (
         fleet.retry() if _retries(st, plan, again) else "")
     if start and any(g.release for g in s.fleet):
-        button = rich.quote(words.ORDER, more=True) + button
+        button = rich.quote(words.ORDER_LATE if st == "late" else words.ORDER, more=True) + button
     tail = rich.para(*lines) if lines else ""
-    folded = st in ("avail", "back", "back_newer", "rbfail") and plan is not None and bool(plan.tag)
+    # список изменений — у цели кнопки: у выравнивания по серверу его нет
+    folded = not going and plan is not None and hosts.same(str(plan.tag), str(plan.goal))
     page = terms.page(sections.path(), terms.UPDATES, rows, lead=_lead(s, st), tail=tail + button)
     if folded and plan is not None:
         fold = words.changes(str(plan.body), str(plan.tag), s.v.text(REPO), words.visible(page))

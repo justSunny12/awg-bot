@@ -121,9 +121,9 @@ def test_the_fleet_gateway_carries_no_slot_facts_and_no_capability_flag():
     assert "participant" in updates_model.FleetGw.__dataclass_fields__
 
 
-def test_the_follow_command_goes_both_ways():
-    assert set(get_args(updates_model.CommandWhy)) == {"fleet", "catchup", "follow", "back"}
-    assert shipped().variants("evt_gateway_followed") == ("up", "down")
+def test_outside_a_run_the_server_leads_a_gateway_only_down():
+    assert set(get_args(updates_model.CommandWhy)) == {"fleet", "back"}
+    assert shipped().variants("evt_gateway_followed") == ("down",)
 
 
 def test_a_tag_is_at_most_32_signs_on_the_wire():
@@ -161,8 +161,8 @@ def test_the_repository_and_asset_names_need_a_restart():
 
 EVENTS = {"evt_softwareUpdate_available", "evt_softwareUpdate_applied", "evt_softwareUpdate_not_applied",
           "evt_softwareUpdate_rolled_back", "evt_softwareUpdate_prev_data_dropped",
-          "evt_softwareUpdate_install_aborted", "evt_softwareUpdate_fleet_progress", "evt_gateway_catchup_failed",
-          "evt_gateway_caught_up", "evt_gateway_followed", "evt_gateway_revert_failed"}
+          "evt_softwareUpdate_install_aborted", "evt_softwareUpdate_fleet_progress", "evt_gateway_followed",
+          "evt_gateway_revert_failed"}
 
 
 def test_the_events_of_this_module():
@@ -217,8 +217,8 @@ def test_the_fleet_result_leads_to_the_menu_and_after_a_rollback_offers_a_retry(
     assert "fleet_retry" not in updates_api.SERVED["gateway"]
 
 
-def test_the_catchup_failure_reason_is_a_code_with_the_system_text_beside():
-    f = shipped().fields("evt_gateway_catchup_failed", "retry")
+def test_the_not_back_reason_is_a_code_with_the_system_text_beside():
+    f = shipped().fields("evt_gateway_revert_failed", "back")
     assert f["reason"] == "reason_code" and f["os"] == "os_text?"
 
 

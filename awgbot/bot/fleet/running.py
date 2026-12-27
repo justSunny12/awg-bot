@@ -37,7 +37,7 @@ from awgbot.render.fleet import why_words
 
 PREFIX: Final = "fleet"
 ENDED: Final = frozenset({"done", "rolled_back", "rollback_failed"})
-_AWAY: Final = frozenset({"away", "offline", "stayed", "absent"})        # строка говорит «не на связи с …»
+_AWAY: Final = frozenset({"away", "stayed", "absent"})        # строка говорит «не на связи с …»
 
 
 def key(run: str) -> str:
@@ -81,9 +81,8 @@ class _Shown:
 
     def gateway(self, row: Slot) -> page.Host | None:
         st = self.state(row)
-        again = self.clock.dt_bare(st.next_at) if st.next_at is not None else ""
         value = words.gateway(st.state, tag=st.tag, prev=st.prev, reason=_why(st.reason),
-                              seen=self.seen.get(int(row.id), ""), again=again)
+                              seen=self.seen.get(int(row.id), ""))
         if not value:
             return None
         detail = str(st.reason.detail) if st.reason is not None else ""
@@ -122,9 +121,8 @@ def _done(v: _Shown, body: str, repo: str) -> str:
     run = v.run
     stepped = [int(s.slot) for s in run.steps if s.slot is not None]
     names = [v.door(n) for n in dict.fromkeys(stepped)]
-    later = [page.gw_label(int(r.id), str(r.name), str(r.label)) for r in v.rows if v.state(r).state == "offline"]
     server = any(s.slot is None for s in run.steps)
-    return page.done(str(run.tag), server, names, later, body, repo)
+    return page.done(str(run.tag), server, names, body, repo)
 
 
 def _failed_back(v: _Shown) -> str:

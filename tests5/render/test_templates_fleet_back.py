@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import timezone
 
 from awgbot.proto import events as ev
-from awgbot.render import events
+from awgbot.render import events, fleet
 from awgbot.render.updates import install_aborted, prev_data_dropped
 
 SLOT = {"id": 4, "name": "Дача"}
@@ -26,6 +26,11 @@ def _shown(kind: str, variant: str, fields: dict) -> str:
 def test_followed_down_names_the_version():
     got = _shown(ev.evt_gateway_followed, "down", {"slot": SLOT, "version": "5.0.1"})
     assert "v5.0.1" in got and not got.endswith(".")
+
+
+def test_a_gateway_back_below_the_server_names_both_and_where_to_update_it():
+    got = _shown(ev.evt_gateway_followed, "down", {"slot": SLOT, "version": "5.0.0", "server": "5.0.1"})
+    assert "v5.0.0" in got and "v5.0.1" in got and fleet.PLACE in got
 
 
 def test_not_back_after_the_server_names_both_versions_and_two_ways():

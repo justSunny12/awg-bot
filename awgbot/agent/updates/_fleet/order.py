@@ -30,8 +30,7 @@
 итог шага отменяет, свой ответ у отката будет. Он записи не трогает — иначе ответ, обогнавший откат, вернул бы запись к
 шагу и откат ушёл бы заново, а повторная доставка ответов после обрыва сессии стёрла бы суждение и повторила слово «не
 вернулся». Повтор того же итога вперёд (`done`, неудача, `accepted` той же ступени) — тоже без записи и слов: шлюз
-отвечает на повтор слова тем же номером, пока прежний ответ лежит в его очереди, а второе «догнал» или «не обновился»,
-лишний счёт повторов и шаг хода дважды были бы ложью, `accepted` же продлевал бы срок ответа каждой новой сессией.
+отвечает на повтор слова тем же номером, пока прежний ответ лежит в его очереди, а шаг хода дважды был бы ложью, `accepted` же продлевал бы срок ответа каждой новой сессией.
 Ответ, не тронувший запись, такт не будит. Ответ `accepted` или `done` на шаг последнего хода, который уже откачен,
 возвращает записи удержание: шаг хода всегда даётся с ним, а сняла его догадка такта «откат сюда не дошёл» (`outside`) —
 ответ её опровергает (удержание, снятое сданной фиксацией, не возвращается: его у шлюза нет); дальше обычный откат из
@@ -85,7 +84,7 @@ def begin(c: Ctx, r: Rec) -> str:
 
 
 def tick(c: Ctx, busy: bool, why: str | None, rows: plan.Rows) -> Out:
-    """Следующий шаг набора по фактам; вне хода — догон и следование шлюзов за выпуском набора и повтор фиксации
+    """Следующий шаг набора по фактам; вне хода — возврат шлюзов вслед за сервером и повтор фиксации
     сервера. `busy` — идёт установка, `why` — чем занято перед ступенью сервера (`state.occupied`): одно чтение
     такта; `rows` — сборщик строк слотов этого такта. Ход, ушедший в откат этим же тактом, откатывается им же."""
     with c.mem.lock:
@@ -125,7 +124,7 @@ def _forward(c: Ctx, r: Rec, out: Out, busy: bool, why: str | None, each: plan.R
             return out                                    # идёт установка — новых команд не шлём
         if r.pop("busy_at", None):
             run_set(c, r)                                 # это ожидание кончилось: у следующего шага срок свой
-        out.send.append(command(c, r, g, tgt, why="fleet", hold=True))
+        out.send.append(command(c, r, g, tgt))
         out.live = True
         return out
     step = plan.server_step(c, tgt, aim.ceiling(c))
@@ -307,12 +306,11 @@ def expecting(c: Ctx, r: Rec, rows: list[Rec]) -> bool:
     return got is not None
 
 
-def command(c: Ctx, r: Rec, g: Rec, tgt: Release, *, why: str, hold: bool, tries: int = 0) -> Send:
-    """Команда `upd` шлюзу и его состояние «sent»."""
-    st: Rec = {"id": new_id(), "run": r.get("id", "") if r else "", "target": tgt.tag,
+def command(c: Ctx, r: Rec, g: Rec, tgt: Release) -> Send:
+    """Шаг хода `r` — команда `upd` шлюзу с удержанием прежнего — и его состояние «sent»."""
+    st: Rec = {"id": new_id(), "run": r["id"], "target": tgt.tag,
                "prev": v_(g["version"]) if g["version"] else "", "state": "sent", "step": "", "error": "",
-               "why": why, "hold": hold, "at": now_iso(c), "digest": f"sha256:{tgt.sha256}" if tgt.sha256 else "",
-               "tries": tries}
+               "why": "fleet", "hold": True, "at": now_iso(c), "digest": f"sha256:{tgt.sha256}" if tgt.sha256 else ""}
     gw_set(c, g["slot"], st)
     return (g["slot"], "upd", upd_body(st))
 
@@ -341,7 +339,7 @@ def commit(c: Ctx, r: Rec, out: Out, rows: list[Rec]) -> Out:
 
 
 def ack(c: Ctx, slot: int, body: Rec) -> Out | None:
-    """`upd_ack` шлюза: записать итог; неудача доступного шлюза в ходе — откат набора; вне хода — повторы.
+    """`upd_ack` шлюза: записать итог; неудача шлюза в ходе — откат набора; вне хода — итог возврата.
     Незнакомое состояние (более новый выпуск линии) — пропуск. Запись не тронута — `None`: такт будить незачем."""
     with c.mem.lock:
         out = Out()
@@ -383,9 +381,9 @@ def ack(c: Ctx, slot: int, body: Rec) -> Out | None:
             elif state in FAILURES:
                 return rollback.begin(c, r, out, int(slot), reason or Reason(why="gateway", code=state))
         elif mine and r.get("state") == ROLLING_BACK:
-            if state in ("reverted", "revert_failed"):
+            if state in _JUDGED:
                 rollback.revert_answered(c, r, int(slot), state)
-        elif not st.get("run") or state in ("reverted", "revert_failed"):
+        elif state in _JUDGED:
             out.merge(outcome.outside_ack(c, slot, st, state, was=was, version=str(body.get("version") or "")))
         return out
 

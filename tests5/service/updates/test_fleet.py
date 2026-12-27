@@ -328,15 +328,15 @@ def test_the_releases_port_tells_a_running_fleet(make):
 
 
 def test_the_releases_port_tells_a_command_in_flight_outside_a_run(make):
-    """Команда шлюзу вне хода (следование) в пути — `in_flight`, хода при этом нет; шлюз ответил итогом — не в пути."""
-    u = _behind(make)
+    """Возврат шлюзу вне хода в пути — `in_flight`, хода при этом нет; шлюз ответил итогом — не в пути."""
+    u = _ahead(make)
     port = releases_port(u.st)
     assert port.in_flight() is False
     u.st.tick("updates.fleet")
-    sent = u.p.fleet.words("upd")
+    sent = u.p.fleet.words("upd_revert")
     assert len(sent) == 1
     assert (port.running(), port.in_flight()) == (False, True), "команда вне хода в пути, а порт её не видит"
-    upd_ack(u.st, 1, sent[0][1], "done", version=VERSION)
+    upd_ack(u.st, 1, sent[0][1], "reverted", version=VERSION)
     u.st.tick("updates.fleet")
     assert port.in_flight() is False
 
@@ -381,42 +381,15 @@ def test_a_removed_slot_leaves_the_fleet_on_the_next_tick(make):
     assert u.api.gateway(2) is None and [g.slot for g in u.api.gateways()] == [1]
 
 
-# ── догон вне хода ───────────────────────────────────────────────────────────
+# ── вне хода ─────────────────────────────────────────────────────────────────
 
-def _behind(make):
-    u = make(Gw(1, version=OLDER))
-    u.p.gh.add(OLDER)
-    u.p.gh.add(VERSION)
-    u.api.check()
-    return u
-
-
-def test_a_gateway_behind_a_server_updated_by_hand_follows_it_up_and_is_told_once(make):
-    """Хода не было, сервер новее шлюза (обновлён сам) — следование, как в 4.2.0: на проводе — команда вне хода
-    (`catchup`), итог — `evt_gateway_followed` вариантом `up`."""
-    u = _behind(make)
-    u.st.tick("updates.fleet")
-    sent = u.p.fleet.words("upd")
-    assert len(sent) == 1 and sent[0][1]["why"] == "catchup" and bare(sent[0][1]["target"]) == VERSION
-    assert sent[0][1]["hold"] is False, "следование держит прежнее, как шаг хода"
-    upd_ack(u.st, 1, sent[0][1], "done", version=VERSION)
-    u.st.tick("updates.fleet")
-    told = u.st.events.of("evt_gateway_followed")
-    assert [(e.variant, e.fields["slot"]["id"], e.fields["version"]) for e in told] == [("up", 1, VERSION)]
-    assert u.st.events.of("evt_gateway_caught_up") == []
-    u.st.tick("updates.fleet")
-    assert len(u.st.events.of("evt_gateway_followed")) == 1, "«шлюз последовал» сказано дважды"
-
-
-def test_a_gateway_follows_the_server_version_and_not_the_newest_release(make):
-    """Вне хода шлюз ведётся к версии сервера, а не к новейшему выпуску списка: новее сервера ведёт только ход."""
-    u = make(Gw(1, version=OLDER))
+def _ahead(make, *, usable: bool = True):
+    """Сервер вернулся откатом по снимку, шлюз новее его."""
+    u = make(Gw(1, version=NEWER, usable=usable))
     for v in (OLDER, VERSION, NEWER):
         u.p.gh.add(v)
     u.api.check()
-    u.st.tick("updates.fleet")
-    sent = u.p.fleet.words("upd")
-    assert [bare(b["target"]) for _s, b in sent] == [VERSION]
+    return u
 
 
 def test_a_server_version_missing_from_the_list_leads_no_gateway_and_says_so_once(make, caplog):
@@ -437,30 +410,17 @@ def test_a_server_version_missing_from_the_list_leads_no_gateway_and_says_so_onc
     assert len(lines) == 1 and VERSION in lines[0].getMessage()
 
 
-def test_a_failed_catchup_is_told_with_its_code_and_retried(make):
-    u = _behind(make)
-    u.st.tick("updates.fleet")
-    cmd = u.p.fleet.words("upd")[0][1]
-    upd_ack(u.st, 1, cmd, "failed", version=OLDER, why=FAIL)
-    u.st.tick("updates.fleet")
-    told = u.st.events.of("evt_gateway_catchup_failed")
-    assert [(e.variant, e.fields["reason"], e.fields["code"], e.fields["tries"]) for e in told] == \
-        [("retry", "gateway", "install", 1)]
-    step = u.api.gateway(1).step
-    assert step is not None and step.next_at is not None and step.final is False
-
-
-
-def test_a_gateway_ack_carries_reason_data_to_the_record_and_catchup_event(make):
-    u = _behind(make)
-    u.st.tick("updates.fleet")
-    cmd = u.p.fleet.words("upd")[0][1]
-    upd_ack(u.st, 1, cmd, "refused", version=OLDER, why={"c": "older", "k": "v9.0.1", "n": 3, "d": "DUMMY"})
+def test_a_gateway_ack_carries_reason_data_to_the_record_and_the_run_word(make):
+    u = _fleet(make, Gw(1))
+    _start(u)
+    slot, cmd = _step(u)
+    upd_ack(u.st, slot, cmd, "refused", version=VERSION, why={"c": "older", "k": "v9.0.1", "n": 3, "d": "DUMMY"})
     error = Store(u.st.kernel).gw(1)["error"]
     assert error == {"why": "gateway", "code": "older", "key": "v9.0.1", "n": 3, "detail": "DUMMY"}
     reason = u.api.gateway(1).step.error
     assert (reason.key, reason.n) == ("v9.0.1", 3)
-    (said,) = u.st.events.of("evt_gateway_catchup_failed")
+    u.st.tick("updates.fleet")
+    said = u.st.events.of("evt_softwareUpdate_fleet_progress")[-1]
     assert {k: said.fields[k] for k in ("reason", "code", "key", "os")} == {
         "reason": "gateway", "code": "older", "key": "v9.0.1", "os": "DUMMY"}
     assert "generation" not in said.fields
@@ -483,33 +443,20 @@ def test_a_gateway_generation_failure_carries_its_number_through_rollback(make):
     assert (final.variant, final.fields["code"], final.fields["generation"]) == ("rolled_back", "generation", 3)
 
 
-def test_the_catchup_retry_by_button_goes_on_the_next_tick(make):
-    u = _behind(make)
+@pytest.mark.parametrize("press", ["gateway", "screen"])
+def test_the_retry_without_a_run_wakes_the_tick_for_the_return(make, press):
+    u = _ahead(make)
     u.st.tick("updates.fleet")
-    upd_ack(u.st, 1, u.p.fleet.words("upd")[0][1], "failed", version=OLDER, why=FAIL)
+    upd_ack(u.st, 1, u.p.fleet.words("upd_revert")[0][1], "revert_failed", version=NEWER, why={"c": "revert"})
     u.st.tick("updates.fleet")
-    n = len(u.p.fleet.words("upd"))
-    u.api.fleet_gw_retry(1)
-    assert "updates.fleet" in u.st.sched.woken() or ("wake", "updates.fleet", 0, 0) in u.st.sched.requests
+    u.st.sched.run_woken()
+    assert (u.api.fleet_gw_retry(1) if press == "gateway" else u.api.fleet_retry()) is None
+    assert "updates.fleet" in u.st.sched.woken(), "повтор возврата не разбудил такт"
     u.st.tick("updates.fleet")
-    assert len(u.p.fleet.words("upd")) == n + 1, "догон по кнопке ждал срока повтора"
+    assert len(u.p.fleet.words("upd_revert")) == 2
 
 
-def test_the_retry_without_a_run_wakes_the_tick_for_the_catchups(make):
-    """«Повторить» на старом итоге, когда хода уже нет: сброшенные догоны идут следующим тактом, а не сроком."""
-    u = _behind(make)
-    u.st.tick("updates.fleet")
-    upd_ack(u.st, 1, u.p.fleet.words("upd")[0][1], "failed", version=OLDER, why=FAIL)
-    u.st.tick("updates.fleet")
-    n = len(u.p.fleet.words("upd"))
-    assert u.api.fleet_retry() is None
-    assert "updates.fleet" in u.st.sched.woken() or ("wake", "updates.fleet", 0, 0) in u.st.sched.requests, \
-        "повтор без хода не разбудил такт"
-    u.st.tick("updates.fleet")
-    assert len(u.p.fleet.words("upd")) == n + 1, "сброшенный догон ждал срока повтора"
-
-
-def test_the_catchup_retry_is_refused_during_a_run_and_when_nothing_to_retry(make):
+def test_the_gateway_retry_is_refused_during_a_run_and_when_nothing_to_retry(make):
     u = _fleet(make, Gw(1))
     e = refused(u.api.fleet_gw_retry, 1)
     assert e.data["why"] == "nothing"
@@ -519,30 +466,28 @@ def test_the_catchup_retry_is_refused_during_a_run_and_when_nothing_to_retry(mak
 
 
 def test_no_new_command_goes_while_an_installation_is_in_progress(make):
-    """Пока замок установки занят (в том числе ходом переходного пакета), такт догона не шлёт — ждёт конца."""
-    u = _behind(make)
+    """Пока замок установки занят (в том числе ходом переходного пакета), новых команд шлюзам нет — такт ждёт конца."""
+    u = _ahead(make)
     host_state(u.p, busy=True)
     u.st.tick("updates.fleet")
-    assert u.p.fleet.words("upd") == [], "команда догона ушла посреди установки"
+    assert u.p.fleet.said == [], "возврат ушёл посреди установки"
     host_state(u.p, busy=False)
     u.st.tick("updates.fleet")
-    assert len(u.p.fleet.words("upd")) == 1
+    assert len(u.p.fleet.words("upd_revert")) == 1
 
 
 def test_installation_unknown_sends_no_new_command(make):
-    u = _behind(make)
+    u = _ahead(make)
     u.p.host.reset("update.state").refuse("update.state", "failed", why="exit")
     try:
         u.st.tick("updates.fleet")
     except Exception:                                    # отказ такта — строка журнала планировщика
         pass
-    assert u.p.fleet.words("upd") == [], "не узнать занятость — прочитано как «свободен»"
+    assert u.p.fleet.said == [], "не узнать занятость — прочитано как «свободен»"
 
 
-def test_a_gateway_of_another_line_is_not_caught_up(make):
-    u = make(Gw(1, version=OLDER, usable=False))
-    u.p.gh.add(VERSION)
-    u.api.check()
+def test_a_gateway_of_another_line_is_not_led(make):
+    u = _ahead(make, usable=False)
     u.st.tick("updates.fleet")
     assert u.p.fleet.said == []
 
@@ -561,7 +506,7 @@ def test_the_contract_names_no_version_of_one_role_in_a_release():
     """Каждый выпуск — всему парку: в плане нет ни версии сервера в цели, ни признака «цель меняет шлюзы», у шлюза
     набора — версии агента в выпуске; к чему шлюз ведётся, называют выпуск набора и цель хода."""
     assert {f.name for f in dataclasses.fields(Plan)} == \
-        {"release", "tag", "body", "server", "settled", "wait", "expect", "blocked", "obstacles"}
+        {"release", "tag", "body", "goal", "server", "settled", "wait", "expect", "blocked", "obstacles"}
     assert {f.name for f in dataclasses.fields(FleetGw)} == \
         {"slot", "version", "online", "active", "release", "participant", "step"}
 

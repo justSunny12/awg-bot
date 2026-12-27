@@ -1,25 +1,27 @@
-"""outside.py — шлюзы вне хода: удержание прошлого хода, догон и следование, суждение «посреди своей команды»
+"""outside.py — шлюзы вне хода: удержание прошлого хода, возврат вслед за сервером, суждение «посреди своей команды»
 (приветствие — `hello`, итог команды — `outcome`).
 
-Вне хода набор ведётся по выпуску набора — версии сервера из сохранённого списка (её в списке нет — выпуск, удалённый с
-GitHub, сервер на нём по базе хотфикса — шлюзов не ведём, строка журнала раз на значение): шлюз-участник ниже неё
-получает команду — догон (пропустил ход, выпуск которого стоит) или следование (сервер сменил версию сам: ручное
-обновление). Версия парка — версия сервера, и ведение идёт в обе стороны: участник на связи новее выпуска набора (сервер
-вернулся откатом по снимку) получает `upd_revert{to}` — номер записи с удержанием, иначе новый; запись `reverting`,
-`why=back`. Намерение отдельно не хранится: факт «на связи и новее выпуска набора» судит такт, его будит приветствие.
-Ветка стоит раньше фиксации чужого удержания: возвращённая база несёт удержание хода, которого уже нет, а `upd_commit`
-снял бы у шлюза источник возврата. Шаг хода, который его больше не ведёт (`leads`), занимает шлюз, как любая команда, —
-до ответа или до срока, но молчание на него не «не обновился… повторю»: повтора не будет, запись сбрасывается строкой
-журнала, и шлюз ведётся по фактам. Итог возврата — что раньше: ответ `reverted` или приветствие версией цели; не
-вернулся — слово администратору, самоповтора нет (до «🔁 Повторить» у шлюза); отказ «занят» итогом не считается, пока не
-кончились повторы по срокам догона. По одному, резервные первыми, как в ходе: пока шлюз посреди своей команды (шаг в
-пути или сданный в сессию возврат — вслед за сервером или из удержания после отката хода), новых не начинаем — на связи
-он или нет: сессия рвётся ровно тогда, когда установщик шлюза останавливает его агент. Без сессии очередь держится не
-дольше `LOST_AFTER_S` от обрыва (отметка `off_since`); по сроку — отметка `freed`, команду получает следующий, а шлюз,
+Вперёд шлюз ведёт только ход: обновление одного хоста мимо него шло бы без возврата остальных. Шлюз ниже сервера (сервер
+обновили с терминала, шлюз поставлен прежним набором) ждёт хода к версии сервера — его начинает администратор
+(`ready.level`).
+
+Вниз — сразу: версия парка — версия сервера (выпуск набора из сохранённого списка; её в списке нет — выпуск, удалённый с
+GitHub, сервер на нём по базе хотфикса — шлюзов не ведём, строка журнала раз на значение), и участник на связи новее неё
+(сервер вернулся откатом по снимку) получает `upd_revert{to}` — номер записи с удержанием, иначе новый; запись
+`reverting`, `why=back`. Намерение отдельно не хранится: факт «на связи и новее выпуска набора» судит такт, его будит
+приветствие. Ветка стоит раньше фиксации чужого удержания: возвращённая база несёт удержание хода, которого уже нет, а
+`upd_commit` снял бы у шлюза источник возврата. Шаг хода, который его больше не ведёт (`leads`), занимает шлюз, как любая
+команда, — до ответа или до срока; промолчал весь срок — запись сбрасывается строкой журнала, и шлюз ведётся по фактам.
+Итог возврата — что раньше: ответ `reverted` или приветствие версией цели; не вернулся — слово администратору,
+самоповтора нет (до «🔁 Повторить» у шлюза); отказ «занят» итогом не считается, пока не кончились повторы по срокам
+(`outcome.RETRY_S`). По одному, резервные первыми, как в ходе: пока шлюз посреди своей команды (шаг в пути или сданный в
+сессию возврат — вслед за сервером или из удержания после отката хода), новых не начинаем — на связи он или нет: сессия
+рвётся ровно тогда, когда установщик шлюза останавливает его агент. Без сессии очередь держится не дольше
+`LOST_AFTER_S` от обрыва (отметка `off_since`); по сроку — отметка `freed`, команду получает следующий, а шлюз,
 вернувшись, сдаёт свой ответ, как прежде. По тому же «посреди своей команды» (`_away`) — отказ начать ход (`ready`),
 будильник закрытия сессии (`away`), надобность такта и порт довоза I1 (`in_flight`, со сроком — запись с `freed` не держит).
-После неудавшегося отката набор стоит до «🔁 Повторить»: новых команд нет (приветствие повторяет лишь команду вне хода,
-по которой ждёт ответа), обрывы и сроки не отмечаются — шлюз посреди своей команды держит довоз I1 до ответа или «🔁
+После неудавшегося отката набор стоит до «🔁 Повторить»: новых команд нет (приветствие повторяет лишь возврат, по
+которому ждёт ответа), обрывы и сроки не отмечаются — шлюз посреди своей команды держит довоз I1 до ответа или «🔁
 Повторить». Пока идёт установка — новых тоже не начинаем. Исключение — сам возврат
 из удержания после отката хода: его шлюз получает сразу, как вышел на связь, никого не ожидая (путь к доказанному
 состоянию без сети, как шаги отката хода, — так же в 4.2.0); сданный — держит очередь, как любая команда. Удержание
@@ -30,8 +32,7 @@ GitHub, сервер на нём по базе хотфикса — шлюзов
 шлюза после неудавшегося отката (`kept`), сервер не ведёт, но фиксирует (`leftover`), как только шлюз не новее выпуска
 набора: в такте, зафиксировавшем ход (`order.commit`), и по приветствию; пока шлюз новее — это его источник возврата.
 Итог отката хода, сменившегося другим («не вернулся»), снимается вместе с ходом: шлюз снова ведётся вниз. Сданная
-фиксация будит такт (`tick.process`): отставший шлюз получает догон сразу. Наставший срок повтора у шлюза на выпуске
-набора или новее его снимается: повторять нечего, а несданный срок держал бы такт.
+фиксация будит такт (`tick.process`): занятый ею шлюз свободен, и очередь идёт дальше.
 """
 from __future__ import annotations
 
@@ -40,8 +41,8 @@ import logging
 from awgbot.agent.updates import _aim as aim
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (IN_FLIGHT, LOST_AFTER_S, NO_ANSWER, REVERT_NO_ANSWER, Out, Rec, Send,
-                                                due, new_id, now_iso, silent, since, unhold, v_, why_rec)
+from awgbot.agent.updates._fleet.common import (IN_FLIGHT, LOST_AFTER_S, REVERT_NO_ANSWER, Out, Rec, Send, due,
+                                                new_id, now_iso, silent, since, unhold, v_, why_rec)
 from awgbot.agent.updates._fleet.outcome import outside_ack
 from awgbot.agent.updates._fleet.state import gw, gw_set, run
 from awgbot.agent.updates.github.release import Release, parse_version
@@ -83,9 +84,8 @@ def _away(st: Rec) -> bool:
 
 
 def leads(st: Rec, r: Rec) -> bool:
-    """Ведёт ли ещё команду записи тот, кто её дал: команда вне хода — да; шаг хода — пока его ход последний и идёт или
-    зафиксирован. Одно суждение приветствию (повторять ли шаг) и суду срока."""
-    return not st.get("run") or (st["run"] == r.get("id") and r.get("state") in (RUNNING, DONE))
+    """Ведёт ли ещё шаг записи его ход: он последний и идёт. Зафиксированный ход шагов в пути не оставляет."""
+    return bool(st.get("run")) and st["run"] == r.get("id") and r.get("state") == RUNNING
 
 
 def in_flight(c: Ctx) -> bool:
@@ -118,10 +118,10 @@ def _held_away(c: Ctx, slot: int, st: Rec) -> bool:
 
 
 def _waiting(c: Ctx, st: Rec) -> bool:
-    """У шлюза есть ожидание: команда в пути или откат, удержание, несданное слово, наступивший срок повтора."""
+    """У шлюза есть ожидание: команда в пути или откат, удержание, несданное слово, наступивший срок повтора возврата."""
     if st.get("state") in IN_FLIGHT + ("reverting",) or st.get("hold") or st.get("pending"):
         return True
-    return bool(st.get("next_at")) and not st.get("final") and due(c, str(st["next_at"]))
+    return bool(st.get("next_at")) and due(c, str(st["next_at"]))
 
 
 def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
@@ -130,7 +130,6 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
     rel = aim.release(c)
     want = aim.release_of(c, rel) if rel else None
     _unlisted(c, rel if rel and want is None else "")
-    missed = r.get("state") == DONE and str(r.get("tag") or "") == rel
     rows = each()
     held = busy
     for g in rows:
@@ -153,14 +152,9 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             out.merge(outside_ack(c, g["slot"], st, "revert_failed", was="reverting"))
             continue
         if st.get("state") in IN_FLIGHT and silent(c, st, g):
-            if not leads(st, r):
-                st["state"] = ""
-                gw_set(c, g["slot"], st)
-                log.info("набор: шлюз слота %s не ответил на шаг хода, который его больше не ведёт, — шаг снят",
-                         g["slot"])
-                continue
-            st["error"] = why_rec(NO_ANSWER)
-            out.merge(outside_ack(c, g["slot"], st, "failed", NO_ANSWER))
+            st["state"] = ""
+            gw_set(c, g["slot"], st)
+            log.info("набор: шлюз слота %s не ответил на шаг хода, который его больше не ведёт, — шаг снят", g["slot"])
             continue
         if _away(st):
             held = True                                   # шаг в пути или сданный возврат любого вида — по одному
@@ -177,9 +171,6 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
             if not held and _ready(c, st, want):
                 out.send.append(_back(c, g, st, want))
                 held = True
-            elif st.get("why") != "back" and st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
-                st["next_at"] = ""                        # срок прежнего догона — не о возврате, такт не держит
-                gw_set(c, slot, st)
             continue
         if st.get("hold") and st.get("run"):
             if st["run"] == r.get("id") and r.get("state") == DONE:
@@ -222,23 +213,9 @@ def outside(c: Ctx, r: Rec, out: Out, busy: bool, each: plan.Rows) -> Out:
         if left is not None:
             out.send.append(left)
             continue
-        if ver >= want.version:                           # на выпуске набора (новее — ветка возврата выше)
-            if st.get("next_at") and not st.get("final") and due(c, str(st["next_at"])):
-                st["next_at"] = ""                        # повторять нечего — срок такт не держит
-                gw_set(c, slot, st)
-            continue
-        if st.get("state") == "done" and st.get("target") == want.tag:
-            continue                                      # ответил «done» — версию скажет его приветствие
-        if st.get("target") and st.get("target") != want.tag and not st.get("run"):
-            st.update(tries=0, next_at="", final=False)   # цель сменилась: прежние неудачи — не о ней
+        if st.get("next_at") and due(c, str(st["next_at"])):
+            st["next_at"] = ""                            # возвращать больше не с чего — срок такт не держит
             gw_set(c, slot, st)
-        if st.get("final") or not due(c, str(st.get("next_at") or "")) or held:
-            continue
-        from awgbot.agent.updates._fleet.order import command
-        same = not st.get("run") and st.get("target") == want.tag
-        why = "catchup" if missed else "follow"
-        out.send.append(command(c, {}, g, want, why=why, hold=False, tries=int(st.get("tries") or 0) if same else 0))
-        held = True
     return out
 
 
@@ -291,7 +268,7 @@ def _back(c: Ctx, g: Rec, st: Rec, want: Release) -> Send:
     rec: Rec = {"id": str(st["id"]) if keep else new_id(), "run": "", "target": want.tag,
                 "prev": v_(g["version"]) if g["version"] else "", "state": "reverting", "step": "", "error": "",
                 "why": "back", "hold": False, "at": now_iso(c), "digest": "", "pending": "upd_revert",
-                "tries": int(st.get("tries") or 0) if same else 0, "next_at": "", "final": False}
+                "tries": int(st.get("tries") or 0) if same else 0, "next_at": ""}
     if st.get("hold") or st.get("kept"):
         rec["kept"] = st.get("kept") or st["id"]          # не вернётся — прежнее у него останется
     gw_set(c, g["slot"], rec)
@@ -301,7 +278,7 @@ def _back(c: Ctx, g: Rec, st: Rec, want: Release) -> Send:
 
 def delivered(c: Ctx, slot: int, what: str, body: Rec) -> bool:
     """Слово сдано в сессию: фиксация снимает удержание, откат больше не ждёт повтора. Ответ — снято ли удержание:
-    тогда шлюзу, отставшему от выпуска набора, пора догон, и такт будится."""
+    тогда такт будится — ведение шлюза идёт дальше по фактам."""
     with c.mem.lock:
         st = gw(c, slot)
         led = what == "upd_commit" and not st.get("hold") and st.get("kept") or st.get("id")

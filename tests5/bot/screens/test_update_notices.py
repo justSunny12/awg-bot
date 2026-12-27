@@ -45,7 +45,8 @@ def _shot(sid: str, title: str, run: Build) -> Shot:
 
 
 ADDED: set[str] = set()
-REMOVED: set[str] = set()
+# вперёд шлюз ведёт только ход: догона вне его и слов о нём нет
+REMOVED = {"adm.ev.fleet.catchup", "adm.ev.fleet.catchup_failed", "adm.ev.fleet.catchup_given_up", "adm.ev.fleet.followed_up"}
 SHOTS = (
     _shot("adm.ev.upd_available", "такт проверки выпусков",
           _emit(ev.evt_softwareUpdate_available, version=TARGET, installed=NOW, body=CHANGES)),
@@ -53,12 +54,6 @@ SHOTS = (
           _emit(ev.evt_softwareUpdate_applied, version=TARGET, body=CHANGES)),
     _shot("adm.ev.upd_failed", "старт после самообновления",
           _emit(ev.evt_softwareUpdate_not_applied, version=TARGET, installed=NOW)),
-    _shot("adm.ev.fleet.catchup", "шлюз вышел на связь", _emit(ev.evt_gateway_caught_up, **PLACE)),
-    _shot("adm.ev.fleet.catchup_failed", "шлюз вышел на связь",
-          _emit(ev.evt_gateway_catchup_failed, "retry", **PLACE, reason="gateway", code="fetch", tries=1)),
-    _shot("adm.ev.fleet.catchup_given_up", "шлюз вышел на связь",
-          _emit(ev.evt_gateway_catchup_failed, "final", **PLACE, reason="gateway", code="fetch", tries=4)),
-    _shot("adm.ev.fleet.followed_up", "сервер AWG обновили мимо кнопки", _emit(ev.evt_gateway_followed, "up", **PLACE)),
     # вне хода: откат сторожем посреди хода говорит ещё и живое сообщение хода — его вид у эталонов хода
     _shot("adm.ev.fleet.server_rolled_back", "старт после отката сторожем",
           _emit(ev.evt_softwareUpdate_rolled_back, version=TARGET, prev=NOW, window=600,

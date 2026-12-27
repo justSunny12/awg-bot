@@ -1,6 +1,6 @@
 """Минута вернувшемуся шлюзу — одна на срок команды: считается от первой сессии, застигнутой тактом после срока
-ответа, и новыми сессиями не двигается; новый срок команды — новая минута. Рядом — наставший срок повтора у шлюза,
-которому догонять уже нечего, снимается.
+ответа, и новыми сессиями не двигается; новый срок команды — новая минута. Рядом — наставший срок повтора возврата у
+шлюза, которому возвращаться уже неоткуда, снимается.
 
 Цена ошибки: шлюз, чья сессия рвётся раньше минуты, держит ход, откат или очередь вне хода без конца (чтение службы
 хоста раз в такт); срок повтора, которому нечего повторять, держит такт набора навсегда.
@@ -45,14 +45,14 @@ def test_own_step_in_a_run_with_short_sessions_is_judged(make):
 def test_a_command_outside_the_run_with_short_sessions_fails_once(make):
     u = _outside(make, T0)
     _short(u, 4)
-    got = u.st.events.of("evt_gateway_catchup_failed")
-    assert [(e.variant, e.fields["reason"]) for e in got] == [("retry", "gw_no_answer")]
+    got = u.st.events.of("evt_gateway_revert_failed")
+    assert [(e.variant, e.fields["reason"]) for e in got] == [("back", "gw_revert_no_answer")]
 
 
 def test_a_foreign_command_with_short_sessions_stops_holding_the_run(make):
     u = _fleet(make, Gw(1))
     assert u.api.fleet_start("v" + NEWER)
-    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "follow", "target": "v" + NEWER,
+    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "r0", "why": "fleet", "target": "v" + NEWER,
                                   "prev": "v" + VERSION, "state": "sent", "at": moment(T0 - timedelta(minutes=45))})
     _short(u, 4)
     assert u.p.fleet.order() == [1], "чужая команда шлюза с короткими сессиями держит ход"
@@ -87,11 +87,11 @@ def test_the_second_session_neither_cuts_nor_restarts_the_minute(make):
     u.st.clock.shift(seconds=30)
     gw.since = u.st.clock.now()
     u.st.tick(JOB)
-    assert _variants(u, "evt_gateway_catchup_failed") == [], "вторая сессия обрезала минуту"
+    assert _variants(u, "evt_gateway_revert_failed") == [], "вторая сессия обрезала минуту"
     u.st.clock.shift(seconds=31)
     gw.since = u.st.clock.now()
     u.st.tick(JOB)
-    assert _variants(u, "evt_gateway_catchup_failed") == ["retry"], "новая сессия начала минуту заново"
+    assert _variants(u, "evt_gateway_revert_failed") == ["back"], "новая сессия начала минуту заново"
 
 
 def test_a_new_term_of_the_command_gives_a_new_minute(make):
@@ -153,29 +153,28 @@ def test_a_session_moment_unknown_is_judged_by_the_term_alone(make, opened):
 # ── срок повтора, которому нечего повторять ──────────────────────────────────
 
 def _due_retry(make, version: str):
+    """«Занятый» шлюз ждал повтора возврата, срок настал."""
     u = _fleet(make, Gw(1, version=version, since=LONG_AGO))
     u.api.check()
     store = Store(u.st.kernel)
-    store.gw_put(1, {"id": "c1", "run": "", "why": "catchup", "target": "v" + VERSION, "prev": "v" + OLDER,
-                     "state": "failed", "tries": 1, "final": False, "at": moment(T0 - timedelta(hours=1)),
+    store.gw_put(1, {"id": "c1", "run": "", "why": "back", "target": "v" + VERSION, "prev": "v" + NEWER,
+                     "state": "", "tries": 1, "at": moment(T0 - timedelta(hours=1)),
                      "next_at": moment(T0 - timedelta(minutes=1))})
     u.st.tick(JOB)
     return u, store
 
 
-def test_a_due_retry_of_a_gateway_newer_than_the_release_turns_into_a_revert(make):
-    """Шлюз новее выпуска набора с наставшим сроком прежнего догона: догон не повторяется, шлюз ведётся вниз, срок
-    догона не переживает запись возврата."""
+def test_a_due_retry_of_a_gateway_still_newer_sends_the_revert_and_keeps_the_count(make):
     u, store = _due_retry(make, NEWER)
-    assert u.p.fleet.words("upd") == [], "шлюзу новее выпуска ушёл догон"
-    [(slot, body)] = u.p.fleet.words("upd_revert")
+    [(slot, body)] = u.p.fleet.said and u.p.fleet.words("upd_revert")
     assert slot == 1 and body["to"] == "v" + VERSION
     st = store.gw(1)
-    assert (st["state"], st["why"], st["next_at"]) == ("reverting", "back", ""), "срок догона пережил возврат"
+    assert (st["state"], st["next_at"], st["tries"]) == ("reverting", "", 1)
 
 
-def test_a_due_retry_of_a_gateway_already_there_is_dropped(make):
-    u, store = _due_retry(make, VERSION)
+@pytest.mark.parametrize("version", [VERSION, OLDER], ids=["there", "below"])
+def test_a_due_retry_of_a_gateway_with_nothing_to_return_from_is_dropped(make, version):
+    u, store = _due_retry(make, version)
     assert u.p.fleet.said == [], "шлюзу на месте ушла команда"
     assert store.gw(1)["next_at"] == "", "наставший срок повтора не снят"
     reads = len(u.p.host.calls_of("update.state"))

@@ -19,7 +19,6 @@ from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
 from awgbot.render import events, fleet, migration, updates
 from awgbot.render.gateway import join, why
-from awgbot.render.gateway.server import RETRY_WORDS
 
 TZ = timezone(timedelta(hours=3))
 SLOT = {"id": 3, "name": "Дача"}
@@ -196,35 +195,28 @@ def test_a_whole_fleet_that_stayed_fits_the_message():
     assert f" {62 - fleet.STAYED_SHOWN} " in more, "не названные вместе с пропустившими откат не посчитаны"
 
 
-def _catchup(variant: str, **extra: object) -> str:
-    return _shown(ev.evt_gateway_catchup_failed, variant,
-                  {"slot": SLOT, "version": "5.0.1", "tries": 1 if variant == "retry" else 4, **extra})
+def _not_back(variant: str, **extra: object) -> str:
+    return _shown(ev.evt_gateway_revert_failed, variant, {"slot": SLOT, "version": "5.0.1", "prev": "5.0.0", **extra})
 
 
-@pytest.mark.parametrize("variant", ["retry", "final"])
+@pytest.mark.parametrize("variant", ["run", "back"])
 @pytest.mark.parametrize("code,key,n", [("older", "v5.0.2", 0), ("generation", "", 3), ("fetch", "", 0)])
-def test_catchup_failure_names_the_gateway_code_by_its_words_and_the_system_text_apart(variant, code, key, n):
-    said = _catchup(variant, reason="gateway", code=code, key=key, generation=n, os="DUMMY <disk>&")
-    head, detail = said.split("\n")
-    assert why.upd_why(code, key, n) in head, "слова кода шлюза — не из таблицы `why.UPD`"
-    assert "gateway" not in head and code not in head, "код вместо слов"
-    assert "DUMMY &lt;disk&gt;&amp;" in detail and "DUMMY" not in head, "текст системы — не отдельной строкой"
+def test_not_back_names_the_gateway_code_by_its_words_and_the_system_text_apart(variant, code, key, n):
+    said = _not_back(variant, reason="gateway", code=code, key=key, generation=n, os="DUMMY <disk>&")
+    [head] = [x for x in said.split("\n") if why.upd_why(code, key, n) in x]
+    [detail] = [x for x in said.split("\n") if "DUMMY" in x]
+    assert "gateway" not in head and "DUMMY" not in head, "код вместо слов или текст системы — не отдельной строкой"
+    assert "DUMMY &lt;disk&gt;&amp;" in detail
 
 
-def test_catchup_retry_names_when_and_final_does_not():
-    retry = _catchup("retry", reason="gateway", code="fetch")
-    final = _catchup("final", reason="gateway", code="fetch")
-    assert RETRY_WORDS[0] in retry and not any(w in final for w in RETRY_WORDS)
+@pytest.mark.parametrize("variant", ["run", "back"])
+def test_not_back_of_another_reason_takes_the_words_of_the_run(variant):
+    assert fleet.WHY["gw_revert_no_answer"] in _not_back(variant, reason="gw_revert_no_answer")
 
 
-@pytest.mark.parametrize("variant", ["retry", "final"])
-def test_catchup_failure_of_another_reason_takes_the_words_of_the_run(variant):
-    assert fleet.WHY["gw_no_answer"] in _catchup(variant, reason="gw_no_answer")
-
-
-@pytest.mark.parametrize("variant", ["retry", "final"])
+@pytest.mark.parametrize("variant", ["run", "back"])
 def test_an_unknown_gateway_code_is_the_general_phrase_with_the_code(variant):
-    got = _catchup(variant, reason="gateway", code="future_code")
+    got = _not_back(variant, reason="gateway", code="future_code")
     assert fleet.WHY["gateway"] in got and "<code>future_code</code>" in got
 
 

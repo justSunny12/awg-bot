@@ -20,7 +20,7 @@ import pytest
 from awgbot.bot.events import compose
 from awgbot.bot.events.reads import Extras
 from awgbot.proto import events as ev
-from awgbot.render import chat, fleet, updates
+from awgbot.render import fleet, updates
 from tests5.bot.events._kit import event, sample_fields
 
 UTC = timezone.utc
@@ -88,11 +88,8 @@ def test_not_applied_names_both_versions_and_the_journal_of_the_self_update():
 # ── кнопки, которые называют слова ──────────────────────────────────────────
 
 FAMILY = (
-    (ev.evt_gateway_catchup_failed, "retry", {"slot": SLOT, "reason": "gateway", "code": "fetch", "tries": 1}),
-    (ev.evt_gateway_catchup_failed, "final", {"slot": SLOT, "reason": "gateway", "code": "fetch", "tries": 4}),
-    (ev.evt_gateway_caught_up, "", {"slot": SLOT}),
-    (ev.evt_gateway_followed, "up", {"slot": SLOT}),
     (ev.evt_gateway_followed, "down", {"slot": SLOT}),
+    (ev.evt_gateway_followed, "down", {"slot": SLOT, "server": "1.2.4"}),
     (ev.evt_gateway_revert_failed, "run", {"slot": SLOT, "reason": "gw_revert_no_answer", "prev": "1.2.3"}),
     (ev.evt_gateway_revert_failed, "back", {"slot": SLOT, "reason": "gateway", "code": "revert", "prev": "1.2.3"}),
     (ev.evt_softwareUpdate_rolled_back, "", {}),
@@ -104,17 +101,12 @@ FAMILY = (
 )
 
 
-@pytest.mark.parametrize("kind,variant,fields", FAMILY, ids=[f"{k}.{v}" for k, v, _ in FAMILY])
+@pytest.mark.parametrize("kind,variant,fields", FAMILY, ids=[f"{k}.{v}-{n}" for n, (k, v, _) in enumerate(FAMILY)])
 def test_every_button_the_words_name_is_under_the_notice_or_on_the_updates_screen(kind, variant, fields):
     note = _note(kind, variant, **fields)
     elsewhere = note.text.replace(fleet.PLACE, "")
     assert _named(elsewhere) <= _buttons(note), "слова называют кнопку, которой под уведомлением нет"
     assert "раздел" not in note.text, "место названо не путём экрана"
-
-
-def test_the_last_catchup_failure_says_where_to_retry_after_the_notice_is_hidden():
-    note = _note(ev.evt_gateway_catchup_failed, "final", slot=SLOT, reason="gateway", code="fetch", tries=4)
-    assert fleet.PLACE in note.text and _named(note.text.replace(fleet.PLACE, "")) == _buttons(note) - {chat.HIDE}
 
 
 def test_both_not_back_words_lead_to_the_updates_screen_or_the_button_of_the_whole_fleet():

@@ -14,7 +14,7 @@ from awgbot.agent.updates.model import Blocked, GwStep, Reason
 from awgbot.render.settings import updates as words
 from tests5.bot._entry import WHEN
 from tests5.bot.settings._stand import stand
-from tests5.bot.settings.test_updates import AIM, FOUND, IDLE, OPEN, PLAN, ROOT, SERVED, _datas, answers, gw, run
+from tests5.bot.settings.test_updates import AIM, FOUND, IDLE, LEVEL, OPEN, PLAN, ROOT, SERVED, _datas, answers, gw, run
 
 JUST = (WHEN - timedelta(seconds=30)).isoformat()
 BLOCKED = replace(AIM, blocked=Blocked(why="migration_generation", tag="v5.0.1", generation=2, release_generation=3))
@@ -23,7 +23,7 @@ BLOCKED = replace(AIM, blocked=Blocked(why="migration_generation", tag="v5.0.1",
 def not_back(run_id: str):
     return gw(1, "5.0.1", step=GwStep(run=run_id, target="v5.0.0" if not run_id else "v5.0.1", prev="v5.0.1" if not run_id
                                       else "v5.0.0", state="revert_failed", step="", error=Reason(why="gateway"),
-                                      why="fleet" if run_id else "back", hold=False, tries=0, next_at=None, final=False))
+                                      why="fleet" if run_id else "back", hold=False))
 
 
 def _mine(h) -> list[str]:
@@ -32,7 +32,7 @@ def _mine(h) -> list[str]:
 
 @pytest.mark.parametrize("the_run, state, plan, fleet, want", [
     (run("rolled_back"), FOUND, BLOCKED, [], []),                    # под потолком переезда цели повтора нет
-    (run("rollback_failed"), IDLE, PLAN, [], ["upd:retry"]),         # сервер остался на выпуске хода: новее ничего нет
+    (run("rollback_failed"), IDLE, LEVEL, [], ["upd:retry"]),        # сервер остался на выпуске хода: новее ничего нет
     (None, IDLE, PLAN, [not_back("")], ["upd:retry"]),               # не вернулся вслед за сервером
     (run("done"), IDLE, PLAN, [not_back("7")], []),                  # итог прежнего хода: повторять нечего
 ])

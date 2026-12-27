@@ -17,7 +17,7 @@ import pytest
 
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
-from awgbot.agent.updates.model import (POLL_SCHEDULE, Blocked, Checked, FleetGw, GwStep, Installed, Obstacle, ObstacleWhy, Plan, Reason, Run,
+from awgbot.agent.updates.model import (POLL_SCHEDULE, Blocked, Checked, FleetGw, GwStep, Installed, Obstacle, ObstacleWhy, Plan, Run,
                                         Skipped, UpdatesState)
 from awgbot.bot.callbacks import SetCB, UpdateCB
 from awgbot.bot.keyboards.settings import fleet
@@ -35,8 +35,10 @@ NOW = "2026-11-01T11:58:00+00:00"
 IDLE = UpdatesState(available="", muted=False, checked=NOW, skipped=[])
 FOUND = replace(IDLE, available="v5.0.1")
 HAS = Installed(version="5.0.0", digest="sha256:" + "ab" * 32, release_build=True, generation=1)
-PLAN = Plan(release="v5.0.0", tag="", body="", server="5.0.0", settled=True, wait=None, expect=None, blocked=None, obstacles=[])
-AIM = replace(PLAN, tag="v5.0.1", body="DUMMY changes")
+PLAN = Plan(release="v5.0.0", tag="", body="", goal="", server="5.0.0", settled=True, wait=None, expect=None, blocked=None, obstacles=[])
+AIM = replace(PLAN, tag="v5.0.1", body="DUMMY changes", goal="v5.0.1")
+LEVEL = replace(PLAN, goal="v5.0.0")                       # есть шлюзы ниже сервера, выпуска новее нет
+LEVEL_FIRST = replace(AIM, goal="v5.0.0")                  # и выпуск новее есть
 OPEN = SetCB(sec=kb.UPDATES)
 ROOT = "updates"
 
@@ -50,12 +52,6 @@ def run(state: str, tag: str = "v5.0.1", **kw) -> Run:
     return Run(**{"id": "7", "tag": tag, "prev": "v5.0.0", "state": state, "at": NOW, "steps": [], "undo": 0, "n": 0,
                   "total": 2, "failed_main": False, "failed_slot": None, "reason": None, "revert_failed_main": False,
                   "revert_failed": [], "reason_main": None, "main_undone": False, "server_step": None, **kw})
-
-
-def gave_up(slot: int) -> FleetGw:
-    step = GwStep(run="", target="v5.0.0", prev="v4.9.0", state="failed", step="", error=Reason(why="gw_no_answer"),
-                  why="catchup", hold=False, tries=3, next_at=None, final=True)
-    return gw(slot, "4.9.0", step=step)
 
 
 def answers(*, state=IDLE, plan=PLAN, the_run=None, fleet=(), checked=Checked(target=None, failed=False)):
@@ -130,16 +126,28 @@ async def test_one_button_at_most(sockdir, the_run, state, want):
                         "go": [UpdateCB(action=fleet.BEGIN, tag="v5.0.1").pack()], "": []}[want])
 
 
-@pytest.mark.parametrize("state, plan, want", [
-    (FOUND, AIM, UpdateCB(action=fleet.BEGIN, tag="v5.0.1").pack()),     # ход к новому выпуску берёт и отставший шлюз
-    (IDLE, PLAN, UpdateCB(action=fleet.RETRY).pack()),                    # обновляться не на что — догнать шлюз
-])
-async def test_a_gateway_that_gave_up_asks_for_a_retry_only_when_there_is_nothing_to_move_to(sockdir, state, plan, want):
-    """Шлюз не догнал парк. Есть выпуск, на который можно встать, — кнопка хода: «Повторить» на её месте спрятал бы
-    новый выпуск. Выпуска нет — «Повторить», иначе отставший шлюз так и остался бы на прежней версии без кнопки."""
-    async with stand(sockdir, served=SERVED, answers=answers(state=state, plan=plan, fleet=[gw(1), gave_up(2)])) as h:
+@pytest.mark.parametrize("the_run", [None, run("done"), run("rolled_back")], ids=["no-run", "done", "cancelled"])
+@pytest.mark.parametrize("state, plan", [(IDLE, LEVEL), (FOUND, LEVEL_FIRST)], ids=["nothing-newer", "newer"])
+async def test_gateways_behind_the_server_are_levelled_first(sockdir, the_run, state, plan):
+    """Сам сервер отставший шлюз не обновляет, а к выпуску новее с ним не начать: кнопка — к версии сервера, о выпуске
+    новее — строкой; обещание обновить сервер AWG и чужой список изменений здесь были бы неправдой."""
+    served = answers(state=state, plan=plan, the_run=the_run, fleet=[gw(1), gw(2, "4.9.0")])
+    async with stand(sockdir, served=SERVED, answers=served) as h:
         await h.press(OPEN)
-        assert [d for d in _datas(h) if d.startswith("upd:")] == [want], "у экрана одна кнопка, и та, что нужна"
+        assert [d for d in _datas(h) if d.startswith("upd:")] == [UpdateCB(action=fleet.BEGIN, tag="v5.0.0").pack()]
+        shown = h.shown
+        assert words.late(1) in shown and words.ORDER_LATE in shown and words.ORDER not in shown
+        assert words.arrow("4.9.0", "v5.0.0") in shown and "DUMMY changes" not in shown
+        assert (words.available_after("v5.0.1") in shown) is (state is FOUND)
+        assert words.available("v5.0.1") not in shown
+
+
+async def test_a_cancelled_levelling_is_repeated_by_the_retry(sockdir):
+    served = answers(state=FOUND, plan=LEVEL_FIRST, the_run=run("rolled_back", "v5.0.0"), fleet=[gw(1), gw(2, "4.9.0")])
+    async with stand(sockdir, served=SERVED, answers=served) as h:
+        await h.press(OPEN)
+        assert [d for d in _datas(h) if d.startswith("upd:")] == [UpdateCB(action=fleet.RETRY).pack()]
+        assert words.late(1) not in h.shown and "DUMMY changes" not in h.shown
 
 
 async def test_a_blocked_target_has_no_button_and_an_unknown_one_is_named(sockdir):

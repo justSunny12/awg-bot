@@ -26,7 +26,7 @@ def start(label: str, tag: str) -> str:
 
 
 def retry() -> str:
-    """Ряд «🔁 Повторить» — ход заново или отставшие шлюзы."""
+    """Ряд «🔁 Повторить» — ход заново или возврат шлюзов вслед за сервером."""
     return ui.row((notice.RETRY, UpdateCB(action=RETRY)))
 
 

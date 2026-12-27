@@ -17,7 +17,7 @@ from awgbot.agent.updates._fleet import order
 from awgbot.agent.updates._fleet.common import FAILURES
 from awgbot.agent.updates.store import RUN, Store
 
-from ._make import NEWER, OLDER, VERSION, Gw, accept_apply, moment, upd_ack
+from ._make import NEWER, VERSION, Gw, accept_apply, moment, upd_ack
 
 JOB = "updates.fleet"
 
@@ -51,15 +51,14 @@ def test_a_run_tick_with_a_word_reads_each_channel_once_and_the_list_once(make):
     assert _delta(u, before) == (3, 1), "строки слотов собраны больше одного раза за такт"
 
 
-@pytest.mark.parametrize("state", ["done", "failed"])
-def test_a_gateway_answer_outside_a_run_reads_no_channel_and_no_list(make, state):
+@pytest.mark.parametrize("state, kind", [("reverted", "evt_gateway_followed"), ("revert_failed", "evt_gateway_revert_failed")])
+def test_a_gateway_answer_outside_a_run_reads_no_channel_and_no_list(make, state, kind):
     u = make(Gw(1), Gw(2), Gw(3))
-    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "catchup", "target": "v" + VERSION,
-                                  "prev": "v" + OLDER, "state": "sent", "at": moment()})
+    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "back", "target": "v" + VERSION,
+                                  "prev": "v" + NEWER, "state": "reverting", "pending": "", "at": moment()})
     before = _counts(u)
-    upd_ack(u.st, 1, {"id": "c1", "target": "v" + VERSION}, state, why={"c": "install"} if state != "done" else None)
+    upd_ack(u.st, 1, {"id": "c1"}, state, version=VERSION, why={"c": "revert"} if state == "revert_failed" else None)
     assert _delta(u, before) == (0, 0), "ответ шлюза в потоке слушателя читает каналы или перечень слотов"
-    kind = "evt_gateway_caught_up" if state == "done" else "evt_gateway_catchup_failed"
     (said,) = u.st.events.of(kind)
     assert said.fields["slot"] == {"id": 1, "name": "gw1"} and "label" not in said.fields
 
@@ -69,8 +68,8 @@ def test_a_tick_outside_a_run_with_a_command_in_flight_reads_the_list_once(make)
     u.p.gh.add(VERSION)
     u.api.check()
     u.st.tick(JOB)
-    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "catchup", "target": "v" + VERSION,
-                                  "prev": "v" + OLDER, "state": "sent", "at": moment()})
+    Store(u.st.kernel).gw_put(1, {"id": "c1", "run": "", "why": "back", "target": "v" + VERSION,
+                                  "prev": "v" + NEWER, "state": "reverting", "pending": "", "at": moment()})
     before = _counts(u)
     u.st.tick(JOB)
     assert _delta(u, before) == (1, 1), "такт вне хода читает перечень слотов дважды"

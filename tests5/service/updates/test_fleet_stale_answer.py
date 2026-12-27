@@ -90,21 +90,6 @@ def test_a_done_of_the_held_command_leaves_the_return_after_the_server(make):
 
 # ── повтор того же итога ─────────────────────────────────────────────────────
 
-def _catchup(make):
-    """Шлюз 1 на OLDER догоняет до выпуска набора командой c1 вне хода."""
-    u, store = _fleet(make, Gw(1, version=OLDER, since=LONG_AGO))
-    store.gw_put(1, {"id": "c1", "run": "", "why": "catchup", "target": "v" + VERSION, "prev": "v" + OLDER,
-                     "state": "accepted", "hold": False, "pending": "", "at": moment(), "tries": 0})
-    return u, store
-
-
-def test_a_repeated_done_outside_a_run_is_told_once(make):
-    u, _store = _catchup(make)
-    for _ in range(2):
-        upd_ack(u.st, 1, {"id": "c1"}, "done", version=VERSION)
-    assert len(u.st.events.of(ev.evt_gateway_caught_up)) == 1, "повтор ответа — второе «догнал»"
-
-
 def test_a_repeated_done_in_a_run_is_one_step(make):
     u, store = _fleet(make, Gw(1), Gw(2))
     assert u.api.fleet_start("v" + NEWER)
@@ -113,14 +98,6 @@ def test_a_repeated_done_in_a_run_is_one_step(make):
     _done(u, 1, cmd)
     steps = [s for s in store.get_dict(RUN)["steps"] if s[0] == "gw"]
     assert steps == [["gw", 1, "v" + NEWER]], f"повтор ответа — шаг хода дважды: {steps}"
-
-
-def test_a_repeated_failure_outside_a_run_is_told_once_and_counted_once(make):
-    u, store = _catchup(make)
-    for _ in range(2):
-        upd_ack(u.st, 1, {"id": "c1"}, "failed", version=OLDER, why=FAIL)
-    assert len(u.st.events.of(ev.evt_gateway_catchup_failed)) == 1, "повтор неудачи — второе слово"
-    assert store.gw(1)["tries"] == 1, "повтор неудачи — лишний счёт повторов"
 
 
 def test_a_repeated_accepted_of_the_same_stage_keeps_the_term_and_wakes_nothing(make):
