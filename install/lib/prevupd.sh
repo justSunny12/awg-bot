@@ -22,6 +22,10 @@
 #           отката и откаченными шагами шлюзов): прежний процесс доводит его до
 #           итога сам, как без снимка.
 #
+# Там же — отметка сказанной загрузки (host_boot_id): в снимке она прежняя, и
+# возвращённый агент объявил бы «перезагрузился» о загрузке, о которой уже сказано,
+# или о той, которой не было. Возврат ставит нынешнюю.
+#
 # Пишет вход возвращённого кода — шов состояния ядра агента
 # (awgbot.agent.kernel.state): таблицы и их вид — его, ключи — те же у всех
 # выпусков 5.x. Ход нынешней базы читает нынешний код до подмены кода
@@ -75,6 +79,13 @@ try:
     get = lambda key: state.get(con, key)
     put = lambda key, value: state.put(con, key, value)
     done = []
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
+            boot = f.read().strip()
+    except OSError:
+        boot = ""
+    if boot and get("host_boot_id"):
+        put("host_boot_id", boot)
     if get("update_pending"):
         put("update_pending", "")
         done.append("pending")

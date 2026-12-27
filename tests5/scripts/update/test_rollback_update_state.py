@@ -88,6 +88,23 @@ def test_a_rollback_leaves_no_update_in_the_returned_database(tmp_path):
     assert "отметки обновления" not in r.stderr, r.stderr
 
 
+@pytest.mark.parametrize("told", ["DUMMY-old-boot", None], ids=["told", "never"])
+def test_a_rollback_does_not_announce_a_reboot_that_was_not(tmp_path, told):
+    """Отметка сказанной загрузки в снимке прежняя: возвращённый агент объявил бы «перезагрузился» на ровном месте."""
+    host = _host(tmp_path, run=DONE)
+    db = host.data / "bot.db"
+    if told:
+        _put(db, "st_updates", host_boot_id=told)
+        host.before = host.state(host.inst / ".prev-code", host.env_old)
+    host.updated()
+    host.live()
+    assert host.rollback().returncode == 0
+    now = Path("/proc/sys/kernel/random/boot_id")
+    if not now.exists():
+        pytest.skip("загрузку называет ядро Linux")
+    assert _get(db, "st_updates", "host_boot_id") == (now.read_text().strip() if told else None)
+
+
 def test_a_rollback_keeps_a_finished_run_as_history(tmp_path):
     host = _host(tmp_path, run=DONE)
     host.updated()
