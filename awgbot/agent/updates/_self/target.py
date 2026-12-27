@@ -135,14 +135,14 @@ def gate(c: Ctx, tag: str) -> Gate | None:
     if req is not None and inst < req:
         return Gate(why="requires", need=".".join(str(x) for x in req))
     gen = rel.awg_generation()
-    if c.role == "gateway":
-        have = version.supply(c.lock).generation
-        if gen and have and gen != have:
-            return Gate(why="generation", need=str(have))
-    else:
-        top = ceiling(c)
-        if _over(top, rel.tag, gen) is not None:
-            return Gate(why="generation", need=str(top))
+    # Выше своего — можно: модуль нового поколения обслуживает интерфейсы прежнего. Ниже — нельзя: модуль встал бы
+    # старше параметров стоящих интерфейсов, а откат кода ядро не возвращает.
+    have = version.supply(c.lock).generation
+    if gen and gen < have:
+        return Gate(why="generation", need=str(have))
+    top = ceiling(c)                                   # у шлюза переезда нет — и потолка нет
+    if _over(top, rel.tag, gen) is not None:
+        return Gate(why="generation", need=str(top))
     return None
 
 

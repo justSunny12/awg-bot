@@ -28,10 +28,10 @@ from ._make import NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, Gw, accept_a
 FAIL = {"c": "install", "d": "DUMMY installer said no"}
 
 
-def _fleet(make, *gws: Gw, active: int | None = None, target: str = NEWER):
+def _fleet(make, *gws: Gw, active: int | None = None, target: str = NEWER, gen: int = 1):
     u = make(*gws, active=active)
     u.p.gh.add(VERSION)
-    u.p.gh.add(target)
+    u.p.gh.add(target, gen=gen)
     return u
 
 
@@ -291,12 +291,17 @@ def test_an_unknown_ack_state_is_skipped(make):
     assert u.api.run().state == "running", "незнакомое состояние ответа шлюза сорвало ход"
 
 
-def test_the_run_is_done_after_the_new_server_confirms_its_life(make):
-    u = _fleet(make, Gw(1))
+@pytest.mark.parametrize("gen", [1, 2])
+def test_the_run_is_done_after_the_new_server_confirms_its_life(make, gen):
+    """И к выпуску поколения AmneziaWG выше стоящего: шлюзы первыми, затем сервер — ход тот же."""
+    u = _fleet(make, Gw(1), Gw(2), gen=gen)
     _start(u)
     accept_apply(u.p)
     s1, c1 = _step(u)
     _done(u, s1, c1)
+    s2, c2 = _step(u)
+    assert s2 != s1
+    _done(u, s2, c2)
     u.st.tick("updates.fleet")
     assert "update.apply" in u.p.host.ops()
     release_as(u.monkeypatch, NEWER)
@@ -311,7 +316,7 @@ def test_the_run_is_done_after_the_new_server_confirms_its_life(make):
     u.api.alive("telegram")
     u.p.marks.drop("update-guard")                       # сторож снят службой хоста по отметке жизни
     u.st.tick("updates.fleet")
-    assert [s for s, _ in u.p.fleet.words("upd_commit")] == [s1], "шлюзу не сказано зафиксировать набор"
+    assert sorted(s for s, _ in u.p.fleet.words("upd_commit")) == [1, 2], "шлюзу не сказано зафиксировать набор"
     assert "update.commit" in u.p.host.ops()
     assert u.st.events.of("evt_softwareUpdate_fleet_progress")[-1].variant == "done"
     assert u.api.running() is False

@@ -133,8 +133,8 @@ UPD: Final[Mapping[str, Words]] = {
     "meta": _same("метаданные выпуска не прочитаны"),
     "barrier": _about(lambda k: f"за пропущенным выпуском {ver(k)}", "за пропущенным выпуском"),
     "digest": _same("digest выпуска у GitHub не совпал с названным сервером AWG"),
-    "generation": lambda key, n: (f"выпуск несёт AmneziaWG поколения {n} — другого, чем у шлюза"
-                                   if n > 0 else "выпуск несёт другое поколение AmneziaWG, чем у шлюза"),
+    "generation": lambda key, n: (f"выпуск несёт AmneziaWG поколения {n} — ниже, чем у шлюза"
+                                   if n > 0 else "выпуск несёт поколение AmneziaWG ниже, чем у шлюза"),
     "no_step": _about(lambda k: f"ступени для шлюза нет — нужен как минимум {ver(k)}", "ступени для шлюза нет"),
     "not_applied": _same("обновление не применилось"),
     "revert": _same("прежняя версия не вернулась"),

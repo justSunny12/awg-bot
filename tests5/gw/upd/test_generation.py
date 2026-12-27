@@ -12,8 +12,8 @@ from awgbot.agent.wire.gwchan import reasons
 
 from ._make import STAND, TARGET_V, UPD_ID, upd_word
 
-RELEASE_GEN = 3
-OWN_GEN = 2
+RELEASE_GEN = 2                                  # ниже своего — единственный отказ по поколению
+OWN_GEN = 3
 
 
 def _with_target_generation(w, gen: int) -> None:

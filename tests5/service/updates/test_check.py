@@ -15,6 +15,7 @@ from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates.github import meta as release_meta
 from awgbot.agent.updates.store import Store
+from awgbot.common import version
 from awgbot.proto.errors import ApiError
 
 from ._make import ASSET, LINE, META as META_ASSET, NEWER, NEWEST, OLDER, OTHER_LINE, REPO, VERSION, bare
@@ -116,6 +117,19 @@ def test_the_gateway_takes_the_same_minimum(make):
     assert bare(gw.api.pick().tag) == NEWER, "обязательная ступень шлюза пропущена"
     g = gw.api.gate("v" + NEWEST)
     assert (g.why, bare(g.need)) == ("requires", NEWER)
+
+
+@pytest.mark.parametrize("role", ["server", "gateway"])
+@pytest.mark.parametrize("gen, why", [(3, None), (2, None), (1, "generation")])
+def test_a_release_carries_a_generation_not_below_the_installed_one(make, monkeypatch, role, gen, why):
+    """Выше своего поколения — можно и шлюзу: модуль обслуживает и прежние интерфейсы; ниже — нельзя никому."""
+    u = make(role=role)
+    monkeypatch.setattr(version, "supply", lambda path: version.Supply(generation=2, protocol_id=""))
+    _own(u)
+    u.p.gh.add(NEWER, gen=gen)
+    u.api.check()
+    g = u.api.gate("v" + NEWER)
+    assert (None if g is None else (g.why, g.need)) == (None if why is None else (why, "2"))
 
 
 def _former_shape(meta: dict) -> dict:

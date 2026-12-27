@@ -125,6 +125,21 @@ def file_problems(name: str, meta) -> list[str]:
     return []
 
 
+def generation_problems(files: dict[str, dict], supply: int) -> list[str]:
+    """Поколение AmneziaWG с ростом версии не убывает, и поставка дерева — не ниже последнего выпуска: выпуск
+    поколения ниже стоящего хосты не ставят (откат кода ядро не возвращает)."""
+    out, top, seen = [], 0, ""
+    for tag in sorted(files, key=_ver):
+        gen = int(files[tag]["awg_gen"])
+        if gen < top:
+            out.append(f"{tag}: поколение {gen} ниже, чем у {seen} ({top})")
+        else:
+            top, seen = gen, tag
+    if supply < top:
+        out.append(f"install/awg.lock: поколение {supply} ниже, чем у {seen} ({top})")
+    return out
+
+
 # ── настоящий журнал ─────────────────────────────────────────────────────────
 
 def test_the_journal_and_the_metadata_are_read():
@@ -152,6 +167,14 @@ def test_every_metadata_file_is_valid_and_named_by_its_version():
     files = sorted(RELEASES.glob("v*.json"))
     assert files, "файлов метаданных нет"
     bad = [p for f in files for p in file_problems(f.stem, json.loads(f.read_text(encoding="utf-8")))]
+    assert not bad, "\n".join(bad)
+
+
+def test_the_generation_never_goes_down():
+    files = {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in RELEASES.glob("v*.json")}
+    supply = _version.supply(_version.AWG_LOCK).generation
+    assert supply > 0, "поколение поставки не прочитано"
+    bad = generation_problems(files, supply)
     assert not bad, "\n".join(bad)
 
 
@@ -197,3 +220,10 @@ def test_the_file_checker_catches_a_wrong_name_and_a_broken_release_of_the_line(
     assert file_problems("v5.0.1", {k: v for k, v in _m("5.0.1").items() if k != "requires"}), \
         "выпуск линии без минимума"
     assert file_problems("v4.2.0", {"schema": 1, "version": "4.2.0", "roles": {}}) == [], "история ниже линии"
+
+
+def test_the_generation_checker_catches_a_step_down():
+    up = {"v5.0.9": {"awg_gen": 1}, "v5.0.10": {"awg_gen": 2}}
+    assert generation_problems(up, 2) == []
+    assert generation_problems(up, 1), "поставка ниже последнего выпуска"
+    assert generation_problems({**up, "v5.1.0": {"awg_gen": 1}}, 2), "выпуск ниже предыдущего"
