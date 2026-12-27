@@ -356,10 +356,10 @@ def open_fds():
 
 
 async def settle_fds(baseline, timeout=1.0):
-    """Ждать, пока число открытых дескрипторов вернётся к `baseline`: исполнитель
+    """Ждать, пока открытых дескрипторов станет не больше `baseline`: исполнитель
     закрывает свой экземпляр ответа уже после отправки, клиент может успеть раньше."""
     end = time.monotonic() + timeout
-    while open_fds() != baseline and time.monotonic() < end:
+    while open_fds() > baseline and time.monotonic() < end:
         await asyncio.sleep(0.01)
     return open_fds()
 

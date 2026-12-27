@@ -405,16 +405,12 @@ async def test_batch_answers_too_long_together_are_limit_for_each():
 
 
 # ── запись ───────────────────────────────────────────────────────────────────
-def _deaf(conn):
-    """Сосед, который принял соединение и ничего не читает."""
-    time.sleep(6)
-
-
 async def test_call_deadline_includes_the_write():
     """Сосед не читает — вызов с большой строкой получает `timeout` в срок, а не висит."""
     with sock_dir() as dd:
         path = os.path.join(dd, "s")
-        srv = RawServer(path, _deaf)
+        over = threading.Event()
+        srv = RawServer(path, lambda conn: over.wait(10))     # принял соединение и не читает, пока идёт тест
         try:
             peer, task = await connect_unix(path, part="bot", via="agent")
             started = time.monotonic()
@@ -424,6 +420,7 @@ async def test_call_deadline_includes_the_write():
             assert ei.value.name == "timeout" and took < 3.0, (ei.value, took)
             await bye(peer, task)
         finally:
+            over.set()
             srv.close()
 
 

@@ -15,7 +15,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.proto.errors import ApiError, HostRefusal
 
-from ._make import FAILED, K_NEW, K_OLD, RID, STANDING, Crash, invited, keys_of, restart, server_word
+from ._make import FAILED, K_NEW, K_OLD, RID, STANDING, Crash, invited, keys_of, restart, server_word, ticks
 
 FAILED_APPLIED = Applied(state="failed", changed=(), how=None, why="link_refused", detail="DUMMY refused")
 UNKNOWN = Applied(state="retry", changed=(), how=None, why="unknown", detail="DUMMY timeout")
@@ -182,6 +182,26 @@ def test_after_a_long_restart_with_the_old_conf_standing_the_switch_is_declined(
     p2.start()
     assert len(w.scene.switches) == 1, "после долгого перезапуска конфиг перехода поставлен заново"
     assert [a[1:] for a in _declined(w)] == [("declined", "busy")] and p2.api.state().phase == "declined"
+
+
+def test_a_late_switch_with_the_live_conf_unread_goes_back_and_searches(w):
+    """Срок вышел, а стоящий конфиг не прочитан: новые ключи могли встать. Отказ серверу стёр бы оба конфига перехода и
+    оставил шлюз на ключах, которых сервер уже не ждёт, — ставится прежний, и начинается поиск."""
+    invited(w.p)
+    _apply_then(w, UNKNOWN)
+    _go(w)
+    w.scene.on_switch = None
+    _live_conf(w, raises=TEMPORARY)
+    w.st.clock.shift(seconds=rekey_model.SWITCH_S + 5)
+    w.p.tick()
+    assert _declined(w) == [], "«не узнать» принято за «новые ключи не встали»"
+    assert [k.priv for k in w.scene.switched_keys()] == [K_NEW, K_OLD], "прежний конфиг не поставлен"
+    assert w.p.api.state().phase == "back" and keys_of(w.scene.live).priv == K_OLD
+    # оба конфига целы: линк на прежних молчит — поиск пробует новые
+    _live_conf(w)
+    w.scene.alive = False
+    ticks(w.st, w.p, w.scene, 2 * rekey_model.SEARCH_STEP_S[0])
+    assert K_NEW in [k.priv for k in w.scene.switched_keys()][2:], "после возврата второй конфиг не пробуется"
 
 
 def test_after_a_short_restart_mid_switch_the_landed_conf_is_taken_as_the_switch(w):

@@ -8,7 +8,8 @@
 Цена ошибки: пир с адресом чужой сети или с двумя адресами — устройство перехватывает трафик
 другого пользователя; модель, оставшаяся новой после отказа ядра, — следующая пересборка
 поставит пир, которого агент считает неустановленным; пир, возвращённый в файл, но не в ядро, —
-стёртое руками устройство не работает до перезапуска интерфейса.
+стёртое руками устройство не работает до перезапуска интерфейса; конфиг, возвращённый после отказа ядра с правами
+«читать всем», — закрытый ключ сервера у любого пользователя хоста.
 """
 from __future__ import annotations
 
@@ -107,6 +108,7 @@ def test_a_peer_the_kernel_refuses_leaves_the_model_and_the_file_as_they_were(co
     assert mk.PSK not in repr(err.data), "общий ключ в данных отказа"
     assert core_system.read(CONF) == before, "файл не возвращён после отказа ядра"
     assert _model_pubs(core_system, agent) == [mk.key(1)], "модель не возвращена после отказа ядра"
+    assert core_system.mode(CONF) & 0o077 == 0, "возвращённый конфиг с закрытым ключом открыт группе или всем"
 
 
 def test_a_peer_put_on_an_interface_without_config_is_invalid_unknown(core_system, core_as):
@@ -210,6 +212,7 @@ def test_rebuild_the_kernel_refuses_leaves_the_model_and_the_file_as_they_were(c
     err = agent.refused("iface.rebuild", iface="awg0", back=(mk.peer(3, "192.0.2.4/32"),))
     assert err.name == "failed", err
     assert core_system.read(CONF) == before and _model_pubs(core_system, agent) == [mk.key(1)]
+    assert core_system.mode(CONF) & 0o077 == 0, "возвращённый конфиг с закрытым ключом открыт группе или всем"
 
 
 def test_rebuild_of_an_unknown_interface_is_invalid_unknown(core_system, core_as):

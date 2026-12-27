@@ -86,6 +86,21 @@ def test_an_old_conf_that_did_not_come_back_is_retried_until_it_does(tmp_path):
     assert st.api.link_recover() is True and scene.link_text == LINK_TEXT
 
 
+def test_an_unread_handshake_never_starts_the_return(tmp_path):
+    """Служба хоста не отдаёт рукопожатие дольше срока пробы, а конфиг читается: линк, возможно, работает — прежний
+    конфиг поверх него не ставится. Срок «мёртв» начинается с первого прочитанного рукопожатия, журнал его ждёт."""
+    st, scene = _killed(tmp_path, ADMIN_IPS=NEW_ADMIN)
+    n = len(scene.writes())
+    scene.fail("iface.handshake", refusal("iface.handshake", "unavailable", "connect"), times=3)
+    for _ in range(3):
+        assert _again(st, scene) is False, "рукопожатие не узнано, а прежний конфиг вернули"
+    assert len(scene.writes()) == n and scene.link_text == LINK_MOVED, "хост тронут, хотя о линке ничего не узнано"
+    assert scene.env.admin_ips == (NEW_ADMIN,)
+    scene.mend("iface.handshake")
+    assert _dead_for(st, scene) is True, "после «не узнать» журнал потерян: мёртвый линк остался на новом конфиге"
+    assert scene.link_text == LINK_TEXT and scene.env.admin_ips == (ADMIN,)
+
+
 def test_a_link_put_anew_with_other_keys_is_not_touched(tmp_path):
     st, scene = _killed(tmp_path)
     scene.link_text = LINK_REKEYED
