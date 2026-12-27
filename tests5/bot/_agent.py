@@ -42,6 +42,7 @@ from awgbot.proto.transport.peer import Peer
 from tests5.kit.neighbour import fake
 
 LIMIT_S = 10.0
+STALL_S = 0.05                    # сколько держится привет, которому не дают ответить
 
 
 async def until(fact: Callable[[], bool], limit: float = LIMIT_S) -> None:
@@ -98,7 +99,7 @@ class _Greeter(Greeter):
     def greet(self, session: Session, params: Any) -> Welcome:
         self.tries += 1
         if self.stall is not None:
-            self.stall.wait(LIMIT_S)
+            self.stall.wait(STALL_S)           # привет исполняет цикл событий: пока он держится, цикл стоит
         if self.refuse_v is not None:
             raise ApiError("version", {"v": self.refuse_v, "build": "b" * 12})
         return super().greet(session, params)

@@ -175,6 +175,7 @@ async def test_a_gone_profile_is_one_toast_and_no_screen(sockdir):
         assert s.agent.keys == []
 
 
+@pytest.mark.broken_screen
 @pytest.mark.parametrize("kind", [common.MINE, common.UNASSIGNED])
 async def test_the_admin_list_screens_are_not_built_for_another_role(kind):
     assert await screens.render(kind, 0, {"role": "client"}) is None

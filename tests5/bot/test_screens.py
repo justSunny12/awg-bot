@@ -49,6 +49,7 @@ def test_builder_saying_no_is_none():
     assert asyncio.run(screens.render("dev", 9)) is None
 
 
+@pytest.mark.broken_screen
 def test_failing_builder_is_none_and_logged(caplog):
     async def build(ref, **ctx):
         raise KeyError("boom")

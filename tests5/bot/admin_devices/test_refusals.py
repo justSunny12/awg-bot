@@ -136,6 +136,7 @@ async def test_a_number_above_the_profile_asks_again_under_the_live_dialog(tmp_p
         assert int((await usage(s, 3)).limit) == 20 * G
 
 
+@pytest.mark.broken_screen
 async def test_an_unblock_with_nothing_built_leaves_the_escaped_words_of_the_toast(tmp_path, monkeypatch, sockdir):
     """Блокировка снята, а ни карточка, ни главная не собрались: след — слова всплывашки, имя в них — текст."""
     async def nothing(*_: Any, **__: Any) -> None:
