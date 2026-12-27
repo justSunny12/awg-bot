@@ -111,7 +111,7 @@ def test_fields_longer_than_a_queue_row_are_not_by_the_catalog():
 def test_the_settings_signal_and_refusal_are_the_settings_modules():
     assert SHIPPED["sig_settings_changed"] == {"owner": "agent.settings", "fields": {"keys": "list<str>"}}
     refused = SHIPPED["evt_service_settings_refused"]
-    assert refused["owner"] == "agent.settings" and set(refused["variants"]) == {"start", "edit"}
+    assert refused["owner"] == "agent.settings" and set(refused["variants"]) == {"start", "edit", "fixed"}
 
 
 @pytest.mark.parametrize("name", EVENTS[:40])

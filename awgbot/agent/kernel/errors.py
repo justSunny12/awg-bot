@@ -6,6 +6,8 @@
 ядро не открывает)."""
 from __future__ import annotations
 
+from typing import Final
+
 
 class KernelError(Exception):
     """Отказ ядра. `why` — кодовое слово причины, текст — строка для журнала."""
@@ -43,6 +45,17 @@ class WriteBusy(KernelError):
 
     def __init__(self) -> None:
         super().__init__("база занята другим писателем")
+
+
+class ConfUnwritable(OSError):
+    """Файл настроек части не разбирается на запись: его правили руками. Файл и действующие значения целы; `file` — имя
+    файла части, `line` — строка ошибки (0 — не узнать). Операция, которая его не ловит, отвечает `failed{unwritable,
+    file, line}` — переводит граница провода (`agent/serve.py`)."""
+
+    def __init__(self, file: str, line: int = 0, why: str = "") -> None:
+        super().__init__(f"{file}: файл не разбирается на запись ({why or f'строка {line}'})")
+        self.file: Final[str] = file
+        self.line: Final[int] = max(0, line)
 
 
 class DbFileError(KernelError):

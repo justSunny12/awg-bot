@@ -75,7 +75,8 @@ def ready(c: Ctx) -> bool:
                                                   "devices_done": p.devices_done,
                                                   "devices_total": p.devices_total,
                                                   "gateways_done": p.gateways_done,
-                                                  "gateways_total": p.gateways_total})
+                                                  "gateways_total": p.gateways_total,
+                                                  "driven": c.store.driven()})
     return True
 
 

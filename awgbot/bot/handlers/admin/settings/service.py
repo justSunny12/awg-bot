@@ -106,7 +106,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock, *, arrows: bool) -> screens.Pa
     if stage == "prepared" and s.orphans:
         rows.append((words.ORPHANS, ui.word(str(len(s.orphans)), sections.mig(sections.ORPHANS))))
     tail = ((rich.para(words.MOVING) if stage == "running" else "") + kb.restarts()
-            + (kb.start() if stage == "prepared" else kb.running() if stage == "running" else "")
+            + (kb.start() if stage == "prepared" else kb.running(driven=s.moving.driven) if stage == "running" else "")
             + kb.link_keys(bool(s.rekey)))
     whose = words.SET_HERE if z.source == "conf" else words.AS_SERVER
     note = "\n".join([words.NOTE, words.zone_note(z.name, whose, z.host if other else ""), words.ARROWS_NOTE])

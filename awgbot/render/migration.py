@@ -102,8 +102,8 @@ def gateways_tail(done: int, total: int) -> str:
 
 
 def migration_ready(clients_done: int, clients_total: int, devices_done: int, devices_total: int,
-                    gateways_done: int, gateways_total: int) -> str:
-    """Все живые переехали. Сообщение НЕ завершает переезд — решение за администратором,
+                    gateways_done: int, gateways_total: int, driven: bool = False) -> str:
+    """Все живые переехали (`driven` — переезд начат сменой ядра: отменить его нельзя, и об отмене — ни слова). Сообщение НЕ завершает переезд — решение за администратором,
     и в тексте сразу сказано, что дальше, иначе «готово» повиснет фактом без
     следствия. Числа — люди и их устройства; шлюзы — хвостом «🛰», только если они
     были в составе: их устройства — не устройства людей, но готовность ждала и их.
@@ -117,8 +117,8 @@ def migration_ready(clients_done: int, clients_total: int, devices_done: int, de
     return ("🚚 Все недавно активные устройства переехали\n"
             + (f"{line}\n" if line else "") + "\n"
             "Можно завершать: «⚙️ Настройки» → «🔧 Сервис» → «✅ Завершить». "
-            "До завершения прежние конфигурации продолжают работать, а отмена по-прежнему "
-            "безопасна")
+            "До завершения прежние конфигурации продолжают работать"
+            + ("" if driven else ", а отмена по-прежнему безопасна"))
 
 
 def migration_generation_pending(why: str = "") -> str:
@@ -136,8 +136,8 @@ def migration_generation_pending(why: str = "") -> str:
 def migration_needed(generation: int, applied: int) -> str:
     """Инфобокс при старте: поставка привезла ядро нового поколения."""
     return ("<b>🚚 Нужен переезд профилей</b>\n\nОбновление привезло ядро "
-            f"AmneziaWG поколения {generation} — конфигурации поколения {applied} оно не "
-            "обслуживает. Рядом со старым интерфейсом уже поднят новый: начни переезд — "
+            f"AmneziaWG поколения {generation}. Конфигурации поколения {applied} пока работают, но следующая "
+            "смена ядра их уже не примет. Рядом со старым интерфейсом поднят новый: начни переезд — "
             "каждое устройство получит вторую конфигурацию на новых параметрах. Пользователи "
             "применят изменения, когда им будет удобно — прежние конфигурации продолжат "
             "работать до завершения переезда\n\nПока переезд не завершён, обновления со "
@@ -169,7 +169,7 @@ def _moved(s: Shown) -> str:
 @template(ev.evt_migration_ready)
 def _ready(s: Shown) -> str:
     return migration_ready(num(s, "profiles_done"), num(s, "profiles_total"), num(s, "devices_done"),
-                           num(s, "devices_total"), num(s, "gateways_done"), num(s, "gateways_total"))
+                           num(s, "devices_total"), num(s, "gateways_done"), num(s, "gateways_total"), bool(s.get("driven")))
 
 
 @template(ev.evt_migration_needed, variants=["interface_pending"])

@@ -1588,6 +1588,8 @@ devices_done = "int"
 devices_total = "int"
 gateways_done = "int"
 gateways_total = "int"
+# переезд начат сменой ядра: отменить его нельзя
+driven = "bool?"
 [evt_migration_ready.sample]
 profiles_done = 12
 profiles_total = 14
@@ -1772,7 +1774,7 @@ mail_always = true
 # сказанное; у неразобранного файла в строке — место ошибки разбора; новое вытесняет ждущее (нить)
 [evt_service_settings_refused]
 owner = "agent.settings"
-variants = ["start", "edit"]
+variants = ["start", "edit", "fixed"]
 audience = ["admin"]
 ttl = "none"
 thread = "settings_refused"

@@ -41,11 +41,13 @@ class MigrationState:
     (`None` — не заведён); `restart` — интерфейс, ставший основным при завершении и ждущий перезапуска службы
     (`None` — не ждёт); `restart_at` — когда агент перезапустит службу сам. Фактов хоста здесь нет: поколение ядра
     и цель окна — `generation`, порт и подсеть интерфейсов — `peers.ifaces_strict`. Затеять переезд кнопкой можно
-    при `stage == "off"`; почему нельзя — называет отказ `prepare` (`data.blocked`)."""
+    при `stage == "off"`; почему нельзя — называет отказ `prepare` (`data.blocked`). `driven` — идущий переезд начат
+    сменой ядра: его только завершают (`cancel` откажет)."""
     stage: Stage
     window: IfName | None = None
     restart: IfName | None = None
     restart_at: Moment | None = None
+    driven: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,7 +121,7 @@ class Started:
     """Итог включения. `started` — `False`: ни одного двойника нет и ни один не
     родился (второй интерфейс не поднят) — переезд не включён. `devices`, `profiles` —
     люди состава, `gateways` — устройства шлюзов в нём; `born`, `already` — записи
-    двойников всем; `failed` — прежние записи, кому двойник не родился."""
+    двойников всем; `failed` — прежние записи, кому двойник не родился; `driven` — как у `MigrationState`."""
     started: bool
     born: Count
     already: Count
@@ -127,6 +129,7 @@ class Started:
     profiles: Count
     gateways: Count
     failed: list[DeviceId]
+    driven: bool = False
 
 
 @dataclass(frozen=True)

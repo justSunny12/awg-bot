@@ -27,6 +27,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Collection, Final, Mapping, Protocol, Sequence, TypeVar, cast
 
+from awgbot.agent.kernel.errors import ConfUnwritable
 from awgbot.common import conflayout
 from awgbot.proto.types import sys_text
 
@@ -320,9 +321,9 @@ class Files:
             except Exception as e:                       # noqa: BLE001 — иерархия ошибок ruamel
                 mark = getattr(e, "problem_mark", None)
                 line = int(getattr(mark, "line", -1)) + 1
-                raise OSError(f"{name}: файл не разбирается на запись (строка {line})") from e
+                raise ConfUnwritable(name, line) from e
             if not isinstance(doc, dict):
-                raise OSError(f"{name}: файл не разбирается на запись (верх — не словарь)")
+                raise ConfUnwritable(name, why="верх — не словарь")
             if not edit(doc):
                 return False
             fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")

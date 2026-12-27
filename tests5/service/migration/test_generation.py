@@ -55,6 +55,20 @@ def test_a_window_prepared_under_a_newer_supply_drives_the_migration_and_cannot_
     assert w.migration.generation().applied == 1
 
 
+@pytest.mark.parametrize("gen, driven", [(2, True), (1, False)])
+def test_the_state_knows_who_began_the_move_without_the_host(make, gen, driven):
+    """Кнопку отмены решает показ, а служба хоста на каждом экране не спрашивается; кончился переезд — знания нет."""
+    w = make(supply=(gen, PROTO))
+    p = w.user(700, "Ann")
+    w.dev(p, "Dev")
+    assert w.started().driven is driven
+    asked = len(w.host.calls_of("host.awg_gen"))
+    assert w.migration.state().driven is driven and len(w.host.calls_of("host.awg_gen")) == asked
+    if not driven:
+        _admin(w, w.migration.cancel)
+        assert w.migration.state().driven is False
+
+
 def test_a_start_under_the_same_generation_writes_no_target(make):
     w = make(supply=(1, PROTO))
     _moving(w)
@@ -225,6 +239,19 @@ def test_the_kernel_waits_for_a_start_once_the_interface_is_up(make):
     w.events("migration").clear()
     w.start("migration")
     assert [e.variant for e in w.mig_events.of("evt_migration_needed")] == ["ready"]
+
+
+def test_the_waiting_word_of_a_newer_code_is_withdrawn_when_the_old_one_is_back(make):
+    """Сторож вернул прежний код, окно осталось: слово «нужен переезд» ещё ждёт доставки, а начать его нельзя."""
+    w = make(supply=(2, PROTO))
+    w.prepared()
+    w.events("migration").clear()
+    w.start("migration")
+    w.lock.write_text(f"AWG_GENERATION=1\nAWG_PROTOCOL_ID={PROTO}\n")
+    w.events("migration").clear()
+    w.start("migration")
+    assert w.mig_events.of("evt_migration_needed") == []
+    assert ("migration_needed", None) in w.mig_events.withdrawn
 
 
 def test_nothing_waits_while_the_migration_runs(make):

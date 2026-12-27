@@ -103,7 +103,8 @@ def state(c: Ctx) -> MigrationState:
     stage: Stage = "running" if on else "prepared" if win is not None else "preparing" if c.prep.busy() else "off"
     at, promoted = c.store.restart_at(), c.store.restart()
     return MigrationState(stage=stage, window=IfName(win) if win else None,
-                          restart=IfName(promoted) if promoted else None, restart_at=Moment(at) if at else None)
+                          restart=IfName(promoted) if promoted else None, restart_at=Moment(at) if at else None,
+                          driven=on and c.store.driven())
 
 
 def refuse_blocked(c: Ctx) -> None:

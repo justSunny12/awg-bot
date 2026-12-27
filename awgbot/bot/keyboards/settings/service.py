@@ -40,9 +40,9 @@ def start() -> str:
     return ui.row((words.START, terms.mig(terms.START)))
 
 
-def running() -> str:
-    """Переезд идёт: завершить или отменить."""
-    return ui.row((words.FINISH, terms.mig(terms.FINISH)), (words.CANCEL, terms.mig(terms.CANCEL)))
+def running(*, driven: bool) -> str:
+    """Переезд идёт: завершить или отменить; начатый сменой ядра (`driven`) не отменяется."""
+    return ui.row((words.FINISH, terms.mig(terms.FINISH)), None if driven else (words.CANCEL, terms.mig(terms.CANCEL)))
 
 
 def link_keys(offered: bool) -> str:

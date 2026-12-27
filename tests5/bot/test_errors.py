@@ -54,6 +54,7 @@ CASES = [
     (agent("timeout"), words.TIMED_OUT),
     (agent("failed", why="interrupted"), words.INTERRUPTED),
     (agent("failed", why="shown_once"), words.SHOWN_ONCE),
+    (agent("failed", why="unwritable", file="agent/network.yaml", line=3), words.UNWRITABLE),
     (agent("failed", why="read", path=SECRET), words.INTERNAL),
     (agent("busy", why="locked"), words.INTERNAL),
     (agent("internal"), words.INTERNAL),
@@ -64,7 +65,7 @@ CASES = [
 IDS = ["denied", "agent-absent", "agent-closing", "version", "host", "host-busy", "other-hop",
        "gateway-offline", "gateway-line", "gateway-denied", "gateway-closed", "gateway-timeout", "stale",
        "busy-executor", "busy-in-flight", "busy-read-scope", "busy-no-why", "timeout", "interrupted",
-       "shown-once", "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
+       "shown-once", "unwritable", "failed-path", "busy", "internal", "invalid", "own-api-error", "exception"]
 
 
 def _raising(e: BaseException):

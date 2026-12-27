@@ -206,3 +206,30 @@ def test_a_write_into_a_broken_file_is_refused_and_touches_nothing(tmp_path):
         again.api.set(STEP.key, "50")
     assert (e.value.data["why"], e.value.data["file"], e.value.data["line"]) == ("unwritable", "agent/health.yaml", 2)
     assert path.read_text(encoding="utf-8") == BROKEN and again.files.get(STEP) == 30 and _saved(again) == {STEP.key: 30}
+
+
+def test_the_write_of_an_owner_into_a_broken_file_is_the_same_refusal(tmp_path):
+    """Владелец пишет мимо `settings.set` (файервол, резолвер, ящик): граница провода отвечает тем же отказом, а не
+    «внутренней ошибкой»."""
+    from types import SimpleNamespace
+
+    from awgbot.agent import serve
+    from awgbot.agent.kernel.errors import ConfUnwritable
+    st = _make.stand(tmp_path, values={STEP: 30})
+    path = _break(st)
+    with pytest.raises(ConfUnwritable) as e:
+        st.files.put(STEP, 50)
+    said = serve._refuse(SimpleNamespace())(e.value)            # type: ignore[arg-type]
+    assert said is not None and said.pair() == ("failed", {"why": "unwritable", "file": "agent/health.yaml", "line": 2})
+    assert path.read_text(encoding="utf-8") == BROKEN and st.files.get(STEP) == 30
+
+
+def test_a_repaired_file_is_told_once(tmp_path):
+    st = _make.stand(tmp_path, values={STEP: 30})
+    steps = st.built.starts[0].run.__self__
+    _break(st)
+    steps.edit()
+    _make.write(st.root, {STEP: 40})
+    steps.edit()
+    steps.edit()
+    assert [e.variant for e in st.events.of(REFUSED)] == ["edit", "fixed"]

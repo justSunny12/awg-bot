@@ -11,7 +11,8 @@
 пары (`greeted`). Старая запись вне когорты (устройство молчало при включении и ожило в окне, новое
 устройство окна) получает строку с `frozen = 0` только ради отметки. Ключи состояния — через шов ядра:
 `migration_state` («running» — переезд идёт, пусто — нет), `migration_ready_announced` («1» — готовность
-доложена), `awg_restart_needed` (отметка «ждёт перезапуска» — имя интерфейса, ставшего основным на финале; что
+доложена), `migration_driven` («1» — идущий переезд начат сменой ядра: отменить его нельзя; знание для показа,
+решает файл поколения хоста), `awg_restart_needed` (отметка «ждёт перезапуска» — имя интерфейса, ставшего основным на финале; что
 гасить после перезапуска — роль `old` у `peers`), `migration_restart_at` (когда перезапуск назначен),
 `migration_prepare_iface` (имя, под которым начат подъём второго интерфейса, с отметкой «гасить» — `имя:retire`;
 подсеть и порт не хранятся: их несёт сам конфиг), `migration_generation_due` (`<поколение>:<идентификатор протокола>`,
@@ -33,6 +34,7 @@ MODULE: Final = "migration"
 
 STATE: Final = "migration_state"
 READY: Final = "migration_ready_announced"
+DRIVEN: Final = "migration_driven"
 RESTART: Final = "awg_restart_needed"
 RESTART_AT: Final = "migration_restart_at"
 RUNNING: Final = "running"
@@ -65,8 +67,12 @@ class Store:
     def running(self) -> bool:
         return (self._state.get(STATE) or "") == RUNNING
 
-    def running_put(self, on: bool) -> None:
+    def running_put(self, on: bool, *, driven: bool = False) -> None:
         self._state.put(STATE, RUNNING if on else "", skip_same=True)
+        self._state.put(DRIVEN, "1" if on and driven else "", skip_same=True)
+
+    def driven(self) -> bool:
+        return self.running() and (self._state.get(DRIVEN) or "") == "1"
 
     def ready_told(self) -> bool:
         return (self._state.get(READY) or "") == "1"

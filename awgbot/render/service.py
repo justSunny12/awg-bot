@@ -68,6 +68,7 @@ SETTINGS_START: Final = "⚠️ Файл настроек: значения не
 SETTINGS_EDIT: Final = "⚠️ Файл настроек: правка не принята — действуют прежние значения"
 
 
+SETTINGS_FIXED: Final = "✅ Файлы настроек в порядке — действуют записанные в них значения"
 # что действует вместо непринятого — при старте у каждой строки своё: (ключ, файл целиком)
 KEPT: Final = (" — действует прежнее значение", " — действуют последние принятые значения")
 FELL: Final = (" — действует умолчание", " — действуют умолчания")
@@ -116,6 +117,11 @@ def _flaws(s: Shown) -> list[dict[str, object]]:
 @template(ev.evt_service_settings_refused, variants=["start"])
 def _refused_start(s: Shown) -> str:
     return settings_refused(SETTINGS_START, _flaws(s), start=True)
+
+
+@template(ev.evt_service_settings_refused, variants=["fixed"])
+def _refused_fixed(_s: Shown) -> str:
+    return SETTINGS_FIXED
 
 
 @template(ev.evt_service_settings_refused, variants=["edit"])

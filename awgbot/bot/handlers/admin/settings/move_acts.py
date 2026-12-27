@@ -259,7 +259,7 @@ async def on_yes(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db:
             _, shown, rest = await named(words.FAILED_TITLE, s.failed, SHOWN_NONE)
             return words.not_started(shown, rest)
         _, shown, rest = await named(words.FAILED_TITLE, s.failed)
-        return words.started(int(s.born), int(s.already), int(s.profiles), int(s.devices), shown, rest)
+        return words.started(int(s.born), int(s.already), int(s.profiles), int(s.devices), shown, rest, driven=s.driven)
 
     async def finished(f: Finished) -> str:
         dropped = await named(words.DROPPED_TITLE, f.dropped)

@@ -116,6 +116,13 @@ async def test_the_move_buttons_follow_its_stage(sockdir, stage, buttons):
         assert (words.MOVING in h.shown) is (stage == "running")
 
 
+async def test_a_move_begun_by_a_new_kernel_offers_no_cancel(sockdir):
+    async with stand(sockdir) as h:
+        h.modules["migration"].reset("state").answer("state", MigrationState(stage="running", driven=True))
+        await h.press(OPEN)
+        assert {d.split(":")[3] for d in _card.datas(h.shown) if d.startswith("set:mig:")} == {"finish", "pending"}
+
+
 @pytest.mark.parametrize("stage,shown", [("prepared", True), ("running", False), ("off", False)])
 async def test_moved_before_the_cancel_are_named_only_while_the_window_stands(sockdir, stage, shown):
     async with stand(sockdir) as h:

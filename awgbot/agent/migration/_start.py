@@ -73,16 +73,17 @@ def _resolver_refused(e: Exception) -> ApiError:
     return failed(RESOLVER, refused=refused(e))
 
 
-def _supply_ok(c: Ctx) -> None:
-    """Цель окна новее поколения поставки (код откатился после подготовки) — переезд не включается: двойники
+def _supply_ok(c: Ctx) -> bool:
+    """Ответ — переезд затеян сменой ядра. Цель окна новее поколения поставки (код откатился после подготовки) — переезд не включается: двойники
     родились бы под ядро, которого эта поставка не несёт, а финал взял бы её идентификатор протокола. Поставка не
     прочитана (0) — тот же отказ: «не узнать» — не «нет». Файл поколения не прочитан — отказ как есть."""
     target = driven_target(c.host.awg_gen())
     if target is None:
-        return
+        return False
     have = int(supply(c).generation)
     if target > have:
         raise failed(SUPPLY, generation=target, supply=have)
+    return True
 
 
 def start(c: Ctx) -> Started:
@@ -93,17 +94,17 @@ def start(c: Ctx) -> Started:
         win = window(c)
         if win is None:
             raise failed(NOT_PREPARED)
-        _supply_ok(c)
+        driven = _supply_ok(c)
         # свой DNS двойников — до рождения: конфиг двойника рождается с этим адресом, и выдать его раньше,
         # чем на нём кто-то отвечает, нельзя
         try:
             c.resolver.moving_start(IfName(str(win.name)))
         except (ApiError, HostRefused) as e:
             raise _resolver_refused(e) from None
-        return _births(c, win)
+        return _births(c, win, driven)
 
 
-def _births(c: Ctx, win: Iface) -> Started:
+def _births(c: Ctx, win: Iface, driven: bool) -> Started:
     p = pairs(c)
     origins = migratable(c, p, str(win.name))
     frozen = c.store.cohort()
@@ -133,10 +134,10 @@ def _births(c: Ctx, win: Iface) -> Started:
         return Started(started=False, born=0, already=0, devices=devices, profiles=profiles, gateways=gateways,
                        failed=failed_ids)
     with c.store.tx():
-        c.store.running_put(True)
+        c.store.running_put(True, driven=driven)
         c.store.ready_put(False)                             # следующий переезд доложит о себе сам
     return Started(started=True, born=born, already=already, devices=devices, profiles=profiles, gateways=gateways,
-                   failed=failed_ids)
+                   failed=failed_ids, driven=driven)
 
 
 __all__ = ["birth", "start", "start_plan"]

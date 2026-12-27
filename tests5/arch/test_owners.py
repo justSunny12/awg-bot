@@ -331,7 +331,7 @@ def test_the_data_keys_of_the_state_are_exactly_these():
     она ни шла. Перечень закреплён: новый ключ-данные или снятый — правка реестра вместе с этим тестом."""
     assert set(owners.load().state_forms(data=True)) == {
         "admin_bootstrap_device", "email_check", "email_login", "email_password", "migration_state",
-        "migration_ready_announced", "private_dns_decision", "routing_active_gateway", "routing_manual_hold",
+        "migration_driven", "migration_ready_announced", "private_dns_decision", "routing_active_gateway", "routing_manual_hold",
         "gw_removed", "gw_chport_cur", "gw_chport_prev", "gwcfg_gen_N", "gwcfg_hash_N", "gwcfg_ack_N",
         "gwcfg_link_err_N", "gwcfg_uplink_err_N", "gwcfg_env_err_N", "gwlink_srv_ep_N", "gwlink_session_N",
         "gwlink_error_N", "gwlink_line_N", "gwlink_lists_N", "gwlink_svc_N", "gwlink_peer_svc_N",

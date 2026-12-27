@@ -61,6 +61,13 @@ def test_the_readiness_names_the_gateways_it_waited_for():
     assert got.splitlines()[0] == without.splitlines()[0] and got.splitlines()[-1] == without.splitlines()[-1]
 
 
+def test_the_readiness_promises_a_cancel_only_where_there_is_one():
+    base = {"profiles_done": 1, "profiles_total": 1, "devices_done": 1, "devices_total": 1, "gateways_done": 0,
+            "gateways_total": 0}
+    free, driven = _ready({**base, "driven": False}), _ready({**base, "driven": True})
+    assert free == _ready(base) and free.startswith(driven) and free != driven
+
+
 def test_the_readiness_of_a_composition_of_only_gateways_has_no_zeros_of_people():
     got = _ready({"profiles_done": 0, "profiles_total": 0, "devices_done": 0, "devices_total": 0,
                   "gateways_done": 1, "gateways_total": 1})

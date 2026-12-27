@@ -69,7 +69,7 @@ def test_the_reasons_of_the_pair_are_gone():
 
 def test_the_state_names_the_window_interface_and_the_restart():
     f = migration_model.MigrationState.__dataclass_fields__
-    assert {"stage", "window", "restart", "restart_at"} == set(f), "в состоянии — факт хоста или повтор стадии"
+    assert {"stage", "window", "restart", "restart_at", "driven"} == set(f), "в состоянии — факт хоста или повтор стадии"
     assert not hasattr(migration_model, "Side")
     assert "aim" in migration_model.Generation.__dataclass_fields__
 

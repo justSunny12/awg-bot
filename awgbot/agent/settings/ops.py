@@ -22,8 +22,9 @@ from typing import Callable, Final, Mapping
 
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf, place
+from awgbot.agent.kernel.errors import ConfUnwritable
 from awgbot.agent.settings import _parse
-from awgbot.agent.settings._files import Files, unwritable_line
+from awgbot.agent.settings._files import Files
 from awgbot.agent.settings._sweep import Memo, Swept, Sweeper
 from awgbot.agent.settings.needs import Owners
 from awgbot.agent.settings.model import (FED, TIMEZONE, UNWRITABLE, FedPut, Held, Key, RuleInfo, Setting, Text,
@@ -176,7 +177,8 @@ class Settings:
         try:
             self._files.put(decl, stored)
         except OSError as e:
-            raise ApiError("failed", {"why": UNWRITABLE, "file": name, "line": unwritable_line(e)}) from None
+            line = e.line if isinstance(e, ConfUnwritable) else 0
+            raise ApiError("failed", {"why": UNWRITABLE, "file": name, "line": line}) from None
         self._sweeper.written(decl.key, stored, name)
 
     def _react(self, key: str) -> None:

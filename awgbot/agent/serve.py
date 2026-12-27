@@ -38,11 +38,12 @@ from awgbot.agent.access.model import ADMINS, CHAT, Rule, rule_of
 from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.agent.gw.calls import model as calls_model
 from awgbot.agent.kernel.actlog import ActionLog
-from awgbot.agent.kernel.errors import WriteHeld
+from awgbot.agent.kernel.errors import ConfUnwritable, WriteHeld
 from awgbot.agent.kernel.host import Flight, HostRefused, api_error
 from awgbot.agent.kernel.idem import DbIdem
 from awgbot.agent.kernel.wiring import AssemblyError, Halt, Plug
 from awgbot.agent.roles import Assembled, defs
+from awgbot.agent.settings.model import UNWRITABLE
 from awgbot.agent.slots import api as slots_api
 from awgbot.common import log as reqlog
 from awgbot.common import timeouts
@@ -296,6 +297,8 @@ def _refuse(built: Assembled) -> Refuse:
             return built.writes.get().held()
         if isinstance(e, HostRefused):
             return api_error(e.refusal)
+        if isinstance(e, ConfUnwritable):
+            return ApiError("failed", {"why": UNWRITABLE, "file": e.file, "line": e.line})
         return None
     return refuse
 

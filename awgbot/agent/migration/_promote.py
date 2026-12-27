@@ -34,6 +34,7 @@ from awgbot.agent.migration.model import RESTART_AFTER_S
 from awgbot.agent.peers.model import Iface
 from awgbot.core.host.model import AwgGen
 from awgbot.proto import events as ev
+from awgbot.proto import events_load
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import IfName, Moment
 
@@ -359,12 +360,15 @@ def _missed(c: Ctx, key: str, what: str, *args: object) -> None:
 def needed(c: Ctx) -> None:
     """Шаг старта: поставка несёт поколение новее основного интерфейса, переезд не идёт, а второй интерфейс уже
     поднят — напомнить, что переезд можно начинать (на каждом старте, как в 4.2.0). Окна нет — молчит: его поднимает
-    такт `migration.prepare`, он и скажет итог."""
+    такт `migration.prepare`, он и скажет итог. Поставка уже не новее (сторож вернул прежний код, а окно осталось) —
+    ждущее в очереди слово прежнего кода снимается: начать переезд эта поставка не даст."""
     if _state.running(c) or window(c) is None:
         return
     g = _state.generation(c)
     if g.pending:
         c.events.emit(ev.evt_migration_needed, "ready", {"generation": g.target, "applied": g.applied})
+    else:
+        c.events.withdraw(events_load.thread_key(ev.evt_migration_needed, "ready"))
 
 
 __all__ = ["OLD_RETRY_FREE", "OLD_RETRY_GAP_S", "Left", "Promoted", "after_restart", "alone", "decide", "tell", "needed", "promote", "restart_tick"]

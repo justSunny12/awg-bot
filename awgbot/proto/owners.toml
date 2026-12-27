@@ -357,9 +357,9 @@ backup = "current"
 # окно переезда профилей; окно устройствам — портом `devices.Relocation` (чтения `reads` у записи больше нет)
 [state.st_migration]
 owner = "agent.migration"
-keys = ["migration_state", "migration_ready_announced", "awg_restart_needed",
+keys = ["migration_state", "migration_ready_announced", "migration_driven", "awg_restart_needed",
         "migration_restart_at", "migration_prepare_iface", "migration_generation_due"]
-data = ["migration_state", "migration_ready_announced"]
+data = ["migration_state", "migration_ready_announced", "migration_driven"]
 # интерфейс, поднятый переездом, нужда перезапуска и недописанное поколение — о службе AWG и файле этого хоста
 backup = { migration_prepare_iface = "current", awg_restart_needed = "current", migration_generation_due = "current" }
 

@@ -41,6 +41,7 @@ from typing import Final, Literal, Mapping
 
 from aiogram.types import CallbackQuery, ErrorEvent, Message
 
+from awgbot.agent.settings.model import UNWRITABLE
 from awgbot.bot.agent import VIA
 from awgbot.proto.errors import RemoteError
 from awgbot.render import chat
@@ -49,7 +50,7 @@ from awgbot.render.textfmt.atoms import fail, toast_cap
 log = logging.getLogger("awgbot.bot.errors")
 
 Kind = Literal["denied", "agent", "host", "host_busy", "stale", "timeout", "interrupted", "shown", "repeat",
-               "gateway", "gateway_line", "gateway_denied", "internal"]
+               "gateway", "gateway_line", "gateway_denied", "unwritable", "internal"]
 
 HOST: Final = "core"                     # имя службы хоста в пометке звена отказа агента
 GATEWAY: Final = "gateway"               # агент шлюза в той же пометке: запрос с адресатом
@@ -70,6 +71,7 @@ _WORDS: Final[dict[str, str]] = {
     "gateway": chat.GATEWAY_SILENT,
     "gateway_line": chat.GATEWAY_LINE,
     "gateway_denied": chat.GATEWAY_DENIED,
+    "unwritable": chat.UNWRITABLE,         # какой файл, говорят разделы настроек и событие о нём
     "internal": chat.INTERNAL,
 }
 
@@ -99,6 +101,8 @@ def kind_of(e: BaseException) -> Kind:
         return "interrupted"
     if e.name == "failed" and d.get("why") == "shown_once":
         return "shown"
+    if e.name == "failed" and d.get("why") == UNWRITABLE:
+        return "unwritable"
     if e.name == "stale":
         return "stale"
     if e.name == "busy" and d.get("retry"):

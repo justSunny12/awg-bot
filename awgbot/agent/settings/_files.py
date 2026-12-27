@@ -35,14 +35,4 @@ class Files(Table, Protocol):
     def self_writing(self) -> threading.Event: ...
 
 
-def unwritable_line(e: OSError) -> int:
-    """Строка файла, на которой запись отказала (разбор файла, правленного руками); 0 — неизвестна."""
-    mark = getattr(e.__cause__, "problem_mark", None)
-    try:
-        line = int(getattr(mark, "line", -1)) + 1
-    except (TypeError, ValueError):
-        return 0
-    return max(0, line)
-
-
-__all__ = ["Files", "unwritable_line"]
+__all__ = ["Files"]
