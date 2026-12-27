@@ -149,7 +149,9 @@ async def _finished(w: World) -> None:
     """Агент шлюза довёл подключение после суток без итога: полная обвязка, обычная сессия, конец сопряжения."""
     p = _pair()
     gw = p.gateways[0]
-    for job in ("gw.mon.tick", "gw.mon.push", "gw.join.finish"):
+    # снимок (`gw.mon.push`) будит отправку документа: до полной обвязки шлюз ответил бы на него «занято», а такта
+    # доставки, который шлёт документ снова, здесь нет
+    for job in ("gw.mon.tick", "gw.join.finish", "gw.mon.push"):
         await WP.tick(gw, job)
     await WP.until("сопряжение на шлюзе дошло до конца", lambda: _phase(p) == "done")
     await WP.until("сервер сказал, что шлюз настроен", lambda: _arrived(p, ev.evt_gateway_installed))

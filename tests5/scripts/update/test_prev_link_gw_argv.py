@@ -3,8 +3,8 @@
 В записи шлюза — тексты конфигов смены ключей линка (PrivateKey, PresharedKey) и закрытый ключ сопряжения.
 Аргументы процессов видит в ps любой локальный пользователь шлюза, пока идёт запись (до 30 с); окружение
 процесса — только его владелец. Функции — настоящие (`prev_link_put`, `prev_code_py_agent`, `part_run`,
-`part_owner`); `runuser`, `timeout` и Python окружения — подставные: пишут свои аргументы в журнал и
-передают ход дальше; Python — настоящий интерпретатор над подставным модулем состояния прежнего кода.
+`part_owner`); `getent` — подставной; `runuser`, `timeout` и Python окружения — тоже: пишут свои аргументы в журнал
+и передают ход дальше; Python — настоящий интерпретатор над подставным модулем состояния прежнего кода.
 """
 from __future__ import annotations
 
@@ -56,6 +56,7 @@ class _Gw:
         self.bin = tmp / "bin"; self.bin.mkdir()
         # у каждого процесса — строка «== имя аргументы» (аргумент кода Python — в несколько строк)
         log = 'printf "== %s %s\\n" "${0##*/}" "$*" >> "$CALLS"\n'
+        _exe(self.bin / "getent", "#!/bin/sh\nexit 0\n")       # пользователь части есть (на macOS getent нет)
         _exe(self.bin / "runuser", f"#!/bin/sh\n{log}shift 3\nexec \"$@\"\n")
         _exe(self.bin / "timeout", f"#!/bin/sh\n{log}shift 1\nexec \"$@\"\n")
         (self.inst / "venv" / "bin").mkdir(parents=True)
