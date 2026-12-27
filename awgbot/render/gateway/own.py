@@ -7,11 +7,14 @@
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Final, Iterable, Mapping
 
 from awgbot.proto import events as ev
+from awgbot.proto.types import Moment
 from awgbot.render.events import Shown, template
-from awgbot.render.words import esc, items, text
+from awgbot.render.gateways import checknotes, checks
+from awgbot.render.words import esc, items, os_line, text
 
 # ── монитор: тревоги и отбой ─────────────────────────────────────────────────
 
@@ -28,31 +31,43 @@ def uplink_up(host: str) -> str:
     return f"✅ Шлюз {esc(host)} снова выходит наружу"
 
 
-def _checks(checks: Iterable[str]) -> str:
-    """Неисправности — «имя — подробность» через точку с запятой; одна беда, названная двумя проверками (порт 53
-    занят — и обвязкой при применении, и резолвером по факту), — один раз."""
-    return "; ".join(esc(c) for c in dict.fromkeys(checks))
+@dataclass(frozen=True)
+class _Note:
+    """Пояснение проверки из поля события (вид `gw_check`): имена там — одной строкой через запятую, момента нет."""
+    code: str
+    names: tuple[str, ...]
+    number: int | None
+    since: Moment | None = None
 
 
-def plumbing_broken(checks: Iterable[str]) -> str:
-    return "⚠️ Обвязка шлюза неисправна: " + _checks(checks)
+def check_words(c: object) -> str:
+    """Проверка из поля события словами (HTML): «имя — пояснение»; порт 53 занят чужим процессом — одними словами: беда
+    одна, а называют её и обвязка, и резолвер. Незнакомый код (шлюз новее) — общим словом, без пояснения — одно имя."""
+    if not isinstance(c, Mapping):
+        return esc(checks.OTHER)
+    names = tuple(n.strip() for n in str(c.get("names") or "").split(",") if n.strip())
+    number = c.get("number")
+    note = _Note(str(c.get("note") or ""), names, number if isinstance(number, int) else None)
+    if note.code == "failed" and names[:1] == ("lan_port53",):
+        # пустого имени процесса в перечне не видно: адрес — всегда последним
+        full = tuple(n.strip() for n in str(c.get("names")).split(","))
+        return esc(checknotes.port53(full))
+    said = checknotes.note(note)
+    name = esc(checks.name(str(c.get("code") or "")))
+    return f"{name} — {said}" if said else name
 
 
-def transit_broken(checks: Iterable[str]) -> str:
-    return "⚠️ VPN за шлюзом: " + _checks(checks)
+def _checks(found: Iterable[object]) -> str:
+    """Неисправности через точку с запятой; одна беда, названная двумя проверками, — один раз."""
+    return "; ".join(dict.fromkeys(check_words(c) for c in found))
 
 
-def transit_check(c: object) -> str:
-    """Проверка «VPN за шлюзом» из поля события (вид `gw_check`). Порт 53 занят чужим процессом — его имя и адрес
-    словами (что из них узнано): без них администратору нечего освобождать; иное — как прежде."""
-    if isinstance(c, Mapping) and c.get("note") == "failed":
-        names = [n.strip() for n in str(c.get("names") or "").split(",")]
-        if names[0] == "lan_port53":
-            # экранирует `transit_broken`, здесь — сырой текст
-            where = f" на {names[2]}" if len(names) > 2 and names[2] else ""
-            who = f" «{names[1]}»" if len(names) > 1 and names[1] else ""
-            return f"порт 53{where} занят чужим процессом{who} — освободи порт, затем «🚑 Восстановить»"
-    return str(c)
+def plumbing_broken(found: Iterable[object]) -> str:
+    return "⚠️ Обвязка шлюза неисправна: " + _checks(found)
+
+
+def transit_broken(found: Iterable[object]) -> str:
+    return "⚠️ VPN за шлюзом: " + _checks(found)
 
 
 def transit_restored(host: str, subnet: str = "") -> str:
@@ -69,9 +84,16 @@ def tg_route_healed(rules: Iterable[str]) -> str:
             "чужие правила; повторится — «🚑 Восстановить»")
 
 
-def transit_lists_failed(reason: str) -> str:
+LISTS_WHY: Final[Mapping[str, str]] = {
+    "no_helper": "помощник списков на шлюзе не найден", "failed": "обновление не прошло",
+    "busy": "идёт другое обновление", "channel": "списки возит сервер AWG",
+}
+
+
+def transit_lists_failed(reason: str, os: str = "") -> str:
+    """`os` — строка текста системы (разметка)."""
     return ("⚠️ Списки локальной сети не обновились дважды подряд: "
-            + (esc(reason) or "без подробностей")
+            + LISTS_WHY.get(reason, LISTS_WHY["failed"]) + (f"\n{os}" if os else "")
             + "\nФиды — через аплинк; проверь "
             "🩺 Здоровье")
 
@@ -98,7 +120,7 @@ def _uplink_up(s: Shown) -> str:
 
 @template(ev.evt_gateway_plumbing_broken)
 def _plumbing_broken(s: Shown) -> str:
-    return plumbing_broken(str(c) for c in items(s, "checks"))
+    return plumbing_broken(items(s, "checks"))
 
 
 @template(ev.evt_gateway_plumbing_restored)
@@ -108,7 +130,7 @@ def _plumbing_restored(s: Shown) -> str:
 
 @template(ev.evt_gateway_transit_broken)
 def _transit_broken(s: Shown) -> str:
-    return transit_broken(transit_check(c) for c in items(s, "checks"))
+    return transit_broken(items(s, "checks"))
 
 
 @template(ev.evt_gateway_transit_restored)
@@ -123,7 +145,7 @@ def _tg_route_healed(s: Shown) -> str:
 
 @template(ev.evt_gateway_transit_lists_failed)
 def _lists_failed(s: Shown) -> str:
-    return transit_lists_failed(text(s, "reason"))
+    return transit_lists_failed(text(s, "reason"), os_line(s))
 
 
 # ── шаблоны: ключи линка ───────────────────────────────────────────────

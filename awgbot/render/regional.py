@@ -8,7 +8,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Final, Sequence
+from typing import Any, Final, Mapping, Sequence
 
 from awgbot.proto import events as ev
 from awgbot.render import routing as _access
@@ -25,11 +25,18 @@ def _e(s: Any) -> str:
 
 
 INFRA_BAD: Final = (
-    "🚨 РФ-доступ не работает:\n<code>{err}</code>\n\n"
+    "🚨 РФ-доступ не работает: {what}\n{err}\n"
     "Если речь о резолвере (<code>awgbot-dns</code>) — у пользователей сейчас нет DNS вообще, и выглядит это как "
     "«интернет работает через раз»: уже отрезолвленное ходит, новое — нет. "
     "Проверь <code>systemctl status awgbot-dns</code> и "
     "<code>/etc/awgbot-dns/conf.d/awgbot-routing.conf</code>")
+# что не применилось — по операции службы хоста; прочее — общим словом
+INFRA_OPS: Final[Mapping[str, str]] = {
+    "route.domains_put": "резолвер не принял списки доменов", "route.rules_put": "правила маркировки не встали",
+    "route.hooks_put": "маркировка трафика не включилась", "route.src_put": "наборы устройств не записаны",
+    "route.dst_ensure": "наборы адресов не заведены",
+}
+INFRA_ANY: Final = "обвязка на сервере не применилась"
 INFRA_OK: Final = "🟢 РФ-доступ снова работает"
 SRC_STALE: Final = (
     "⚠️ Источник списков маршрутизации замолчал:\n<code>{url}</code>\n\n"
@@ -146,7 +153,9 @@ def _link(value: Any) -> str:
 
 
 def _name(value: Any) -> str:
-    return esc(entity(value)[1])
+    """Имя шлюза; без имени — «Шлюз N», как у ссылки на него (`gw_link`)."""
+    slot, name = entity(value)
+    return esc(name or (f"Шлюз {slot}" if slot else ""))
 
 
 def _card(value: Any) -> str:
@@ -216,7 +225,8 @@ def _standby_up(s: Shown) -> str:
 
 @template(ev.evt_regionalRouting_apply_failed)
 def _apply_failed(s: Shown) -> str:
-    return INFRA_BAD.format(err=_e(text(s, "reason")))
+    line = os_line(s)
+    return INFRA_BAD.format(what=INFRA_OPS.get(text(s, "op"), INFRA_ANY), err=f"{line}\n" if line else "")
 
 
 @template(ev.evt_regionalRouting_apply_restored)

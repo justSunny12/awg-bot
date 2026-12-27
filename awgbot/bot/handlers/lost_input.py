@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from aiogram import F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
@@ -24,7 +25,7 @@ async def on_text(message: Message, state: FSMContext, db: Db, **data: Any) -> N
     place = Place.of(message)
     live = await db.run(nav.live, place)
     if live is None or not await db.run(content.asked, place, live):
-        return
+        raise SkipHandler()
     await tidy.forget_secret(message)
     await show.back_to_context(message, db, {}, fail=chat.INPUT_LOST, state=state, **data)
 

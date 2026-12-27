@@ -120,7 +120,7 @@ def _label(s: Shown) -> str:
     """Подпись достигнутого порога из настройки; без неё — остаток словами. Пустая подпись — тоже «без неё»: её шлёт
     такт, когда порог проспан или подписи у порога нет."""
     label = s.get("label")
-    return str(label) if label else left_label(num(s, "left") // 60)
+    return esc(str(label)) if label else left_label(num(s, "left") // 60)
 
 
 def _device(s: Shown) -> str:

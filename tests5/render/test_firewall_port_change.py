@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 from datetime import timedelta, timezone
+from typing import get_args
 
+from awgbot.agent.sshaccess.model import PutHow
 from awgbot.proto import events as ev
 from awgbot.proto.events_load import catalog
 from awgbot.render import events, firewall
@@ -29,9 +31,14 @@ def test_both_outcomes_have_their_own_words_and_name_the_ports():
     assert "None" not in done + failed and not done.endswith(".")
 
 
+def test_every_way_a_port_change_ends_has_words():
+    assert set(firewall.PORT_WHY) == set(get_args(PutHow))
+    assert len(set(firewall.PORT_WHY.values())) == len(firewall.PORT_WHY)
+
+
 def test_a_failure_names_its_reason_and_the_escaped_output():
     got = _shown("failed", {"before": 22, "after": 2222, "reason": "interrupted", "os": "<sshd_config> line 3"})
-    assert "<code>interrupted</code>" in got
+    assert firewall.PORT_WHY["interrupted"] in got and "interrupted" not in got
     assert "&lt;sshd_config&gt;" in got and "<sshd_config>" not in got
 
 
@@ -41,7 +48,7 @@ def test_the_gateway_outcomes_have_their_own_words_name_the_ports_and_escape_the
     failed = _shown("failed", {"before": 22, "after": 2222, "reason": "check", "os": "<sshd_config>"}, kind)
     assert done != failed and "22" in done and "2222" in done
     assert done != _shown("done", {"before": 22, "after": 2222}), "шлюзу — слова сервера"
-    assert "<code>check</code>" in failed and "&lt;sshd_config&gt;" in failed
+    assert firewall.PORT_WHY["check"] in failed and "check" not in failed and "&lt;sshd_config&gt;" in failed
     assert "None" not in done + failed and not done.endswith(".")
     assert done == firewall.gateway_port_changed(22, 2222)
     target = done.split()[-1]

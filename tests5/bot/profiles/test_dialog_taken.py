@@ -69,12 +69,11 @@ async def test_a_refusal_after_the_dialog_changed_meanwhile_leaves_the_label_of_
             go.set()
             await first
         s.tg.sent.clear()
-        await _press(s, dp, NOTIFY)
-        assert _stale(s)
         if meanwhile == "another_dialog":
-            s.tg.sent.clear()
             await _press(s, dp, ClientCB(action="ntf_period", client_id=P))
-            assert not _stale(s)
+            assert not _stale(s), "отказ прежнего действия погасил кнопки нового экрана"
+        await _press(s, dp, NOTIFY)
+        assert _stale(s), "отказ оживил кнопки прежнего экрана"
         assert len(sub.calls_of("extend")) == 1
 
 

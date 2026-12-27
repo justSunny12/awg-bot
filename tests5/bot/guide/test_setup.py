@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 
 import pytest
 
@@ -17,7 +18,7 @@ from awgbot.render import issue
 from awgbot.render.guide import connected, setup
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._entry import entry
-from tests5.bot.devices._gen import CONF, MID, VPN, device, lent, message, person
+from tests5.bot.devices._gen import CONF, HOLDER, MID, VPN, device, lent, message, person
 from tests5.bot.guide._stand import MAIN, answers, buttons, calls, press, section
 from tests5.kit.tg import ok
 
@@ -145,3 +146,11 @@ async def test_all_the_keys_of_the_guide_leave_with_the_exit_to_the_menu(sockdir
         await press(s, dp, Menu(action="main"), mid=704)
         gone = [i for m in calls(s, "deleteMessages") for i in m.message_ids]
         assert gone == [701, 703] and [m.text for m in calls(s, "editMessageText")] == [MAIN]
+
+
+async def test_the_guide_gives_the_owner_no_key_of_what_he_gave_to_a_friend(sockdir):
+    given = dataclasses.replace(device(1), holder=HOLDER)
+    async with entry(sockdir, person()) as s:
+        dp, f = await section(s, own=[given])
+        await press(s, dp, GuideCB(guide="connect", step=1, dev=1, kind="link"))
+        assert answers(s) == [(toast_cap(Toast.no_device), True)] and f.configs.calls_of("of_device") == []

@@ -89,7 +89,7 @@ def test_a_foreign_process_on_the_gateway_address_is_a_refusal_with_its_name_and
     assert resolver.ok is False and resolver.note.code == "failed", resolver
     assert resolver.note.names == ("lan_port53", "pihole-FTL", LAN_ADDR), resolver.note
     assert upstream.ok is not None, "экземпляр запущен — апстрим судят"
-    shown = own.transit_check(check_field(resolver))
+    shown = own.check_words(check_field(resolver))
     assert "pihole-FTL" in shown and LAN_ADDR in shown and "lan_port53" not in shown, shown
 
 
@@ -99,7 +99,7 @@ def test_a_foreign_process_on_all_addresses_is_a_refusal_even_without_a_name(tmp
     scene.foreign = (Listener(addr="0.0.0.0", proc=None),)                         # type: ignore[arg-type]
     resolver, _ = _resolver(st)
     assert resolver.ok is False and resolver.note.names == ("lan_port53", "", "0.0.0.0"), resolver
-    shown = own.transit_check(check_field(resolver))
+    shown = own.check_words(check_field(resolver))
     assert "0.0.0.0" in shown and "процессом «" not in shown and "lan_port53" not in shown, shown
 
 
@@ -145,9 +145,9 @@ def test_one_busy_port_is_said_once_when_both_checks_name_it(tmp_path):
     scene.resolver_own = ("127.0.0.1",)
     scene.foreign = (Listener(addr=LAN_ADDR, proc="pihole-FTL"),)                 # type: ignore[arg-type]
     _, checks = st.api.observe(probe(lan_fail="lan_port53", holder=("pihole-FTL", LAN_ADDR)))
-    lines = [own.transit_check(check_field(c)) for c in (check(checks, "transit"), check(checks, "resolver"))]
-    assert lines[0] == lines[1], lines
-    shown = own.transit_broken(lines)
+    fields = [check_field(c) for c in (check(checks, "transit"), check(checks, "resolver"))]
+    assert own.check_words(fields[0]) == own.check_words(fields[1]), fields
+    shown = own.transit_broken(fields)
     assert shown.count("pihole-FTL") == 1, shown
 
 
@@ -175,7 +175,7 @@ def test_a_foreign_port_holder_reaches_the_admin_with_its_name_and_address(tmp_p
     assert transit.ok is False and transit.note is not None, transit
     assert transit.note.names == ("lan_port53", "pihole-FTL", "192.0.2.10"), transit.note
     field = check_field(transit)
-    shown = own.transit_broken([own.transit_check(field)])
+    shown = own.transit_broken([field])
     assert "pihole-FTL" in shown and "192.0.2.10" in shown and "lan_port53" not in shown, shown
 
 
@@ -183,11 +183,11 @@ def test_a_holder_without_a_name_or_an_address_keeps_what_is_known(tmp_path):
     st, _, _ = lan_stand(tmp_path)
     _, checks = st.api.observe(probe(lan_fail="lan_port53", holder=("named", None)))
     assert check(checks, "transit").note.names == ("lan_port53", "named")
-    shown = own.transit_check(check_field(check(checks, "transit")))
+    shown = own.check_words(check_field(check(checks, "transit")))
     assert "named" in shown and "lan_port53" not in shown, shown
     _, checks = st.api.observe(probe(lan_fail="lan_port53", holder=("", "192.0.2.10")))
     assert check(checks, "transit").note.names == ("lan_port53", "", "192.0.2.10")
-    shown = own.transit_check(check_field(check(checks, "transit")))
+    shown = own.check_words(check_field(check(checks, "transit")))
     assert "192.0.2.10" in shown and "процессом «" not in shown and "lan_port53" not in shown, shown
     _, checks = st.api.observe(probe(lan_fail="dnsmasq_down", holder=("named", "192.0.2.10")))
     assert check(checks, "transit").note.names == ("dnsmasq_down",)

@@ -155,8 +155,10 @@ async def on_pick(cb: CallbackQuery, callback_data: PauseCB, state: FSMContext, 
         return
     assert done is not None
     said = words.paused(int(done.reserved_days))
-    await outcome.done_here(cb, db, (common.CARD, 0), data, toast=said, mark=terms.STATE, trace=said, **ctx)
-    await _code(bot, place, link, profile, where, bool(opened.get(BY_MAIL)))
+    try:
+        await outcome.done_here(cb, db, (common.CARD, 0), data, toast=said, mark=terms.STATE, trace=said, **ctx)
+    finally:                                               # пауза уже идёт: сбой показа не оставляет её без кода выхода
+        await _code(bot, place, link, profile, where, bool(opened.get(BY_MAIL)))
 
 
 async def on_other(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: Link, clock: Clock,
@@ -208,9 +210,11 @@ async def on_days(message: Message, state: FSMContext, who: Who, db: Db, link: L
         await show.gone(message, db, state, ctx)
         return
     await state.clear()
-    await show.back_to_context(message, db, opened, mark="" if why else terms.STATE, fail=why, state=state, **ctx)
-    if message.bot is not None and (done is not None or sub.can_resume):
-        await _code(message.bot, Place.of(message), link, profile, where, bool(opened.get(BY_MAIL)))
+    try:
+        await show.back_to_context(message, db, opened, mark="" if why else terms.STATE, fail=why, state=state, **ctx)
+    finally:                                               # как у кнопки: сбой показа не оставляет паузу без кода выхода
+        if message.bot is not None and (done is not None or sub.can_resume):
+            await _code(message.bot, Place.of(message), link, profile, where, bool(opened.get(BY_MAIL)))
 
 
 def make_router() -> Router:

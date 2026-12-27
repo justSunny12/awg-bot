@@ -18,8 +18,8 @@ from awgbot.proto.errors import ApiError
 from awgbot.render.devices import block as words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._entry import entry
-from tests5.bot.client_devices._stand import (GUEST, HELD, OWN, USER, answers, dispatcher, edits, fsm, press, section,
-                                              stale_said)
+from tests5.bot.client_devices._stand import (GUEST, HELD, LENT, MINE, OWN, USER, answers, dispatcher, edits, fsm, press,
+                                              section, stale_said)
 
 WHO = pytest.mark.parametrize("who, n", [(USER, OWN), (GUEST, HELD)], ids=["user", "guest"])
 
@@ -113,4 +113,16 @@ async def test_a_device_gone_while_confirming_is_the_alert_of_gone(sockdir):
         w.devices.pop(OWN)
         s.tg.sent.clear()
         await press(s, dp, do(OWN))
+        assert answers(s) == [(toast_cap(Toast.no_device), True)] and edits(s) == []
+
+
+async def test_the_owner_does_not_unblock_what_the_friend_holds_blocked(sockdir):
+    """Кнопка прежней карточки: устройство уже у друга, и «своя блокировка» на нём — его."""
+    async with entry(sockdir, USER) as s:
+        w = await section(s)
+        w.closures[LENT] = MINE
+        dp = dispatcher(s)
+        s.tg.sent.clear()
+        await press(s, dp, BlockCB(target="dev", action="menu_unblock", ref=LENT))
+        assert w.calls("blocks", "device_unblock") == [] and w.closures[LENT] == MINE
         assert answers(s) == [(toast_cap(Toast.no_device), True)] and edits(s) == []

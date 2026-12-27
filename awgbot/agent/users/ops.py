@@ -28,7 +28,7 @@ from awgbot.agent.users.model import (ACTIVE, HAS_ACCESS, NO_ADMIN, NO_PROFILE, 
                                       Person, Profile, ProfileSet, State, Title)
 from awgbot.agent.users.store import Row, Store
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Moment, Page
+from awgbot.proto.types import Moment, Page, one_line
 
 log = logging.getLogger("awgbot.agent")
 
@@ -180,7 +180,7 @@ class Users:
     def name_put(self, profile: ProfileId, name: Name) -> Profile:
         with self._store.tx(immediate=True):
             self._must(profile)
-            self._store.name_put(profile, str(name))
+            self._store.name_put(profile, one_line(name))
             return self._profile(self._must(profile), self._admin_id())
 
     def limit_put(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool = True) -> Profile:
@@ -197,7 +197,7 @@ class Users:
     # ── для модулей агента ───────────────────────────────────────────────────
     def create(self, name: Name, device_limit: DeviceLimit) -> Profile:
         with self._store.tx(immediate=True):
-            profile = self._store.insert(str(name), int(device_limit), self._clock.moment())
+            profile = self._store.insert(one_line(name), int(device_limit), self._clock.moment())
             return self._profile(self._must(profile), self._admin_id())
 
     def limit_raise(self, profile: ProfileId, device_limit: DeviceLimit, notify: bool) -> DeviceLimit:

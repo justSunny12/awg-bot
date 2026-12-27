@@ -27,6 +27,7 @@ from awgbot.render.units import plural_ru
 
 # хост занят: идёт установка или задание службы хоста — одни слова у ступени обновления сервера и шлюза, ждавшей
 # свободы весь срок, и у запуска восстановления
+NAMELESS: Final = "без имени"
 OCCUPIED: Final = "занят: хост выполняет другое действие"
 # служба хоста отказала (занятость не прочитана, ступень не принята) — одни слова у ролей
 HOST_REFUSED: Final = "служба хоста отказала"
@@ -51,8 +52,9 @@ def days(n: int) -> str:
 
 
 def name_of(value: object) -> str:
-    """Имя из поля-ссылки `{id, name}` на момент события."""
-    return str(value["name"]) if isinstance(value, Mapping) else ""
+    """Имя из поля-ссылки `{id, name}` на момент события; у записи без имени (пир, заведённый не ботом) — словом: имя по
+    умолчанию подставляет экран по карточке, а в событии её нет."""
+    return str(value["name"]) or NAMELESS if isinstance(value, Mapping) else ""
 
 
 def link(kind: str, value: object, text: str) -> str:

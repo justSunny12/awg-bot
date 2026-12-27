@@ -142,3 +142,9 @@ def test_name_put_renames_and_a_missing_profile_is_refused(w):
     with pytest.raises(ApiError) as e:
         w.users.name_put(4242, "X")
     assert why(e) == ("failed", "no_profile")
+
+
+def test_a_name_typed_in_two_lines_is_kept_as_one(w):
+    p = w.users.create("Ann\nSmith", 1)
+    assert p.name == "Ann Smith"
+    assert w.users.name_put(p.id, "Ann\n\nBrown").name == "Ann Brown"

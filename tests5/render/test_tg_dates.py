@@ -91,7 +91,7 @@ def test_the_atom_writes_the_tag_and_escapes_the_text():
 @pytest.mark.parametrize("unix, fmt, text", [
     (0, "dt", "x"), (-5, "dt", "x"), (True, "dt", "x"), (1.5, "dt", "x"), ("1700000000", "dt", "x"),
     (1_700_000_000, "t", "x"), (1_700_000_000, "", "x"), (1_700_000_000, 'dt" onclick="', "x"),
-    (1_700_000_000, "dt", ""), (1_700_000_000, "dt", "a\nb"),
+    (1_700_000_000, "dt", ""),
 ])
 def test_the_atom_refuses_what_telegram_would_refuse(unix, fmt, text):
     with pytest.raises(ValueError):

@@ -55,9 +55,12 @@ async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | No
 screens.register(common.UNASSIGNED, _screen, role=ADMIN)
 
 
-async def on_menu(cb: CallbackQuery, db: Db, link: Link, **_: Any) -> None:
-    """«📦 Без владельца» и листание: список на месте сообщения и живым меню."""
-    await show.edit_nav(cb, db, *await parts(link, show.origin(cb)[1]))
+async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
+    """«📦 Без владельца» и листание: список на месте сообщения и живым меню; открытый ввод закрыт — присланное позже
+    переименовало бы устройство, с карточки которого ушли."""
+    shown = await parts(link, show.origin(cb)[1])
+    await state.clear()
+    await show.edit_nav(cb, db, *shown)
     await cb.answer()
 
 

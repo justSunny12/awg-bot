@@ -27,6 +27,7 @@ from awgbot.render import moment as _m
 from awgbot.render.textfmt.rich import when
 from awgbot.render.timeutil.fmt import age_ago, fmt_remaining_short
 
+YEARS: Final = (2000, 2199)                      # годы, в которых ввод даты — дата, а не опечатка
 INFINITY: Final = "∞"                            # конец бессрочного периода
 TG_AHEAD_S: Final = 1098 * 86400                 # дальше этого вперёд Telegram момент не рисует — текстом
 # живое время моложе минуты Telegram считает секундами, а править сообщение по таймеру нельзя (правка закрывает
@@ -155,6 +156,8 @@ class Clock:
         try:
             wall = datetime.strptime(raw, fmt)
         except ValueError:
+            return None
+        if not YEARS[0] <= wall.year <= YEARS[1]:         # опечатка в годе: у краёв календаря не сложить и дня
             return None
         # fold=0: повторный час — первое из двух, пропавший (и полночь дня, где переход в полночь) — по смещению
         # до перехода, то есть вперёд на величину перехода; круг через UTC даёт настоящие стенные часы момента

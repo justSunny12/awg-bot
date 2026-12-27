@@ -5,15 +5,20 @@
 """
 from __future__ import annotations
 
+import dataclasses
+
+import pytest
+
 from awgbot.agent.blocks.model import DeviceClosure
-from awgbot.bot.callbacks import FriendCB, HelpCB, Menu
+from awgbot.bot.callbacks import DeviceCB, FriendCB, HelpCB, Menu
 from awgbot.bot.keyboards.issue import BELOW
 from awgbot.proto.frame import MAX_BATCH
 from awgbot.render import device_label
 from awgbot.render import issue as words
 from awgbot.render.devices import terms
+from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._entry import entry
-from tests5.bot.devices._gen import device, lent, person, press, section, sent
+from tests5.bot.devices._gen import HOLDER, device, lent, person, press, section, sent
 
 
 def _shown(s) -> str:
@@ -54,3 +59,21 @@ async def test_under_the_key_there_are_the_guide_below_it_and_the_main_of_the_ro
             await press(s, dp, "m:gen_link" if own else "fr:gen_link:0")
             markup = sent(s, "sendMessage")[-1].reply_markup
             assert [b.callback_data for r in markup.inline_keyboard for b in r] == [HelpCB(platform=BELOW).pack(), home.pack()]
+
+
+@pytest.mark.parametrize("action", ["gen_link", "gen_qr", "gen_file"])
+async def test_a_device_given_to_a_friend_gives_the_owner_no_key(sockdir, action):
+    """Кнопка уведомления о новом устройстве живёт и после передачи: ключ — у того, кто устройством пользуется."""
+    given = dataclasses.replace(device(3), holder=HOLDER)
+    async with entry(sockdir, person()) as s:
+        dp, fakes = await section(s, [given])
+        await press(s, dp, DeviceCB(action=action, device_id=3).pack())
+        assert fakes.configs.calls_of("of_device") == [], "ключ отданного устройства — у владельца в чате"
+        assert [(m.text, m.show_alert) for m in sent(s, "answerCallbackQuery")] == [(toast_cap(Toast.no_device), True)]
+
+
+async def test_the_holder_gets_the_key_of_what_was_given_to_him(sockdir):
+    async with entry(sockdir, person(lent(20))) as s:
+        dp, fakes = await section(s, [], held=[lent(20)])
+        await press(s, dp, DeviceCB(action="gen_link", device_id=20).pack())
+        assert [int(c["device"]) for c in fakes.configs.calls_of("of_device")] == [20]

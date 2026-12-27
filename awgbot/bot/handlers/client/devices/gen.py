@@ -50,7 +50,10 @@ def way(cb: CallbackQuery, link: Link, clock: Clock, who: Who) -> issue.Way:
     async def keyless(d: Device) -> screens.Parts:
         return await card.parts(link, clock, who, int(d.id))
     home = common.home(who)
-    return issue.Way(menu=home, nothing=terms.NOTHING_HELD if common.guest(who) else Toast.add_device_first, pick=pick,
+    def mine(d: Device) -> bool:
+        """Своё, пока не отдано другу, или переданное смотрящему: ключ отданного — у того, кто им пользуется."""
+        return d.holder == who.holder if d.holder is not None else True
+    return issue.Way(menu=home, mine=mine, nothing=terms.NOTHING_HELD if common.guest(who) else Toast.add_device_first, pick=pick,
                      keyless=keyless, finisher=issue_kb.finisher(home, guide=True))
 
 

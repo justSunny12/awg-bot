@@ -243,7 +243,7 @@ async def test_the_yes_of_a_question_since_replaced_issues_nothing(sockdir, list
         await h.press(at(keys.YES, 0, "21"))
         assert _issued(h) == [] and h.answers[-1] == STALE
         await h.press(at(keys.YES, 0, "22"))
-        assert [c["device"] for c in _issued(h)] == [22], "открытый вопрос живёт дальше"
+        assert _issued(h) == [] and h.answers[-1] == STALE, "вопрос сменила главная — отвечать не на что"
 
 
 @pytest.mark.parametrize("first", [at(keys.YES, 0, "21"), at(keys.FRESH)], ids=["question", "new_device"])

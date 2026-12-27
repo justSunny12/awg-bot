@@ -44,10 +44,9 @@ from awgbot.agent.access.model import Who
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import ADMIN, BLOCKED, OTHER_DONOR, OWN_DEVICE, WITHHELD, Device, Held, Parties, Seat
 from awgbot.agent.identity import api as identity_api
-from awgbot.agent.identity.model import BOUND_ELSEWHERE, HAS_ACCESS, Claimed, Code
+from awgbot.agent.identity.model import BOUND_ELSEWHERE, HAS_ACCESS, TOO_MANY, Claimed, Code
 from awgbot.bot import errors, reads, show, tidy
 from awgbot.bot.agent import Link
-from awgbot.bot.keyboards import common as common_kb
 from awgbot.bot.keyboards.guide import help as help_kb
 from awgbot.bot.middleware import CLIENT, INVITED, Gate, route
 from awgbot.bot.place import Place
@@ -157,7 +156,7 @@ async def _tell_dropped(message: Message, claimed: Claimed, db: Db, gate: Gate) 
         except Exception as e:                             # noqa: BLE001 — меню не повод не сказать о снятии
             log.warning("code: живое меню снятого аккаунта администратора не убрано (%s)", type(e).__name__)
         try:
-            await body.send(bot, place, service_words.DROPPED, common_kb.hide_only(), silent=False)
+            await body.send(bot, place, service_words.DROPPED, None, silent=False)     # кнопки снятому аккаунту вход не примет
         except TelegramAPIError as e:
             log.info("code: снятому аккаунту администратора не доставлено (%s)", type(e).__name__)
 
@@ -208,6 +207,9 @@ async def _stranger(message: Message, code: str, show_main: ShowMain, *, link: L
         if kind is not None:
             await _unsure(message, show_main, kind, link=link, **data)
             return None
+        if e.name == "denied" and e.data.get("why") == TOO_MANY:
+            await message.answer(words.CODE_TOO_MANY)
+            return None
         if e.name != "failed":
             raise
         await message.answer(_TAKE_REFUSED.get(errors.why(e) or "", words.CODE_INVALID))
@@ -251,6 +253,9 @@ async def _known(message: Message, code: str, show_main: ShowMain, *, link: Link
         kind = errors.unsure(e)
         if kind is not None:
             await _unsure(message, show_main, kind, link=link, **data)
+            return None
+        if e.name == "denied" and e.data.get("why") == TOO_MANY:
+            await message.answer(words.CODE_TOO_MANY)
             return None
         if e.name != "failed":
             raise

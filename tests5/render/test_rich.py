@@ -67,9 +67,8 @@ def test_longest_button_data_passes():
 @pytest.mark.parametrize("make", [rich.head, rich.para, rich.quote, rich.foot, rich.mark, rich.fold,
                                   lambda t: rich.word(t, "x"), lambda t: rich.facts([(t, "")]), lambda t: rich.facts([("", t)]),
                                   lambda t: rich.copy(t, "x"), lambda t: rich.copy("x", t)])
-def test_newline_that_telegram_would_swallow_is_an_error(make):
-    with pytest.raises(ValueError):
-        make("a\nb")
+def test_a_name_typed_in_two_lines_is_one_line_and_not_a_failure_of_the_screen(make):
+    assert make("a\nb") == make("a b")
 
 
 @pytest.mark.parametrize("make", [rich.para, rich.quote])

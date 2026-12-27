@@ -18,7 +18,7 @@ from awgbot.agent.devices.model import (NO_DEVICE, Addresses, Device, Held, Lent
 from awgbot.agent.devices.store import Row
 from awgbot.agent.identity.model import BindingRef, Issued
 from awgbot.proto.errors import ApiError
-from awgbot.proto.types import Addr4, IfName, Page, WgKey, WgPriv
+from awgbot.proto.types import Addr4, IfName, Page, WgKey, WgPriv, one_line
 
 _PAGE: Final = 200                                       # профилей за проход по списку администратора
 
@@ -228,7 +228,7 @@ class Devices:
 
     # ── действия ─────────────────────────────────────────────────────────────
     def add(self, profile: ProfileId, name: Name, add_slot: bool = False) -> Device:
-        return _add.add(self._core, profile, str(name), add_slot)
+        return _add.add(self._core, profile, one_line(name), add_slot)
 
     def remove(self, device: DeviceId) -> Removed:
         return _remove.remove(self._core, device)
@@ -246,7 +246,7 @@ class Devices:
         core = self._core
         with core.store.tx(immediate=True):
             for rec in core.pair(core.must(device)):
-                core.store.put(int(rec["id"]), {"name": str(name)})
+                core.store.put(int(rec["id"]), {"name": one_line(name)})
         return core.get(device)
 
     def rekey(self, device: DeviceId) -> Device:

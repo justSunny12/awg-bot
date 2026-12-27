@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import html
+from typing import Final, Mapping
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
@@ -30,8 +31,18 @@ def server_port_changed(old: object, new: object) -> str:
             f"подключением на порт {new}; файервол провайдера, ufw или fail2ban — открой порт и там")
 
 
+# чем кончилось задание смены порта (`agent.sshaccess.model.PutHow`, полноту сверяет тест)
+PORT_WHY: Final[Mapping[str, str]] = {
+    "read": "конфиг sshd не прочитан", "listen": "не узнать, что слушает sshd", "write": "конфиг sshd не записан",
+    "check": "sshd не принял конфиг с новым портом", "effective": "новый порт в конфиге не действует",
+    "restart": "sshd не перезапустился", "silent": "sshd не слушает новый порт", "slow": "смена не уложилась в срок",
+    "program": "программа хоста не выполнилась", "interrupted": "смена прервана",
+}
+
+
 def server_port_unchanged(reason: str) -> str:
-    return f"⚠️ Порт не изменён: <code>{html.escape(reason, quote=False)}</code>" if reason else "⚠️ Порт не изменён"
+    said = PORT_WHY.get(reason, "")
+    return f"⚠️ Порт не изменён: {said}" if said else "⚠️ Порт не изменён"
 
 
 def server_port_locked(listening: object, conf: object) -> str:

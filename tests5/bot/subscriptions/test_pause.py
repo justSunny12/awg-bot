@@ -496,3 +496,23 @@ async def test_a_refused_typed_pause_keeps_the_input_and_the_repeat_goes(sockdir
         await say(s, dp, "3")
         assert [c["days"] for c in fakes.sub.calls_of("pause")] == [3, 3]
         assert await fsm(s, dp).get_state() is None
+
+
+@pytest.mark.parametrize("typed", [False, True], ids=["button", "number"])
+async def test_a_failed_show_of_the_outcome_does_not_leave_the_pause_without_its_code(sockdir, typed):
+    """Пауза уже идёт, а экран не встал (Telegram не ответил): код выхода всё равно выпущен и отправлен."""
+    async with entry(sockdir, WHO) as s:
+        fakes = await section(s, where=WHERE_ON)
+        dp = dispatcher(s)
+        await press(s, dp, ASK)
+        if typed:
+            await press(s, dp, OTHER)
+
+        def paused(**_: Any) -> Any:
+            for method in ("editMessageText", "sendRichMessage"):
+                s.tg.reset(method).on(method, net(connect=True))
+            return DONE
+        fakes.sub.reset("pause").answer_with("pause", paused)
+        await (say(s, dp, "3") if typed else press(s, dp, pick()))
+        assert len(fakes.sub.calls_of("resume_code")) == 1
+        assert words.emergency_code(BOX, CODE) in [m.text for m in calls(s, "sendMessage")]

@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import base64
 
+import pytest
+
+from awgbot.agent.gw.host.model import ConfSeen
 from awgbot.agent.wire.gwchan import link as wlink
 from awgbot.proto.errors import ApiError
 
@@ -125,3 +128,18 @@ def _talk(srv) -> None:
     """Сервер сказал слово (и шлюз его разобрал): тишина не копится, проба жизни сервера сессию не трогает."""
     srv.role_again()
     assert srv.peer.wait_idle()
+
+
+@pytest.mark.parametrize("contract, print_", [("", None), (None, "")], ids=["no_print", "no_stamp"])
+def test_a_half_read_conf_never_retires_the_client(ch, contract, print_):
+    """Штампа нет, а отпечаток не узнан (его сняла транзакция) — это не «конфига нет»: сессия живёт."""
+    srv = ch.open()
+    ch.scene.host.reset("conf_seen").answer_with("conf_seen", lambda: ConfSeen(
+        contract=contract, link_print=print_, channel_port=ch.scene.port, port_read=True))
+    for _ in range(4):
+        ch.st.tick("gw.channel.watch")
+        ch.advance(400)
+        _talk(srv)
+    ch.st.tick("gw.channel.watch")
+    ch.mark()
+    assert not srv.peer.closed and ch.api.state().online

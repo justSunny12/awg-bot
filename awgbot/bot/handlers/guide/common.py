@@ -25,10 +25,10 @@ def guest(role: str) -> bool:
 
 
 def mine(d: Device, who: Who, held: bool) -> bool:
-    """Устройство гайда: у гостя — переданное ему, у пользователя — своё."""
+    """Устройство гайда: у гостя — переданное ему, у пользователя — своё и не отданное другу."""
     if held:
         return who.holder is not None and d.holder == who.holder
-    return who.profile is not None and d.profile == who.profile
+    return who.profile is not None and d.profile == who.profile and d.holder is None
 
 
 def way(who: Who, held: bool) -> issue.Way:

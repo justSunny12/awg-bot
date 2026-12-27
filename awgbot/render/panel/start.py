@@ -18,6 +18,7 @@ COLD_START: Final = ("👋 Не узнаю тебя. Пришёл по приг�
 TAKE_BLOCKED: Final = "⛔ Не удалось принять устройство: оно заблокировано администратором"
 TAKE_WITHHELD: Final = "⛔ Не удалось принять устройство"
 CODE_INVALID: Final = "🤔 Такого кода нет — проверь его и отправь <code>/code КОД</code>"
+CODE_TOO_MANY: Final = "⏳ Слишком много неверных кодов — подожди 10 минут и отправь код снова"
 CODE_NO_ARG: Final = "Отправь код после команды: <code>/code КОД</code>"
 # одно сообщение: «доступ открыт» и сразу выбор устройства для настройки
 ACTIVATION_OK_HELP: Final = "🎉 <b>Доступ открыт</b>\n\nНужна помощь с настройкой? Выбери своё устройство"
@@ -67,5 +68,5 @@ def other_donor(names: list[str], owner: str) -> str:
             f"от профиля {owner} и открой приглашение ещё раз")
 
 
-__all__ = ["ACTIVATION_OK_HELP", "ADMIN", "ALREADY", "CODE_INVALID", "CODE_NO_ARG", "COLD_START", "OPENED", "OWN_DEVICE",
+__all__ = ["ACTIVATION_OK_HELP", "ADMIN", "ALREADY", "CODE_INVALID", "CODE_NO_ARG", "CODE_TOO_MANY", "COLD_START", "OPENED", "OWN_DEVICE",
            "TAKEN", "TAKE_BLOCKED", "TAKE_WITHHELD", "added", "moved", "other_donor"]

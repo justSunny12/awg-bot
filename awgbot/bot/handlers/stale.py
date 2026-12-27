@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any, Awaitable, Callable
 
 from aiogram import Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from awgbot.bot import presses, screens, show
@@ -37,6 +38,9 @@ async def answer_stale(cb: CallbackQuery, show_main: ShowMain, **ctx: Any) -> No
         pass
     if busy:
         return
+    state = ctx.get("state")
+    if isinstance(state, FSMContext):
+        await state.clear()                                    # новая главная сносит меню с приглашением: ввода больше нет
     msg = cb.message
     if msg is not None:
         await show.dim(bot, msg.chat.id, msg.message_id)

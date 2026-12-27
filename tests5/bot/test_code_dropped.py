@@ -17,7 +17,6 @@ import pytest
 from awgbot.agent.identity.model import Binding, Claimed
 from awgbot.bot import routers
 from awgbot.bot.handlers import home
-from awgbot.bot.keyboards import common as common_kb
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
 from awgbot.render import service as service_words
@@ -87,8 +86,8 @@ async def test_the_replace_tells_each_dropped_account_once_and_takes_its_menu_an
         await _dp(s).feed_update(s.bot, s.says(UID, "/start AREPLACE01"))
         for chat in (OLD, OLDER):
             got = _to(s, chat)
-            assert [(m.text, m.reply_markup) for m in got] == [(service_words.DROPPED, common_kb.hide_only())], \
-                f"снятому аккаунту {chat} — не одно сообщение со «скрыть»"
+            assert [(m.text, m.reply_markup) for m in got] == [(service_words.DROPPED, None)], \
+                f"снятому аккаунту {chat} — не одно сообщение (кнопка снятому аккаунту не ответила бы)"
         assert any(m.__api_method__ == "deleteMessage" and (m.chat_id, m.message_id) == (OLD, 555)
                    for m in s.tg.sent), "живое меню снятого аккаунта осталось в чате"
         assert any(m.__api_method__ == "deleteMessages" and (m.chat_id, list(m.message_ids)) == (OLD, [540])

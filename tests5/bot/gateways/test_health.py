@@ -38,6 +38,7 @@ from awgbot.render.clock import Clock
 from awgbot.render.gateways import terms
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from tests5.bot._agent import until
+from tests5.bot.gateways import _stand
 from tests5.bot.gateways._stand import AT, ORION, VEGA, relayed, stand
 from tests5.bot.profiles import _card
 
@@ -321,7 +322,7 @@ async def test_a_late_measure_does_not_cover_the_screen_the_person_went_to(sockd
         _mon(h).reset("state").answer_with("state", answer)
         late = asyncio.create_task(h.press(OPEN))
         await until(began.is_set)
-        ctx = h.dp.fsm.get_context(bot=h.s.bot, chat_id=UID, user_id=UID)
+        ctx = h.dp.fsm.get_context(bot=h.s.bot, chat_id=_stand.UID, user_id=_stand.UID)
         await h.say("привет")                             # человек написал другое
         await ctx.set_state("probe:value")
         go.set()

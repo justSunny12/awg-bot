@@ -180,10 +180,9 @@ async def test_the_admin_list_screens_are_not_built_for_another_role(kind):
     assert await screens.render(kind, 0, {"role": "client"}) is None
 
 
-@pytest.mark.parametrize(("data", "drops"), [
-    (Menu(action="devices").pack(), True), (AdminSelfCB(action="devices").pack(), True),
-    (ClientCB(action="devices", client_id=KS).pack(), True), (Menu(action="unassigned").pack(), False)])
-async def test_lists_of_devices_drop_an_open_dialog_and_the_unassigned_keep_it(sockdir, monkeypatch, data, drops):
+@pytest.mark.parametrize("data", [Menu(action="devices").pack(), AdminSelfCB(action="devices").pack(),
+                                  ClientCB(action="devices", client_id=KS).pack(), Menu(action="unassigned").pack()])
+async def test_every_list_of_devices_drops_an_open_dialog(sockdir, monkeypatch, data):
     _card.install(monkeypatch)                  # «Устройства» профиля читает то же, что карточка: здесь — заглушкой
     async with entry(sockdir, _me()) as s:
         await _agent(s, [Page(items=(_device(1),), next=None)])
@@ -192,4 +191,4 @@ async def test_lists_of_devices_drop_an_open_dialog_and_the_unassigned_keep_it(s
         await state.set_state("EditName:value")
         await dp.feed_update(s.bot, s.presses(UID, data, mid=MID))
         assert [m for m in s.tg.sent if m.__api_method__ == "editMessageText"]
-        assert (await state.get_state() is None) is drops
+        assert await state.get_state() is None, "присланное позже переименовало бы устройство, с карточки которого ушли"

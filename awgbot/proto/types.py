@@ -197,6 +197,11 @@ def bot_token(text: str) -> bool:
     return isinstance(text, str) and _BOT_TOKEN.fullmatch(text) is not None
 
 
+def one_line(text: str) -> str:
+    """Имя, набранное человеком, — одной строкой: переводы строк и повторные пробелы — пробел (одни пробелы — как есть)."""
+    return " ".join(str(text).split()) or str(text)
+
+
 def sys_text(raw: object, limit: int = SYS_TEXT_MAX) -> str:
     """Привести текст системы к виду поля: одна строка (переводы строк и управляющие знаки —
     пробелом), без пробелов по краям, не длиннее `limit` знаков (обрезанное кончается «…»).

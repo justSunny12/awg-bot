@@ -156,9 +156,9 @@ def rf_state(rf: Rf, gateways: Gateways) -> str:
         if standby:
             said.append(f"резерв {spare[standby[0]]}")
         return " · ".join(said)
-    silent = ([active] if active is not None else []) + [g for g, st in gateways.standby if st != "alive"]
+    silent = ([active] if active is not None else []) + [g for g, st in gateways.standby if st == "silent"]
     if len(silent) > 1:
-        return "🔴 недоступен · не отвечают оба шлюза"
+        return "🔴 недоступен · не отвечают " + ("оба шлюза" if len(silent) == 2 else f"шлюзы ({len(silent)})")
     if not silent:
         return "🔴 недоступен"
     return f"🔴 недоступен · {_e(_gw_name(silent[0]))} не отвечает" + (", резерв жив" if "alive" in standby else "")

@@ -42,7 +42,7 @@ HUMAN: Final[dict[str, str]] = {
 
 def names(keys: Iterable[str]) -> str:
     """Разделы документа словами; пусто — «ничего»."""
-    return ", ".join(HUMAN.get(k, k) for k in keys) or "ничего"
+    return ", ".join(HUMAN.get(k) or esc(k) for k in keys) or "ничего"
 
 
 def head(sections: Iterable[str]) -> str:

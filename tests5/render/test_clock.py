@@ -11,7 +11,7 @@ import pytest
 
 from awgbot.proto.types import Moment
 from awgbot.render import moment as _m
-from awgbot.render.clock import INFINITY, Clock
+from awgbot.render.clock import INFINITY, YEARS, Clock
 
 PLUS5 = timezone(timedelta(hours=5))
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=PLUS5)
@@ -211,3 +211,14 @@ def test_the_label_and_the_quiet_hours_as_the_old_formatters():
     clock = Clock(BERLIN, HOST_REF.astimezone(BERLIN))
     assert clock.label() == "UTC+2"
     assert [clock.quiet(start, end) for start, end in ((20, 7), (1, 5), (9, 18), (6, 6))] == [False, False, True, False]
+
+
+@pytest.mark.parametrize("tz", [PLUS5, timezone(timedelta(hours=-8))], ids=["east", "west"])
+def test_a_year_out_of_the_calendar_of_people_is_a_typo_and_not_a_date(tz):
+    """У краёв календаря к дате не прибавить и дня: продление такого профиля падало бы внутренней ошибкой."""
+    clock = Clock(tz, NOW)
+    first, last = YEARS
+    for text in ("01.01.0001", "31.12.9999 23:59", f"31.12.{first - 1} 23:59", f"01.01.{last + 1}"):
+        assert clock.parse_input(text) is None, text
+    for text in (f"01.01.{first}", f"31.12.{last} 23:59"):
+        assert clock.parse_input(text) is not None, text

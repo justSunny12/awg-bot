@@ -66,7 +66,8 @@ async def page_of(db, key: str, page: int = 0, role: str = "client") -> str:
 
 
 def shown(text: str) -> list[str]:
-    return re.findall(r"r\d{3}x*", text)
+    # ключ снимка случаен и стоит в данных кнопок листания: «r123» бывает и в нём — считается только видимое
+    return re.findall(r"r\d{3}x*", re.sub(r"<[^>]+>", " ", text))
 
 
 def turns(text: str) -> list[PageCB]:

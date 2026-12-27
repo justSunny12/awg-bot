@@ -38,8 +38,7 @@ async def test_a_device_that_is_gone_is_one_alert_with_the_screen_in_place(who, 
         await press(s, dp, data)
         assert answers(s) == SAID and edits(s) == [], "одна всплывашка окном, экран на месте"
         assert await fsm(s, dp).get_state() is None, "диалог не открыт"
-        assert ops(s, "blocks.device_block", "blocks.device_unblock", "devices.remove") == \
-            (["blocks.device_unblock"] if data.pack().startswith("bl:dev:menu_unblock") else [])
+        assert ops(s, "blocks.device_block", "blocks.device_unblock", "devices.remove") == []
 
 
 async def test_a_device_that_is_not_yours_any_more_says_the_same_as_gone(sockdir):

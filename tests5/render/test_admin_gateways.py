@@ -26,6 +26,8 @@ def _gws(active, *standby) -> words.Gateways:
     ("down", _gws(B), "🔴 недоступен · Pi4 (офис) не отвечает"),
     ("down", _gws(B, (A, "alive")), "🔴 недоступен · Pi4 (офис) не отвечает, резерв жив"),
     ("down", _gws(B, (A, "silent")), "🔴 недоступен · не отвечают оба шлюза"),
+    ("down", _gws(B, (A, "checking")), "🔴 недоступен · Pi4 (офис) не отвечает"),
+    ("down", _gws(B, (A, "silent"), (A, "silent")), "🔴 недоступен · не отвечают шлюзы (3)"),
     ("down", _gws(None), "🔴 недоступен"),
     ("down", _gws(None, (A, "silent"), (B, "alive")), "🔴 недоступен · NASPi не отвечает, резерв жив"),
     ("broken", _gws(A, (B, "silent")), "🔴 не удалось развернуть"),

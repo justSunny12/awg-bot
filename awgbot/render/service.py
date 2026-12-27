@@ -85,9 +85,14 @@ def place_words(value: str) -> str:
     return f" ({'; '.join(shown)})" if shown else ""
 
 
+FLAWS_SHOWN: Final = 20                # строк в сообщении: файл от другой версии не принят десятками ключей, а длинное не уйдёт
+
+
 def settings_refused(head: str, flaws: list[dict[str, object]]) -> str:
     lines = [flaw_line(str(f.get("file") or ""), str(f.get("key") or ""), str(f.get("why") or ""),
-                       str(f.get("value") or "")) for f in flaws]
+                       str(f.get("value") or "")) for f in flaws[:FLAWS_SHOWN]]
+    if len(flaws) > FLAWS_SHOWN:
+        lines.append(f"… и ещё {len(flaws) - FLAWS_SHOWN} — в журнале службы")
     return "\n".join([head, *lines])
 
 

@@ -19,9 +19,10 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.access.model import Who
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import Blocked
+from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import NOT_ALLOWED, DeviceSwitch
-from awgbot.bot import dialog, outcome, reads, screens, show
+from awgbot.bot import dialog, errors, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import BlockCB, DeviceCB, FriendCB
 from awgbot.bot.devices import issue, read
@@ -110,6 +111,10 @@ async def on_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMContex
     n = callback_data.ref
     try:
         async with dialog.pressing(state, show.origin(cb)[2]):
+            if (await common.seen(link, who, n)).whose == "lent":
+                # отданным управляет держатель: причина «своя блокировка» у них общая, и нажатие сняло бы его
+                await errors.tell(cb, common.GONE[NO_DEVICE])
+                return
             done: Blocked = await link.of(blocks_api.Api, "blocks").device_unblock(n, [common.OWN_BLOCK])
             if not done.changed:
                 await cb.answer(words.NOT_BLOCKED, show_alert=True)

@@ -62,7 +62,7 @@ async def test_a_step_out_of_the_guide_is_a_stale_button(sockdir):
         dp, _ = await section(s)
         await fsm(s, dp).update_data(kept=1)
         await press(s, dp, GuideCB(guide="android", step=7))
-        assert stale_said(s) and await fsm(s, dp).get_data() == {"kept": 1}, "шага нет, а чужой диалог закрыт"
+        assert stale_said(s) and await fsm(s, dp).get_data() == {}, "меню сменила главная, а ввод в него ещё открыт"
 
 
 async def test_a_step_closes_the_dialog_it_leaves(sockdir):

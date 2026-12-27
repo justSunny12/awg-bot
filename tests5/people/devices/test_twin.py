@@ -237,3 +237,11 @@ def test_a_device_already_taken_is_not_taken_over_by_a_second_code(w):
     with w.as_(900), pytest.raises(ApiError) as e:
         w.identity.claim(other, "", "")
     assert e.value.data.get("why") == "target_gone" and w.devices.get(first).holder == was
+
+
+def test_a_name_typed_in_two_lines_is_kept_as_one(w):
+    """Перевод строки в имени ломал бы каждый экран, где оно показано, а переименовать — с них же."""
+    d = w.dev(w.user(700), "My\n  phone")
+    assert w.devices.get(d).name == "My phone"
+    w.devices.rename(d, "Old\nphone")
+    assert w.devices.get(d).name == "Old phone"

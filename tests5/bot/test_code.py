@@ -179,6 +179,15 @@ async def test_every_refusal_of_the_contract_has_words_for_a_stranger(sockdir, m
         assert _texts(s) == [want.get(why, words.CODE_INVALID)] and not mains
 
 
+@pytest.mark.parametrize("role", ["user", "guest", "stranger"])
+async def test_too_many_wrong_codes_is_said_with_the_time_to_wait(sockdir, mains, devices, role):
+    """Верный код после пяти неверных тоже не принят: без слова «подожди» человек перевыпускает его впустую."""
+    async with entry(sockdir, stranger(UID) if role == "stranger" else ROLES[role]()) as s:
+        s.identity.refuse("claim", "denied", {"why": identity_model.TOO_MANY})
+        await _dp(s).feed_update(s.bot, s.says(UID, "/start AGOODCODE01"))
+        assert _texts(s) == [words.CODE_TOO_MANY] and not mains
+
+
 # неизвестные исходы предъявления: (отказ, вид слов) — запрос мог исполниться, ответ потерян
 UNSURE = {"timeout": ("timeout", {}, "timeout"), "closed": ("unavailable", {"why": "closed"}, "timeout"),
           "interrupted": ("failed", {"why": "interrupted"}, "interrupted")}

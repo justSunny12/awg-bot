@@ -14,6 +14,7 @@ from typing import Callable, Iterable
 
 from awgbot.proto import events as ev
 from awgbot.render.events import Shown, template
+from awgbot.render.gateways import checks
 from awgbot.render.words import items, num
 
 LABELS: dict[str, tuple[str, str]] = {"cpu": ("CPU", "🖥"), "ram": ("RAM", "🧠"), "disk": ("Диск", "💽")}
@@ -41,7 +42,7 @@ def kernels_missing(kernels: Iterable[str]) -> str:
 
 
 def power_low(flags: Iterable[str]) -> str:
-    return "⚠️ Питание шлюза: " + "; ".join(flags) + ". Классика тихой смерти — проверь блок питания"
+    return "⚠️ Питание шлюза: " + html.escape(checks.throttle(flags), quote=False) + ". Классика тихой смерти — проверь блок питания"
 
 
 def overheat(temp: float) -> str:
