@@ -97,13 +97,15 @@ def test_dns_for_twins_is_their_resolver_in_both_fields_once_assigned(tmp_path):
     assert st.api.dns_for(MAIN) == Dns(dns1=OWN, dns2=OWN)
 
 
-def test_an_empty_second_address_is_none_and_the_mode_is_public(tmp_path):
+def test_an_empty_second_address_is_none_and_does_not_make_the_own_resolver_public(tmp_path):
     """Второй адрес может остаться пустым (запись первого не прошла, а второго до правки не было): ответ провода
-    называет это `None`, а не пустым адресом; резолвер с одним своим адресом — не «свой» (пустое поле не на хосте)."""
+    называет это `None`, а не пустым адресом. Выдаётся один свой адрес — резолвер свой: за ним следят, перейти на него
+    не предлагают, двойники переезда получают свой адрес, а не прежней подсети."""
     st = _make.resolver_stand(tmp_path, settings={"app.client_config.dns1": OWN, "app.client_config.dns2": ""})
     assert st.api.dns_for(MAIN) == Dns(dns1=OWN, dns2=None)
     got = st.api.users()
-    assert (got.dns1, got.dns2, got.mode) == (OWN, None, "public"), "чтение назвало пустой второй адрес иначе"
+    assert (got.dns1, got.dns2, got.mode) == (OWN, None, "private"), "пустое второе поле сделало свой резолвер публичным"
+    assert st.api.offer_due() is False, "предложено перейти на резолвер, который уже выдаётся"
     assert resolver_model.DNS2.limits.form == "ip_or_empty"
     assert st.built.setting_checks["app.client_config.dns2"]("") == "", "пустой второй адрес отвергнут проверкой"
 
@@ -118,6 +120,21 @@ def test_moving_start_listens_on_the_new_address_before_it_is_written_for_twins(
     assert st.api.moving_start(MOVING) == TWIN
     assert host.calls_of("dns.users_listen_add") == [{"addr": TWIN}]
     assert st.conf.get(resolver_model.MOVING_DNS) == TWIN, "адрес двойников не записан"
+
+
+def test_moving_start_gives_the_twins_their_own_address_when_the_second_one_is_empty(tmp_path):
+    host = FakeHost().answer("dns.users_state", _make.users_dns())
+    _make.started(host, "dns.users_listen_add")
+    _make.job_done(host, "added")
+    st = _make.resolver_stand(tmp_path, host=host, moving=True,
+                              settings={"app.client_config.dns1": OWN, "app.client_config.dns2": ""})
+    assert st.api.moving_start(MOVING) == TWIN and st.conf.get(resolver_model.MOVING_DNS) == TWIN
+
+
+@pytest.mark.parametrize("pair", [(OWN, "1.1.1.1"), ("1.1.1.1", OWN), ("1.1.1.1", "")])
+def test_a_public_address_among_the_given_is_the_public_mode(tmp_path, pair):
+    st = _make.resolver_stand(tmp_path, settings=dict(zip(("app.client_config.dns1", "app.client_config.dns2"), pair)))
+    assert st.api.users().mode == "public"
 
 
 def test_moving_start_installs_the_resolver_when_it_is_not_there(tmp_path):

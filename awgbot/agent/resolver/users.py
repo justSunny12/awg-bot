@@ -65,8 +65,10 @@ class UsersDns:
 
     @staticmethod
     def mode(dns1: str, dns2: str) -> Mode:
-        # свой — только когда оба поля на этом хосте: один публичный — утечка есть
-        return "private" if _common.private(dns1) and _common.private(dns2) else "public"
+        # свой — когда на этом хосте всё, что выдаётся: публичный рядом со своим — утечка есть, а пустое второе поле
+        # никакого адреса не выдаёт
+        given = [a for a in (dns1, dns2) if a]
+        return "private" if given and all(_common.private(a) for a in given) else "public"
 
     def own(self) -> Addr4:
         main = _common.main_of(self._peers)
