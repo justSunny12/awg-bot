@@ -55,12 +55,6 @@ class Api(Protocol):
     def decision_put(self, value: Decision) -> None:
         """Записать решение администратора."""
 
-    @read
-    @internal
-    def for_moving(self) -> bool:
-        """Получат ли двойники переезда свой резолвер: выдаваемый адрес уже свой (он умрёт со старым интерфейсом)
-        или администратор решил перейти."""
-
     @act(time="script")
     @internal
     def moving_start(self, iface: IfName) -> Addr4 | None:
@@ -111,7 +105,7 @@ class Api(Protocol):
         не по форме — `failed{why: record}`."""
 
 
-_ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "for_moving", "moving_start",
+_ALL: Final = frozenset({"users", "dns_for", "offer_due", "decision_put", "moving_start",
                          "moving_promote", "admin", "admin_state", "admin_addr",
                          "admin_records_put"})
 SERVED: Final = {"server": _ALL, "gateway": frozenset()}

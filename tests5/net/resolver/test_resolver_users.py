@@ -67,11 +67,19 @@ def test_the_decision_is_read_back(tmp_path):
 
 
 def test_twins_get_the_own_resolver_when_already_private_or_decided(tmp_path):
-    assert _make.resolver_stand(tmp_path / "a").api.for_moving() is False
-    assert _make.resolver_stand(tmp_path / "b", settings=_make.private()).api.for_moving() is True
-    st = _make.resolver_stand(tmp_path / "c")
-    st.api.decision_put("pending")
-    assert st.api.for_moving() is True, "решение «перейти» не даёт двойникам свой резолвер"
+    """Кому резолвер нужен, видно по началу окна переезда: адрес двойников — или `None`."""
+    def start(name: str, *, decided: bool = False, **settings: object) -> object:
+        host = FakeHost().answer("dns.users_state", _make.users_dns())
+        _make.started(host, "dns.users_listen_add")
+        _make.job_done(host, "added")
+        st = _make.resolver_stand(tmp_path / name, host=host, moving=True, **settings)
+        if decided:
+            st.api.decision_put("pending")
+        return st.api.moving_start(MOVING)
+
+    assert start("a") is None, "публичные адреса без решения — двойникам назначен свой резолвер"
+    assert start("b", settings=_make.private()) == TWIN, "выдаваемый адрес уже свой, а двойникам остался прежний"
+    assert start("c", decided=True) == TWIN, "решение «перейти» не даёт двойникам свой резолвер"
 
 
 # ── адреса для конфигов ──────────────────────────────────────────────────────
@@ -197,7 +205,9 @@ def test_moving_promote_switches_both_fields_drops_the_old_address_wipes_the_dec
     assert (st.conf.get(resolver_model.DNS1), st.conf.get(resolver_model.DNS2)) == (TWIN, TWIN), \
         "пользователям остался старый адрес"
     assert host.calls_of("dns.users_listen_drop") == [{"addr": OWN}], "адрес старой подсети не снят с резолвера"
-    assert st.api.offer_due() is False and st.api.for_moving() is True
+    got = st.api.users()
+    assert (got.mode, got.decision) == ("private", "none"), "после финала адреса не свои или решение не стёрто"
+    assert st.api.offer_due() is False
     assert host.calls_of("dns.admin_ensure"), "резолвер администратора не подтянут к новому адресу"
 
 

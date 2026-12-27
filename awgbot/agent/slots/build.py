@@ -11,7 +11,7 @@
   уведомления шлюза ложатся в неё (`adopt`), снятие слота снимает ждущие его (`forget`); `settings_api` — договор `settings`
   (имя аргумента не `settings`: так стенд тестов зовёт словарь настроек модуля): действующие значения настроек
   сервера и пояс показа для раздела наблюдения документа шлюзу (`values`, `zone`); `health` — номер загрузки хоста (`boot`); `users` — профиль администратора (`admin`); `devices` —
-  записи устройств (`get`, `all`, `pair`, `wire`, `by_pubkey`, `admin_addresses`, `of_profile`, `add`,
+  записи устройств (`get`, `all`, `pair`, `wire`, `admin_addresses`, `of_profile`, `add`,
   `gateway_put` — признак шлюза пишется в транзакции строки слота); `peers` — факты линков (`heads`, `show`,
   `params`, `ifaces`, `live_addrs`); `resolver` — резолверы пользователей и администратора; `configs` — собственный
   адрес, имя сервера, keepalive, конфиг устройства слота (`own_host`, `server_name`, `keepalive`, `of_gateway`);

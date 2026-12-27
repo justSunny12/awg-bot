@@ -157,26 +157,16 @@ class Expiring:
 
 Failed = Literal["no_profile", "kind", "unlimited", "forever", "debt", "no_offer", "no_pause", "not_paused"]
 NO_PROFILE: Final = "no_profile"
-KIND: Final = "kind"                                     # данные — `KindData`
+KIND: Final = "kind"                                     # поля: `kind` — вид, которого нет в настройках
 UNLIMITED: Final = "unlimited"                           # подписка без срока: продлевать нечего
 FOREVER: Final = "forever"
-DEBT: Final = "debt"                                     # вид не длиннее долга отсрочки; данные — `Debt`
+DEBT: Final = "debt"                                     # вид не длиннее долга отсрочки; поля: `days` — дни долга
 NO_OFFER: Final = "no_offer"
 NO_PAUSE: Final = "no_pause"
 NOT_PAUSED: Final = "not_paused"
 # `denied{why}`
 Denied = Literal["admin_pause"]
 ADMIN_PAUSE: Final = "admin_pause"                       # приостановку администратора владелец не снимает
-
-
-@dataclass(frozen=True)
-class KindData:
-    kind: Kind
-
-
-@dataclass(frozen=True)
-class Debt:
-    days: Annotated[int, Min(0)]
 
 
 # ── настройки ────────────────────────────────────────────────────────────────
@@ -217,8 +207,8 @@ SETTINGS: Final = (KINDS, KIND_LABELS, THRESHOLDS, GRACE_DAYS, PAUSE_YEAR, PAUSE
                    TELL_GRACE, EXPIRY_MINUTES)
 
 __all__ = ["ADMIN_PAUSE", "AdminDays", "CODE_LEN", "Credit", "CreditReason", "DEBT", "DatesSet", "Days", "DaysAdded",
-           "DaysPlan", "Debt", "Denied", "EXPIRY_MINUTES", "Expiring", "Extended", "FOREVER", "Failed", "GRACE_DAYS",
-           "GraceState", "GraceTaken", "KIND", "KINDS", "KIND_LABELS", "KIND_MIN_DAYS", "Kind", "KindData", "KindLabel",
+           "DaysPlan", "Denied", "EXPIRY_MINUTES", "Expiring", "Extended", "FOREVER", "Failed", "GRACE_DAYS",
+           "GraceState", "GraceTaken", "KIND", "KINDS", "KIND_LABELS", "KIND_MIN_DAYS", "Kind", "KindLabel",
            "KindText", "MAIL_POLL_S", "MONTHS_HELD", "NOT_PAUSED", "NO_OFFER", "NO_PAUSE", "NO_PROFILE", "OwnerTerms", "PAUSE_MONTH",
            "PAUSE_YEAR", "Pause", "PauseMode", "Paused", "ResumeCode", "Resumed", "Rules", "Sub", "Status", "TELL_GRACE",
            "THRESHOLDS", "UNLIMITED", "YEARS_HELD"]

@@ -117,11 +117,11 @@ Failed = Literal["code_unknown", "code_expired", "target_gone", "bound_elsewhere
 CODE_UNKNOWN: Final = "code_unknown"
 CODE_EXPIRED: Final = "code_expired"
 TARGET_GONE: Final = "target_gone"
-BOUND_ELSEWHERE: Final = "bound_elsewhere"               # данные — `Bound`
+BOUND_ELSEWHERE: Final = "bound_elsewhere"               # поля: `participant` — у кого привязка
 HAS_ACCESS: Final = "has_access"
 ADMIN_EXISTS: Final = "admin_exists"
 NO_ADMIN: Final = "no_admin"
-BINDINGS_FULL: Final = "bindings_full"                   # данные — `Full`
+BINDINGS_FULL: Final = "bindings_full"                   # поля: `limit` — предел привязок
 NO_PARTICIPANT: Final = "no_participant"
 # причины `denied{why}`; `owner` — код модуля прав (`seen` чужой привязки от человека)
 Denied = Literal["not_telegram", "too_many"]
@@ -129,19 +129,7 @@ NOT_TELEGRAM: Final = "not_telegram"
 TOO_MANY: Final = "too_many"
 
 
-@dataclass(frozen=True)
-class Bound:
-    """Данные отказа `bound_elsewhere`: у кого привязка."""
-    participant: ParticipantId
-
-
-@dataclass(frozen=True)
-class Full:
-    """Данные отказа `bindings_full`: предел привязок."""
-    limit: Annotated[int, Min(1)]
-
-
 __all__ = ["ADMIN_CODE_S", "ADMIN_FIRST_CODE_S", "ADMIN_MISS_MAX", "ADMIN_MISS_WINDOW_S", "Adapter", "AdminChange", "AdminMode", "Binding",
-           "BindingRef", "Bindings", "Bound", "CHAT", "CODE_ALPHABET", "CODE_BODY", "Claimed", "Code", "Denied", "Failed",
-           "Full", "Handle", "Issued", "Label", "PREFIX", "Participant", "Provider", "Purpose", "Role", "SEEN_REFRESH_S",
+           "BindingRef", "Bindings", "CHAT", "CODE_ALPHABET", "CODE_BODY", "Claimed", "Code", "Denied", "Failed",
+           "Handle", "Issued", "Label", "PREFIX", "Participant", "Provider", "Purpose", "Role", "SEEN_REFRESH_S",
            "StaleLimit", "Subject", "TELEGRAM_MAX", "TargetId", "TargetPurpose", "admin_shaped", "purpose_of"]

@@ -109,6 +109,8 @@ class UsersDns:
         self._store.decision_put(value)
 
     def for_moving(self) -> bool:
+        """Получат ли двойники переезда свой резолвер: выдаваемый адрес уже свой (он умрёт со старым интерфейсом)
+        или администратор решил перейти."""
         # «сейчас» и «при следующем переезде» оба пишут pending
         return self.mode(*self.dns()) == "private" or self._decision() == "pending"
 

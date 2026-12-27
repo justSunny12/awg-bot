@@ -11,18 +11,16 @@
 
 Шаблон знает только поля события и пояс показа; «сейчас» (где год показывается
 только не текущий) — момент показа, его берёт `now(tz)`. Ссылки на экраны бота
-шаблон ставит метками (`ref`); прежняя функция с именем бота получает адреса
-тем же правилом, что и раньше (`t_me`).
+шаблон ставит метками (`ref`): адреса им даёт интерфейс.
 """
 from __future__ import annotations
 
 import html
-import re
 from datetime import datetime, tzinfo
-from typing import Any, Callable, Final, Mapping, cast
+from typing import Any, Final, Mapping, cast
 
 from awgbot.render import moment
-from awgbot.render.events import Shown, ref, resolve_refs
+from awgbot.render.events import Shown, ref
 from awgbot.render.units import plural_ru
 
 # хост занят: идёт установка или задание службы хоста — одни слова у ступени обновления сервера и шлюза, ждавшей
@@ -31,9 +29,6 @@ NAMELESS: Final = "без имени"
 OCCUPIED: Final = "занят: хост выполняет другое действие"
 # служба хоста отказала (занятость не прочитана, ступень не принята) — одни слова у ролей
 HOST_REFUSED: Final = "служба хоста отказала"
-# вид метки → начало параметра /start у ссылки на экран бота сервера
-_START: Final = {"slot": "gw-", "profile": "cl-", "device": "dev-"}
-_BOT: Final = re.compile(r"[A-Za-z0-9_]{3,64}")
 
 
 def esc(s: object) -> str:
@@ -155,24 +150,6 @@ def gw_link(name: str, slot: int) -> str:
     if not name:
         return f"Шлюз {int(slot)}" if slot else "Шлюз"
     return ref("slot", int(slot), esc_blank(name))
-
-
-def t_me(bot_username: str = "", chats: dict[str, Any] | None = None) -> Callable[[str, int], str | None]:
-    """Адреса меток ссылок по прежнему правилу: экраны бота сервера —
-    `https://t.me/<бот>?start=<параметр>` (без имени бота — без ссылки); чаты ботов
-    — `https://t.me/<имя>` по `chats` (вид метки → {'username'}), имя не по форме —
-    без ссылки."""
-    def href(kind: str, ident: int) -> str | None:
-        if kind in _START:
-            return f"https://t.me/{bot_username}?start={_START[kind]}{int(ident)}" if bot_username else None
-        user = str(((chats or {}).get(kind) or {}).get("username") or "")
-        return f"https://t.me/{user}" if _BOT.fullmatch(user) else None
-    return href
-
-
-def linked(marked: str, bot_username: str = "", chats: dict[str, Any] | None = None) -> str:
-    """Размеченный текст с метками — адресами по прежнему правилу (`t_me`)."""
-    return resolve_refs(marked, t_me(bot_username, chats))
 
 
 def entity(value: Any) -> tuple[int, str]:

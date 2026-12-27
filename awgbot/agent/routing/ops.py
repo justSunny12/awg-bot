@@ -3,7 +3,6 @@
 диспетчера)."""
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 from typing import Final
 
@@ -24,8 +23,6 @@ from awgbot.agent.routing.store import ACTIVE, HOLD, SWITCHED
 from awgbot.agent.slots.model import Slot, SlotId, SlotRoute
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Seconds
-
-log = logging.getLogger("awgbot.agent.routing")
 
 _VERDICTS: Final[tuple[Verdict, ...]] = ("ok", "path", "down")
 

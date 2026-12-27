@@ -11,7 +11,7 @@
 Держатель у устройства один, и держать можно устройства только одного владельца. Отказы
 достройки: устройства нет — `failed{target_gone}`; предъявил администратор — `failed{admin}`;
 устройство его же профиля — `failed{own_device}`; он уже держит устройства другого владельца —
-`failed{other_donor}` с данными `Donor` (`profile` — тот владелец).
+`failed{other_donor, profile}` (`profile` — тот владелец).
 
 Модулю выше устройств, которому нужен итог записи сразу, модуль отвечает портами (`Peering`,
 `Lifecycle`, `Relocation`, `Reserved`, `Blocking`); тому, чему итог не нужен сразу (наборы маршрутизации,
@@ -115,11 +115,6 @@ class Api(Protocol):
     @internal
     def secret(self, device: DeviceId) -> Secret:
         """Ключи — сборке конфига; нет устройства — `failed{no_device}`. На провод не идёт."""
-
-    @read
-    @internal
-    def by_pubkey(self, public_key: WgKey) -> Device | None:
-        """Запись по открытому ключу пира; `None` — такой нет."""
 
     @read
     @internal
@@ -318,7 +313,7 @@ class Api(Protocol):
 
 
 _ALL: Final = frozenset({"get", "list", "of_profile", "all", "held", "lent", "seats", "unassigned", "unassigned_count",
-                         "owners", "parties", "move_targets", "wire", "pair", "secret", "by_pubkey", "admin_addresses",
+                         "owners", "parties", "move_targets", "wire", "pair", "secret", "admin_addresses",
                          "names", "add", "remove", "remove_with_profile", "discard", "forget", "rename", "rekey", "move",
                          "handover", "handover_regenerate", "rehome", "quarantine", "gateway_put",
                          "admin_device", "twin_add", "twin_keep", "iface_promoted"})

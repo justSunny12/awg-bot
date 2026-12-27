@@ -22,10 +22,6 @@ def screen(key: str) -> str:
     return f"mig_{key}"
 
 
-def opens(key: str) -> SetCB:
-    return terms.mig(key)
-
-
 def turned(key: str) -> SetCB:
     """Листание открытого списка: тот же список без внеочередного опроса (`TURN`)."""
     return SetCB(sec=SEC, act="do", key=key, val=TURN)
@@ -44,4 +40,4 @@ def path() -> tuple[Step, ...]:
     return terms.path((terms.SERVICE, words.SERVICE))
 
 
-__all__ = ["DROPPING", "KEYS", "SEC", "TURN", "door", "opens", "path", "screen", "turned", "turns"]
+__all__ = ["DROPPING", "KEYS", "SEC", "TURN", "door", "path", "screen", "turned", "turns"]

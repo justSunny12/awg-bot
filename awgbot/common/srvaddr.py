@@ -8,7 +8,7 @@ srvaddr.py — адрес сервера AWG, по которому до нег�
 линка стало новее начала пробы.
 
 Здесь — то, что стороны обязаны считать одинаково: какой адрес годится (одноадресный IPv4),
-как разобрать «хост:порт», когда рукопожатие свежее и сколько длится проба.
+как разобрать «хост:порт» и когда рукопожатие свежее.
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import ipaddress
 from typing import Final
 
 FRESH_S: Final = 180              # рукопожатие свежее — тот же порог, что у аплинка шлюза
-PROBE_S: Final = 90               # сколько ждать рукопожатия на подсказанном адресе
 
 
 def unicast(ip: object) -> str:
@@ -48,4 +47,3 @@ def fresh_host(endpoint: object, handshake: int | None, now: float) -> str:
     if handshake is None or not 0 <= now - int(handshake) <= FRESH_S:
         return ""
     return unicast(split(endpoint)[0])
-

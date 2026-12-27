@@ -11,12 +11,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
-from awgbot.render.gateways import terms
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.fit import Step
 
-TITLE: Final = terms.ROUTER
 STEP: Final = "Роутер"                   # шаг пути: полное имя с именем шлюза в строку не встаёт
 LAN: Final = "Локальная сеть"
 ADDR: Final = "Адрес шлюза"
@@ -97,4 +95,4 @@ def page(steps: Sequence[Step], rows: Sequence[tuple[str, str]], notes: Sequence
 
 
 __all__ = ["ADDR", "CURRENT", "FIRST_ONLY", "LAN", "MIKROTIK", "NET_PLACEHOLDER", "NOTE", "NO_NETS", "OPENWRT",
-           "PLACEHOLDER", "STEP", "TITLE", "UNKNOWN", "code", "mikrotik", "openwrt", "page", "stub", "tab"]
+           "PLACEHOLDER", "STEP", "UNKNOWN", "code", "mikrotik", "openwrt", "page", "stub", "tab"]

@@ -195,12 +195,6 @@ class Devices:
                       profile=int(row["client_id"]), gateway=bool(row["is_gateway"]),
                       holder=None if row["holder_client_id"] is None else int(row["holder_client_id"]))
 
-    def by_pubkey(self, public_key: WgKey) -> Device | None:
-        core = self._core
-        with core.store.snapshot():
-            row = core.store.by_pubkey(str(public_key))
-            return None if row is None else core.device(row, core.view())
-
     def admin_addresses(self) -> builtins.list[Addr4]:
         core = self._core
         with core.store.snapshot():

@@ -143,14 +143,8 @@ Failed = Literal["no_profile", "no_device", "admin_profile", "over_profile", "bo
 NO_PROFILE: Final = "no_profile"
 NO_DEVICE: Final = "no_device"
 ADMIN_PROFILE: Final = "admin_profile"                   # профилю администратора предел не ставится
-OVER_PROFILE: Final = "over_profile"                     # данные — `Over`
+OVER_PROFILE: Final = "over_profile"                     # поля: `limit` — предел профиля-владельца
 BONUS: Final = "bonus"                                   # запись добавки не разобрана
-
-
-@dataclass(frozen=True)
-class Over:
-    """Данные отказа `over_profile`: предел профиля-владельца."""
-    limit: Bytes
 
 
 # ── настройки ────────────────────────────────────────────────────────────────
@@ -175,6 +169,6 @@ SETTINGS: Final = (BONUS_SETTING, WARN_PERCENT, TELL_OVER, TELL_BONUS, ONLINE_AF
 
 __all__ = ["ADMIN_PROFILE", "BONUS", "BONUS_SETTING", "Bonus", "BonusKind",
            "DeviceUsage", "Failed", "Flow", "Handshake", "LimitSet", "NO_DEVICE", "NO_PROFILE",
-           "ONLINE_AFTER", "OVER_PROFILE", "Online", "Over", "POLL_MINUTES", "ProfileMonth", "RESET_DAY",
+           "ONLINE_AFTER", "OVER_PROFILE", "Online", "POLL_MINUTES", "ProfileMonth", "RESET_DAY",
            "RESET_HOUR", "RfFault", "RfFaultCode", "RfOf", "RfState", "SETTINGS", "TELL_BONUS", "TELL_OVER", "Total",
            "Usage", "WARN_PERCENT", "Ym", "delta"]

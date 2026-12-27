@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import logging
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
@@ -30,8 +29,6 @@ from awgbot.core.iface._res import MODELS
 from awgbot.core.iface.prev import Prev
 from awgbot.core.os.host import Host, read_failed, write_failed
 from awgbot.proto.types import SHAPES, IfName, WgKey, WgPriv
-
-log = logging.getLogger("awgbot.core")
 
 FORMAT: Final = 1                        # форма файла модели
 MTU_MIN: Final = 576

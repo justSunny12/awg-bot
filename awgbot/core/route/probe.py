@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import logging
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -27,8 +26,6 @@ from awgbot.core.os.host import Host
 from awgbot.core.route.model import FACT_LINE, Facts, Probe, ProbeTarget, SubnetRoute
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import SHAPES, Addr4, IfName, Net4
-
-log = logging.getLogger("awgbot.core")
 
 READ_S: Final = timeouts.LOCAL_READ - 1.0
 SO_MARK: Final = getattr(socket, "SO_MARK", 36)

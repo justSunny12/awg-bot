@@ -12,7 +12,6 @@ interfaces`): привязать сокет агента к внешнему и�
 from __future__ import annotations
 
 import errno
-import logging
 import socket
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -23,8 +22,6 @@ from awgbot.core.os import netns
 from awgbot.core.os.host import Host, errno_word
 from awgbot.proto.errors import ApiError, invalid
 from awgbot.proto.types import Addr4, Fd, IfName, Port
-
-log = logging.getLogger("awgbot.core")
 
 Need = Literal["must", "never"]
 SHOW_S: Final = timeouts.LOCAL_READ - 1.0        # `awg show interfaces`: ответ успевает уйти в класс «чтение»

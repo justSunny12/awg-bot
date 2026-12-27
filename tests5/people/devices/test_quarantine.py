@@ -25,7 +25,6 @@ def test_a_foreign_peer_becomes_a_keyless_unnamed_record_of_the_service_profile(
         (w.users.service(), "", False, True, "192.0.2.77", MAIN, None)
     sec = w.devices.secret(d)
     assert (sec.private_key, sec.public_key, sec.preshared_key) == (None, PUB, PSK2), "серверу приписан чужой ключ"
-    assert w.devices.by_pubkey(PUB).id == d
 
 
 def test_the_record_is_born_on_the_service_profile_for_the_neighbours(w):

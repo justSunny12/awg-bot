@@ -193,8 +193,3 @@ def _net4(text: str) -> Net4 | None:
         return Net4(str(ipaddress.IPv4Network(text, strict=False)))
     except ValueError:
         return None
-
-
-def is_key(text: str) -> bool:
-    """Похоже ли на ключ WireGuard: base64 от 32 байт."""
-    return _KEY.fullmatch(text) is not None

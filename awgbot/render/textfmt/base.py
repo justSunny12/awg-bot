@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import html
 from datetime import datetime
-from typing import Any, Iterable
+from typing import Any
 
 from awgbot.render.units import amount, plural_ru, unit_for, volume
 from awgbot.render import links as _links
-from awgbot.render import screen as _screen
 
 
 def deep_link(bot_username: str, payload: str, label: str) -> str:
@@ -60,8 +59,6 @@ def used_of_limit(used: int, limit_bytes: int, note: str = "") -> str:
 # Пользователь/друг видят СУММУ (up+down) без разбивки; админ — тотал + разбивку ↑↓.
 # ─────────────────────────────────────────────────────────────────────────────
 
-details = _screen.details           # «подробнее» — общий с текстами событий (render/screen)
-
 
 def plain_ip(addr: str) -> str:
     """Адрес моноширинным: внутри <code> Telegram не делает автоссылку из
@@ -98,27 +95,6 @@ def num(n: Any) -> str:
     """«1 234 567» — разряды узким неразрывным пробелом (U+202F); одно место
     на все счётчики."""
     return f"{int(n or 0):,}".replace(",", NBSP_THIN)
-
-
-def more(items: Iterable[Any], shown: int = 12, code: bool = True, link: tuple[str, str] | None = None) -> str:
-    """Список через запятую, не длиннее shown — «и ещё N»: адреса и домены
-    моноширинным (code), имена — текстом. Кнопки — до 8, текст — до 12:
-    лимит 4096 при длинных именах. link — (имя бота, параметр /start) экрана
-    со всем списком: хвост — ссылкой на него."""
-    items = list(items)
-    out = ", ".join((f"<code>{_e(x)}</code>" if code else _e(x)) for x in items[:shown])
-    if len(items) > shown:
-        if link is not None:
-            from .tail import more_link
-            out += more_link(len(items) - shown, *link)
-        else:
-            out += f" и ещё {len(items) - shown}"
-    return out
-
-
-def unlimited(used: int) -> str:
-    """«3,2 ГБ (безлимит)» — и ноль тоже: «0 ГБ (безлимит)»."""
-    return f"{volume(used)} (безлимит)"
 
 
 MONTHS_RU = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь",

@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import logging
 import os
 from fnmatch import fnmatchcase
 from typing import Final
@@ -19,8 +18,6 @@ from awgbot.agent.backups.model import (NO_FILE, PHRASE_MIN, SHORT, BackupsState
 from awgbot.agent.backups.store import EVENT, MONTH, PHRASE
 from awgbot.agent.kernel.events import Row
 from awgbot.proto.types import Fd, Fingerprint, Moment
-
-log = logging.getLogger("awgbot.agent.backups")
 
 
 class Backups:

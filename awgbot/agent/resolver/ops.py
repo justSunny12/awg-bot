@@ -32,9 +32,6 @@ class Resolver:
     def decision_put(self, value: Decision) -> None:
         self._users.decision_put(value)
 
-    def for_moving(self) -> bool:
-        return self._users.for_moving()
-
     def moving_start(self, iface: IfName) -> Addr4 | None:
         return self._users.moving_start(iface)
 

@@ -145,10 +145,6 @@ def v4(addrs: Iterable[str]) -> list[str]:
     return [bare(a) for a in addrs if _version(a) == 4]
 
 
-def v6(addrs: Iterable[str]) -> list[str]:
-    return [bare(a) for a in addrs if _version(a) == 6]
-
-
 def _version(a: str) -> int:
     try:
         return ipaddress.ip_network(str(a), strict=False).version
@@ -157,4 +153,4 @@ def _version(a: str) -> int:
 
 
 __all__ = ["LABEL_MAX", "LOCAL6", "bare", "collapse", "inside", "is_literal", "labels_ok", "merge", "net_of", "norm",
-           "overlaps", "shape", "v4", "v6"]
+           "overlaps", "shape", "v4"]

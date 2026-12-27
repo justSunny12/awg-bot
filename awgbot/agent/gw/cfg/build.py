@@ -72,7 +72,6 @@
 """
 from __future__ import annotations
 
-import logging
 import time
 from typing import Callable, Final
 
@@ -88,8 +87,6 @@ from awgbot.agent.gw.join import api as join_api
 from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.settings import api as settings_contract
-
-log = logging.getLogger("awgbot.agent.gw.cfg")
 
 NAME: Final = MODULE
 

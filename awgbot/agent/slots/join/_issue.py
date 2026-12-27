@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import base64
-import logging
 import secrets
 
 from awgbot.agent.access.model import DeviceId
@@ -30,9 +29,6 @@ from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.link import link_hosts
 from awgbot.core.link.model import Conf
 from awgbot.proto.errors import ApiError, HostRefusal
-
-log = logging.getLogger("awgbot.agent.slots")
-
 
 
 def failed(why: str, **data: object) -> ApiError:

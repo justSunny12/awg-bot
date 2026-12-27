@@ -58,7 +58,7 @@ def test_actions_come_from_the_chat(rules, op, want):
     assert rules[op] == want, f"devices.{op}: правило действия не по договору"
 
 
-@pytest.mark.parametrize("op", ["of_profile", "owners", "wire", "pair", "secret", "by_pubkey", "admin_addresses",
+@pytest.mark.parametrize("op", ["of_profile", "owners", "wire", "pair", "secret", "admin_addresses",
                                 "names", "remove_with_profile", "discard", "forget", "rehome", "quarantine", "gateway_put",
                                 "admin_device", "twin_add", "twin_keep"])
 def test_operations_for_modules_are_internal(rules, op):

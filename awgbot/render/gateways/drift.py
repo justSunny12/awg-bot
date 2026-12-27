@@ -18,7 +18,6 @@ from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.fit import Step
 
-TITLE: Final = "🛰 Расхождения конфигурации"
 STEP: Final = "Расхождения"                 # шаг пути: чего — сказано шагом раньше, полное имя в путь не встаёт
 FRESH: Final = "Конфигурация актуальна — расхождений сейчас нет"
 NO_SNAP: Final = "Шлюз ещё не присылал своих настроек — сравнивать не с чем"
@@ -90,5 +89,5 @@ def page(steps: Sequence[Step], blocks: Sequence[str], turns: str, *, at: tuple[
     return "".join([rich.path(*steps, Step(STEP), page=page_label(*at)), *blocks, turns])
 
 
-__all__ = ["BROKEN", "CUT", "FRESH", "GROUPS", "NO_SNAP", "STEP", "TITLE", "broken", "clean", "count", "cut", "env",
+__all__ = ["BROKEN", "CUT", "FRESH", "GROUPS", "NO_SNAP", "STEP", "broken", "clean", "count", "cut", "env",
            "group", "head", "page", "settings"]

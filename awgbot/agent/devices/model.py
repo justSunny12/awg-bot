@@ -186,7 +186,7 @@ ADDRESS_BUSY: Final = "address_busy"
 POOL_FULL: Final = "pool_full"                           # свободных адресов нет
 HOLDER: Final = "holder"                                 # цель перевода — профиль-держатель
 OWN_DEVICE: Final = "own_device"                         # устройство и так его: код на своё же, перевод нынешнему владельцу
-OTHER_DONOR: Final = "other_donor"                       # данные — `Donor`
+OTHER_DONOR: Final = "other_donor"                       # поля: `profile` — чьи устройства участник уже держит
 ADMIN: Final = "admin"
 TARGET_GONE: Final = "target_gone"                       # код `identity` (достройка кода передачи: устройства нет)
 BLOCKED: Final = "blocked"                               # закрыто администратором: передавать нельзя
@@ -200,12 +200,6 @@ RESTART: Final = "restart"
 # (`proto.errors.HostRefusal`): его поднимает порт `Peering`, модуль откатывает своё и пропускает отказ как есть
 
 
-@dataclass(frozen=True)
-class Donor:
-    """Данные отказа `other_donor`: чьи устройства участник уже держит."""
-    profile: ProfileId
-
-
 # ── настройки ────────────────────────────────────────────────────────────────
 # пул адресов основного интерфейса (читается один раз на процесс; с экрана не пишется).
 # Адреса выдаются не раньше `.2` (`.1` — у сервера): начало пула — `max(IP_HOST_START, 2)` при чтении; записанное
@@ -215,7 +209,7 @@ IP_HOST_START: Final = Setting("app.network.ip_host_start", 2, Limits("int", 1, 
 IP_HOST_END: Final = Setting("app.network.ip_host_end", 254, Limits("int", 1, 254), _NET, hot=False, restore="line")
 SETTINGS: Final = (IP_HOST_START, IP_HOST_END)
 
-__all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "BLOCKED", "ByAdmin", "Device", "Donor", "Failed", "GATEWAY", "HELD",
+__all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "BLOCKED", "ByAdmin", "Device", "Failed", "GATEWAY", "HELD",
            "HOLDER", "Held", "IP_HOST_END", "IP_HOST_START", "ISSUED", "Lane", "Lent", "Moved", "Moving", "NO_DEVICE",
            "NO_HANDOVER", "NO_KEY", "NO_PROFILE", "NO_SEAT", "Name", "Named", "OTHER_DONOR", "OWN_DEVICE", "Owners",
            "POOL_FULL", "PageLimit", "Parties", "Party", "RESTART", "Relocating", "Removed", "SETTINGS", "Seat",

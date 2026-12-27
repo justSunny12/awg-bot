@@ -20,9 +20,8 @@ from awgbot.render.events import Shown, plain, template
 from awgbot.render.gateways import terms as gw_terms
 from awgbot.render.textfmt.atoms import _u16
 from awgbot.render.units import plural_ru
-from awgbot.render.words import entity, esc_blank as esc, gw_ref, items, lines, now, nth, os_line, text
+from awgbot.render.words import entity, gw_ref, items, lines, now, nth, os_line, text
 
-_e = esc
 
 RESTORE_WAIT_MIN: Final = 15          # сколько ждать выхода шлюза на связь после восстановления
 CAPTION_MAX: Final = 1024             # подпись файла в Telegram — не длиннее (видимый текст, единицы UTF-16)

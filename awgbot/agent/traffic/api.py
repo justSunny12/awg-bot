@@ -104,7 +104,7 @@ class Api(Protocol):
         """Предел устройства (у пары — на обеих записях). Расход ниже нового предела или предел
         снят — причина `traffic_device` снимается; причина профиля не трогается. Отметки
         сказанного об этом устройстве сбрасываются. Выше предела профиля-владельца —
-        `failed{over_profile}` с `Over`; 0 — можно всегда. Прежний предел — в историю."""
+        `failed{over_profile, limit}`; 0 — можно всегда. Прежний предел — в историю."""
 
     @act
     @rule(ADMINS, arg="profile", via=CHAT, target="profile")
@@ -118,7 +118,7 @@ class Api(Protocol):
     @internal
     def limit_device_check(self, profile: ProfileId, limit: Bytes) -> None:
         """Сверка предела будущего устройства профиля тем же правилом, что у `limit_device_put`, без
-        записи: выше предела профиля — `failed{over_profile}` с `Over`; 0 — можно всегда, как и любой
+        записи: выше предела профиля — `failed{over_profile, limit}`; 0 — можно всегда, как и любой
         предел у профиля без предела. Заводящему устройство с пределом — отказать до заведения пира."""
 
     @act(time="apply", journal=False)

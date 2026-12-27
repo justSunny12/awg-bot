@@ -34,11 +34,6 @@ _BOT_TOKEN: Final = re.compile(r"(?<![A-Za-z0-9_-])((?:bot)?\d{5,}):[A-Za-z0-9_-
 HIDDEN: Final = "<скрыт>"
 
 
-def current() -> str:
-    """Идентификатор запроса, который сейчас обрабатывается; вне запроса — пусто."""
-    return _req.get()
-
-
 def origin(part: str, number: int) -> str:
     """Идентификатор нового вызова: буква части и номер; внутри чужого запроса — с его цепочкой."""
     own = f"{LETTERS.get(part, '?')}{number}"
