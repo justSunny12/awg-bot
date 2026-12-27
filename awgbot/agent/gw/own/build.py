@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import threading
+from functools import partial
 from typing import Final
 
 from awgbot.agent.gw.channel import api as channel_api
@@ -53,7 +54,7 @@ def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_ap
     def run_fill(stop: threading.Event) -> None:
         fill.run(ctx, stop)
 
-    return Built[Api](NAME, Api, OwnLists(ctx), tasks=(Task(FILL_TASK, run_fill),))
+    return Built[Api](NAME, Api, OwnLists(ctx), tasks=(Task(FILL_TASK, run_fill, wake=partial(fill.poke, ctx)),))
 
 
 __all__ = ["FILL_TASK", "NAME", "build"]

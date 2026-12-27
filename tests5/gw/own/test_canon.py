@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from awgbot.agent.kernel.host import HostRefused
@@ -211,3 +213,28 @@ def test_the_module_emits_no_events(tmp_path):
     st.api.observe(scene.probe())
     st.api.tick(None)
     assert st.events.kinds() == [], "свои списки событий не выпускают — состояние видно в мониторе"
+
+
+def test_the_idle_fill_task_sleeps_until_it_is_woken_and_ends_on_the_stop(tmp_path, monkeypatch):
+    """Ждущая задача не просыпается по часам: на шлюзе это было 86 400 побудок в сутки. Остановка будит её сама."""
+    st, _, _ = own_stand(tmp_path)
+    task = next(t for t in st.built.tasks if t.name == "gw.own.fill")
+    waits: list[float | None] = []
+    waiting = threading.Event()
+    real = threading.Condition.wait
+
+    def wait(self, timeout=None):
+        if threading.current_thread() is thread:
+            waits.append(timeout)
+            waiting.set()
+        return real(self, timeout)
+    stop = threading.Event()
+    thread = threading.Thread(target=task.run, args=(stop,), daemon=True)
+    monkeypatch.setattr(threading.Condition, "wait", wait)
+    thread.start()
+    assert waiting.wait(5)
+    stop.set()
+    assert task.wake is not None
+    task.wake()
+    thread.join(5)
+    assert not thread.is_alive() and waits == [None], "срок ожидания — это побудки в покое"

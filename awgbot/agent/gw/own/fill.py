@@ -7,22 +7,25 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Final
 
 from awgbot.agent.gw.own.ctx import Ctx
 from awgbot.agent.kernel.host import HostRefused
 
 log = logging.getLogger("awgbot.agent.gw.own")
 
-LOOK_S: Final = 1.0                              # как часто задача замечает остановку процесса, пока ждёт работы
+
+def poke(ctx: Ctx) -> None:
+    """Побудка на остановку процесса (`Task.wake`): ждущая работы задача спит без срока."""
+    with ctx.wake:
+        ctx.wake.notify_all()
 
 
 def run(ctx: Ctx, stop: threading.Event) -> None:
     while not stop.is_set():
         with ctx.wake:
-            ctx.wake.wait_for(lambda: bool(ctx.fills) or stop.is_set(), timeout=LOOK_S)
-            if stop.is_set() or not ctx.fills:
-                continue
+            ctx.wake.wait_for(lambda: bool(ctx.fills) or stop.is_set())
+            if stop.is_set():
+                return
             domains = ctx.fills.popleft()
         try:
             ran = ctx.host.fill(domains)
@@ -35,4 +38,4 @@ def run(ctx: Ctx, stop: threading.Event) -> None:
             log.warning("свои списки: набор не пополнен: %s %s", ran.why or ran.end, ran.text)
 
 
-__all__ = ["LOOK_S", "run"]
+__all__ = ["poke", "run"]
