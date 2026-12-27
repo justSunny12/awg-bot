@@ -112,7 +112,14 @@ async def join(p: Pair, gateway: int = 0, device: int | None = None) -> int:
     # сервер собирает по снимку (без него слать нечего — неизвестно, что на шлюзе уже стоит)
     await _tick(gw, "gw.mon.tick")
     await _tick(gw, "gw.mon.push")
-    await until("сопряжение на шлюзе дошло до конца", lambda: _phase(term) == "done")
+    # документ мог прийти, когда шлюз перевыставлял обвязку (замер монитора), и получить временное «занято»: в работе
+    # сервер досылает его тактом доставки, здесь такт зовёт мир
+    deadline = time.monotonic() + WAIT_S
+    while _phase(term) != "done":
+        if time.monotonic() > deadline:
+            raise AssertionError("не дождались: сопряжение на шлюзе дошло до конца")
+        await _tick(server, "slots.deliver")
+        await asyncio.sleep(0.01)
     await until("заявок сопряжения у сервера нет", lambda: not slots.joins())
     if server.world.access_due:                 # первый шлюз есть — администратор включает развёрнутый доступ
         server.world.access_due = False

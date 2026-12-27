@@ -346,3 +346,11 @@ def test_after_an_applied_env_the_records_go_again_even_empty(w):
     far.settle()
     again = [m for m in far.got[start:] if m.kind == "peer_svc"]
     assert [m.body["hash"] for m in again] == [sent[-1].body["hash"]]
+
+
+def test_after_an_applied_env_nothing_goes_to_a_gateway_that_holds_nothing(w):
+    s = _gw(w, 1, LAN1)
+    _applied(w, s, 1)
+    start = len(s.got)
+    w.built.api._ctx.parts.gw.resend(1)
+    assert [m for m in s.got[start:] + s.settle() if m.kind == "peer_svc"] == []
