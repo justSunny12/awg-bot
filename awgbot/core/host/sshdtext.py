@@ -64,6 +64,12 @@ def listening_of(out: str, real: Callable[[int], bool]) -> list[int]:
     return sorted(ports)
 
 
+def heard_of(out: str) -> set[int]:
+    """Порты всех слушающих сокетов из `ss -Hltnp`, чьи бы они ни были."""
+    got = (ln.split()[3].rsplit(":", 1)[-1] for ln in out.splitlines() if len(ln.split()) >= 4)
+    return {int(p) for p in got if p.isdigit()}
+
+
 def socket_up_of(show: str) -> bool:
     """ssh.socket запущен или включён — по строкам `ActiveState=` и `UnitFileState=` вывода
     `systemctl show`, теми же состояниями, что у `is-active` и `is-enabled`."""

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from awgbot.agent.sshaccess.change import REVIVE_TRIES
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import OnStart
 from awgbot.agent.sshaccess.change import HOW
@@ -103,7 +104,7 @@ def test_the_drift_tick_keeps_its_mark_while_the_change_runs(tmp_path):
 
 
 @pytest.mark.parametrize(("listening", "variant", "table"), [((2222,), "done", 2222), ((22,), "failed", 22),
-                                                             ((), "failed", 22)], ids=["new", "old", "stopped"])
+                                                             ], ids=["new", "old"])
 def test_a_lost_result_is_judged_by_where_sshd_listens(tmp_path, listening, variant, table):
     st, scene = _accepted(tmp_path)
     scene.wait_unknown = True
@@ -112,6 +113,47 @@ def test_a_lost_result_is_judged_by_where_sshd_listens(tmp_path, listening, vari
     assert st.events.kinds() == [(EVT, variant)] and scene.table == table
     if variant == "failed":
         assert st.events.of(EVT)[0].fields["reason"] == "interrupted"
+
+
+@pytest.mark.parametrize("conf", [(2222,), (22,)], ids=["conf-new", "conf-old"])
+def test_sshd_left_listening_on_nothing_is_raised_on_the_old_port_before_the_outcome(tmp_path, conf):
+    """Задание убито между остановкой и запуском sshd: новых входов нет вовсе. Сказать «не изменён» и уйти — оставить
+    сервер без входа."""
+    st, scene = _accepted(tmp_path)
+    scene.wait_unknown, scene.listening, scene.effective = True, (), conf
+    st.tick(TICK)
+    assert scene.writes()[-2:] == [("firewall.ssh_port_put", 22), ("host.sshd_port_put", 22)]
+    assert st.events.kinds() == [] and st.api.port().change is not None, "исход сказан, пока входа нет"
+    scene.running = True
+    st.tick(TICK)
+    assert scene.ops("host.sshd_port_put") == ["host.sshd_port_put"] * 2, "второе задание поверх идущего"
+    scene.running, scene.listening, scene.effective = False, (22,), (22,)
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")] and st.events.of(EVT)[0].fields["reason"] == "interrupted"
+    assert scene.table == 22 and scene.ops("host.sshd_port_put") == ["host.sshd_port_put"] * 2
+
+
+def test_a_dead_sshd_is_raised_a_few_times_and_then_the_outcome_is_said(tmp_path):
+    st, scene = _accepted(tmp_path)
+    scene.wait_unknown, scene.listening, scene.effective = True, (), (22,)
+    for n in range(REVIVE_TRIES):
+        st.tick(TICK)
+        assert st.events.kinds() == [] and len(scene.ops("host.sshd_port_put")) == 2 + n
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")] and len(scene.ops("host.sshd_port_put")) == 1 + REVIVE_TRIES
+    scene.wait_unknown, scene.listening = False, (22,)
+    st.api.port_change(2223)
+    scene.wait_unknown, scene.listening = True, ()
+    st.tick(TICK)
+    assert st.events.kinds() == [(EVT, "failed")], "счёт попыток перешёл на следующую смену"
+
+
+@pytest.mark.parametrize("code, said", [("busy", []), ("failed", [(EVT, "failed")])], ids=["later", "refused"])
+def test_a_raise_that_was_not_accepted_waits_or_ends(tmp_path, code, said):
+    st, scene = _accepted(tmp_path)
+    scene.wait_unknown, scene.listening, scene.effective, scene.start_refusal = True, (), (22,), code
+    _tick(st)
+    assert st.events.kinds() == said and (st.api.port().change is None) is bool(said)
 
 
 def _interrupted(tmp_path, conf: tuple[int, ...] | None):

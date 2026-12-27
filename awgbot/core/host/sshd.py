@@ -41,8 +41,8 @@ from awgbot.common import timeouts
 from awgbot.core.host._res import (OMV_CONFIG, SERVICE_UNITS, SOCKET_DROPIN, SOCKET_UNIT, SSHD_CONFIG,
                                    SSHD_DROPIN_DIR)
 from awgbot.core.host.model import DETAIL, FILES, PATH, PORTS, PortHolder, PortPut, SshdOwner, SshdProgram
-from awgbot.core.host.sshdtext import (HEAD_LINES, busy_of, dropin_of, effective_of, ipv4_of, listening_of,
-                                       rewrite_port, socket_ports_of, socket_up_of)
+from awgbot.core.host.sshdtext import (HEAD_LINES, busy_of, dropin_of, effective_of, heard_of, ipv4_of,
+                                       listening_of, rewrite_port, socket_ports_of, socket_up_of)
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.model import Ran, Why
 from awgbot.core.os.host import Done, Host, errno_word, tail
@@ -125,10 +125,10 @@ class Sshd:
         """Конфиг может быть не применён (OMV записал, sshd не перезапущен; правили
         руками) — фильтр должен совпадать с тем, куда придёт пакет, поэтому
         первичен факт. При socket-активации, пока служба ssh не запущена, процесса sshd
-        на сокете нет — порты из сокетов ssh.socket; `sshd -T` — только когда и их не видно: после
+        на сокете нет — порты из сокетов ssh.socket; `sshd -T` — только когда и их не видно (после
         смены порта службу sshd останавливают, /run/sshd уходит с ней, и `sshd -T`
-        отказывает. Отказ любой из программ — отказ вызова, не «пусто»: пустой
-        ответ значит только «sshd не запущен».
+        отказывает), и только порты, которые кто-то слушает. Отказ любой из программ — отказ вызова, не «пусто»: пустой
+        ответ значит только «sshd не слушает ничего».
 
         Сокет в счёт, когда ssh.socket запущен или включён: запущенный руками без включения
         держит порты так же, а включённый, но не поднятый, отсеют сокеты процесса 1
@@ -140,7 +140,10 @@ class Sshd:
             if socket_up_of(show):
                 ports = socket_ports_of(show, out)
                 if not ports:
-                    return self.effective(LISTEN_S)
+                    # конфиг — не факт: после перечитки юнитов без перезапуска ssh.socket не держит ничего, а
+                    # `sshd -T` называет новый порт. В счёт — только порт, который кто-то слушает
+                    heard = heard_of(out)
+                    ports = [int(p) for p in self.effective(LISTEN_S) if int(p) in heard]
         return tuple(Port(p) for p in ports[:PORTS])
 
     def owner(self) -> SshdOwner:

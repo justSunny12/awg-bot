@@ -14,7 +14,7 @@ from awgbot.core.host.model import PORT_PUT_S
 from awgbot.core.host.sshd import LISTEN_S
 from awgbot.core.job.model import WAIT_MAX
 
-from tests5.kit.core import outcome
+from tests5.kit.core import models, outcome
 from tests5.kit.core.models import SSHD_SOCKET_DROPIN, SshdWorld
 
 RUN = "/run/sshd"
@@ -83,10 +83,16 @@ def test_two_moves_in_a_row_under_socket_activation_both_pass(core_system, core_
     assert world.get()["listening"] == [2223], world.get()
 
 
+def _held_by_a_stranger(core_system) -> None:
+    """Порт 22 слушает не sshd и не процесс 1: факта о ssh.socket нет, порт подтверждает только `sshd -T`."""
+    core_system.program("ss", handler=models.SS, state=[models.sock(22, "systemd", pid=4242)])
+
+
 @pytest.mark.parametrize("call", ["host.sshd_listening", "host.sshd_effective"])
 def test_the_fallback_read_of_the_port_makes_the_directory(core_system, core_as, call):
-    """Сокет ничего не держит — порт из `sshd -T`; без каталога он отказал бы, и порт был бы «не узнать»."""
-    SshdWorld(core_system, socket=True, privsep=True).set(listening=[])
+    """Держатель порта не узнан — порт из `sshd -T`; без каталога он отказал бы, и порт был бы «не узнать»."""
+    SshdWorld(core_system, socket=True, privsep=True)
+    _held_by_a_stranger(core_system)
     assert core_as("agent").call(call) == (22,)
     assert core_system.mode(RUN) == 0o755
 
@@ -106,7 +112,8 @@ def test_a_socket_unit_neither_running_nor_enabled_is_not_asked(core_system, cor
 
 def test_the_socket_is_asked_by_one_program(core_system, core_as):
     """Запущен, включён и адреса — одним `systemctl show`: программ подряд не больше, чем делит срок."""
-    SshdWorld(core_system, socket=True).set(listening=[])
+    SshdWorld(core_system, socket=True)
+    _held_by_a_stranger(core_system)
     assert core_as("agent").call("host.sshd_listening") == (22,)
     assert len(core_system.calls("systemctl")) == 1, [c.argv for c in core_system.calls("systemctl")]
     assert LISTEN_S * 3 + 6.0 <= timeouts.LOCAL_APPLY

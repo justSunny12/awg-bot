@@ -9,7 +9,9 @@
 
 Итог не узнан (служба хоста перезапущена — номер задания ей неизвестен, либо ответ на запуск не пришёл) — судит факт:
 задание вида ещё идёт — ждать; sshd слушает новый порт — удача; порты прочитаны, нового среди них нет (и sshd не
-запущен) — отказ `interrupted`, таблица назад, и конфиг sshd, если в нём остался новый порт. Порты не прочитаны — не трогается ничего, ход повторит планировщик:
+запущен) — отказ `interrupted`, таблица назад, и конфиг sshd, если в нём остался новый порт. Sshd не слушает ничего
+(задание убито между остановкой и запуском) — сначала поднять его на прежнем порту тем же заданием, исход — после;
+попыток — `REVIVE_TRIES`. Порты не прочитаны — не трогается ничего, ход повторит планировщик:
 возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл.
 
 Таблица после исхода ставится с `settled`: sshd на этом порту по факту или по итогу задания, и настройка остаётся
@@ -42,6 +44,7 @@ log = logging.getLogger("awgbot.agent.sshaccess")
 
 JOB: Final = "sshaccess.change"
 RUNNING_RECHECK_S: Final = 5             # задание вида ещё идёт, а номер его не узнан: следующий взгляд на факт
+REVIVE_TRIES: Final = 3                  # сколько раз поднимать sshd, который после обрыва не слушает ничего
 START_GRACE_S: Final = int(JOB_START_GRACE)   # запись без номера моложе этого не судится (`common.timeouts`)
 
 # причина исполнителя задания `sshdport` → чем кончилась смена порта (без приставки `sshd_`)
@@ -77,6 +80,7 @@ class Change:
         # «запись → таблица → запуск» приёма и «забрать запись → таблица» суда такта не перемежаются: иначе возврат
         # таблицы тактом и постановка её приёмом легли бы в обратном порядке (таблица на новом, sshd на прежнем)
         self._lock: Final = threading.Lock()
+        self._revived = 0                        # попыток поднять sshd у нынешней записи
 
     # ── запись ───────────────────────────────────────────────────────────────
     def _record(self) -> _Rec | None:
@@ -217,8 +221,7 @@ class Change:
             return self._later(RUNNING_RECHECK_S)
         ports = {int(p) for p in self._host.listening()}
         if rec.job:
-            self._judge(rec, ports)
-            return None
+            return self._judge(rec, ports)
         # запись без номера: приём, может быть, ещё идёт — суд не ждёт его, а приходит следующим ходом
         if not self._lock.acquire(blocking=False):
             return self._later(RUNNING_RECHECK_S)
@@ -227,16 +230,38 @@ class Change:
             claimed = json.dumps({**json.loads(rec.raw), "judged": self._clock.moment()}, sort_keys=True)
             if not self._swap(rec.raw, claimed):
                 return None
-            self._judge(_Rec(claimed, rec.before, rec.after, rec.job, rec.at), ports)
+            return self._judge(_Rec(claimed, rec.before, rec.after, rec.job, rec.at), ports)
         finally:
             self._lock.release()
-        return None
 
-    def _judge(self, rec: _Rec, ports: set[int]) -> None:
+    def _judge(self, rec: _Rec, ports: set[int]) -> Moment | None:
         if rec.after in ports:
             self._done(rec)
+        elif not ports and self._revive(rec):
+            return self._later(RUNNING_RECHECK_S)
         else:
             self._failed(rec, "interrupted", "")
+        return None
+
+    def _revive(self, rec: _Rec) -> bool:
+        """Sshd не слушает ничего: задание убито между остановкой и запуском, и новых входов нет вовсе. Поднимает его
+        на прежнем порту то же задание (конфиги, drop-in сокета, перезапуск); запись стоит, судит следующий ход. Ответ
+        — запущено ли; попытки кончились или задание не принято — `False`. Отказ на время — наверх, запись стоит."""
+        if self._revived >= REVIVE_TRIES:
+            log.error("sshd: после прерванной смены порта не слушает ничего, поднять на %s не вышло", rec.before)
+            return False
+        self._table(Port(rec.before), "sshd не слушает")
+        try:
+            self._host.port_start(rec.before)
+        except HostRefused as e:
+            if later(e.refusal):
+                raise
+            log.error("sshd: после прерванной смены порта не слушает ничего, задание не принято: %s", e)
+            return False
+        self._revived += 1
+        log.warning("sshd: смена порта на %s прервана, sshd не слушает ничего — поднимаю на порту %s", rec.after,
+                    rec.before)
+        return True
 
     def _done(self, rec: _Rec) -> None:
         self._table(Port(rec.after), "смена удалась")
@@ -276,8 +301,9 @@ class Change:
             if self._store.change() != rec.raw:
                 return False
             self._store.change_put("")
+            self._revived = 0
             self._events.emit(ev.evt_firewall_ssh_port_change, variant, fields)
         return True
 
 
-__all__ = ["Change", "HOW", "JOB", "START_GRACE_S", "busy"]
+__all__ = ["Change", "HOW", "JOB", "REVIVE_TRIES", "START_GRACE_S", "busy"]

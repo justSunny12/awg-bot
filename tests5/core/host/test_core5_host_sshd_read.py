@@ -200,12 +200,23 @@ def test_under_socket_activation_the_ports_are_the_sockets_of_ssh_socket_without
 
 def test_a_socket_of_another_unit_or_of_a_fake_systemd_is_not_the_port_of_ssh_socket(core_system, core_as):
     """Сокеты systemd держит процесс 1 по всем socket-юнитам: в счёт идут только адреса ssh.socket,
-    а держатель с именем systemd, но не процесс 1, — не systemd. Факта нет — порты из `sshd -T`."""
-    SshdWorld(core_system, socket=True, effective=[2200])
+    а держатель с именем systemd, но не процесс 1, — не systemd. Факта нет — порты из `sshd -T`,
+    которые кто-то слушает."""
+    SshdWorld(core_system, socket=True, effective=[2200, 2201])
     core_system.program("ss", handler=models.SS,
-                        state=[models.sock(631, "systemd", pid=1), models.sock(22, "systemd", pid=4242)])
+                        state=[models.sock(631, "systemd", pid=1), models.sock(22, "systemd", pid=4242),
+                               models.sock(2200, "systemd", pid=4242)])
     assert core_as("agent").call("host.sshd_listening") == (2200,)
     assert len(_dumps(core_system)) == 1
+
+
+def test_a_socket_reloaded_and_not_restarted_listens_on_nothing_whatever_the_config_says(core_system, core_as):
+    """Смена порта убита после перечитки юнитов: ssh.socket «работает» и называет новый порт, конфиг — тоже, а не
+    слушает никто. Ответ «слушает новый» объявил бы удачу при закрытом входе."""
+    world = SshdWorld(core_system, socket=True, effective=[2222])
+    core_system.file(f"{models.SSHD_SOCKET_DROPIN}/port.conf", "[Socket]\nListenStream=\nListenStream=0.0.0.0:2222\n")
+    world.set(listening=[])
+    assert core_as("agent").call("host.sshd_listening") == ()
 
 
 def test_without_socket_activation_the_ports_come_from_sshd_alone(core_system, core_as):
