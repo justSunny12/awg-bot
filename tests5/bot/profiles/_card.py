@@ -39,7 +39,7 @@ SUB: Final = Sub(profile=P, kind="year", start=START, end=END, end_shown=END, st
                  can_pause=False, can_resume=False)
 ZERO: Final = Flow(rx=Bytes(0), tx=Bytes(0))
 USAGE: Final = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=ZERO, period=ZERO,
-                     rf_month=ZERO, resets_at=Moment("2027-10-01T00:00:00+05:00"))
+                     rf_month=ZERO, removed=ZERO, resets_at=Moment("2027-10-01T00:00:00+05:00"))
 SEEN: Final = card.Seen(p=PROFILE, people=[], devices=[], lent=[], seat=Seat(profile=P, used=2, limit=3, free=True),
                         sub=SUB, usage=USAGE, per_device=[], closure=Closure(reasons=[], shown=[]), closed=[],
                         subject=Subject(profile=P, state="off", devices=[], lent=[], on=0, total=0),

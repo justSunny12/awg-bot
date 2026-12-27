@@ -18,7 +18,7 @@ from awgbot.render.units import Split, volume
 
 OUTSIDE_MIN: Final = 10737418                   # 0,01 ГБ в байтах
 OUTSIDE: Final = f"🧐 {RF_NAME} вне профилей"
-OUTSIDE_WHY: Final = "Удалённые устройства и первые минуты новых"
+OUTSIDE_WHY: Final = "Первые минуты новых устройств"
 
 
 def entry(name: str) -> str:

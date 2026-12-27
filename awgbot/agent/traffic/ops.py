@@ -90,6 +90,7 @@ class Traffic:
                for i in [int(d.id)] + ([int(d.pair)] if d.pair is not None else [])]
         with ctx.store.tx():
             ctx.store.period_zero(ids)
+            ctx.store.gone_period_zero(int(profile))
 
     def _device_born(self, device: DeviceId) -> None:
         """Запись заведена. Двойник переезда (у записи есть пара) рождается с пределом устройства своей
@@ -104,28 +105,30 @@ class Traffic:
             ctx.store.limit_put(int(device), got.limit)
 
     def _device_leaving(self, device: DeviceId, archive: bool) -> None:
-        """Запись снимается: предел (не нулевой) — в историю, строки счётчиков и баз — прочь. Без архива —
-        устройства не было. Уходит половина пары переезда (финал снимает первую запись) — её расход сначала
-        переносится второй записи: расход пары — один, и он не пропадает с записью; предела в истории нет — у
-        второй записи он тот же, и «снято» было бы ложью. Снятие устройства целиком в окне `devices` проводит так
-        же — двойник половиной пары, затем первую запись одну, — и строка истории предела на устройство одна."""
+        """Запись снимается: строки счётчиков и баз — прочь, а расход остаётся, с архивом и без. Уходит половина
+        пары переезда (финал снимает первую запись) — расход складывается во вторую: устройство остаётся; предела в
+        истории нет — у второй записи он тот же, и «снято» было бы ложью. Уходит устройство целиком — расход
+        прибавляется снятым устройствам профиля, предел (не нулевой) — в историю (без архива — устройства не было).
+        Снятие в окне `devices` проводит так же — двойник половиной пары, затем первую запись одну, — и расход
+        прибавляется один раз, и строка истории предела на устройство одна."""
         ctx = self._ctx
-        if archive:
-            pair = ctx.devices.pair(device)
-            if len(pair) >= 2:
-                self._merge(device, pair[1].id)
-                ctx.store.device_drop(int(device))
-                return
-            got = ctx.store.counters([device]).get(int(device))
-            if got is not None and got.limit:
-                owner = ctx.devices.owners(device).owner
-                ctx.store.device_quota_archive(int(device), None if owner is None else int(owner), got.limit,
-                                               "deleted", ctx.clock.moment())
+        pair = ctx.devices.pair(device)
+        if len(pair) >= 2:
+            self._merge(device, pair[1].id)
+        elif pair and (got := ctx.store.counters([device]).get(int(device))) is not None:
+            owner = int(pair[0].profile)
+            # устройство слота в счёте профиля и не было; у служебного профиля счёта нет
+            if not pair[0].gateway and not ctx.users.get(owner).service:
+                with ctx.store.tx(counters=True):
+                    ctx.store.gone_add(owner, got)
+            if archive and got.limit:
+                ctx.store.device_quota_archive(int(device), owner, got.limit, "deleted", ctx.clock.moment())
         ctx.store.device_drop(int(device))
 
     def _profile_leaving(self, profile: ProfileId, why: Leaving) -> None:
-        """Профиль уходит: квота — в историю (причина закрытия — почему он уходит), строка прочь."""
+        """Профиль уходит: квота — в историю (причина закрытия — почему он уходит), строки прочь."""
         ctx = self._ctx
+        ctx.store.gone_drop(int(profile))
         if ctx.store.quota(profile) is None:
             return
         ctx.store.quota_archive(profile, why, ctx.clock.moment())

@@ -38,8 +38,12 @@ def test_the_samples_of_the_poll_are_not_moved_and_those_of_the_copy_on_a_taken_
     assert C.rows(got.result, ("rf_samples",), "SELECT COUNT(*) FROM rf_samples") == [(0,)]
 
 
-def test_a_made_admin_profile_takes_its_live_quota(tmp_path):
-    got = C.merge(tmp_path, S.by_name("clean_admin_not_in_copy"))
+def test_a_made_admin_profile_takes_its_live_quota_and_usage_of_removed_devices(tmp_path):
+    def removed(copy, live):
+        admin = "SELECT id FROM clients WHERE participant_id IN (SELECT participant_id FROM participant_roles)"
+        C.write(live, f"INSERT INTO client_traffic (client_id, gone_rx_month) SELECT id, 55 FROM ({admin})")
+    got = C.merge(tmp_path, S.by_name("clean_admin_not_in_copy"), before=removed)
     (_old, new), = got.m.ids.pairs("profile", "live", born=True)
     assert C.rows(got.result, ("client_quota",), "SELECT traffic_limit FROM client_quota WHERE client_id = ?",
                   (new,)) == [(777,)]
+    assert C.rows(got.result, ("client_traffic",), "SELECT client_id, gone_rx_month FROM client_traffic") == [(new, 55)]

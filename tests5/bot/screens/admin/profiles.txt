@@ -1190,7 +1190,7 @@ https://t.me/test_bot?start=CTEST0000004
 <tr><td>Период</td><td align="right">15.09 → 15.09.27 · год · <tg-button type="callback_data" style="link" data="c:edit_period:3">изменить</tg-button></td></tr>
 <tr><td>⏸️ Дней паузы</td><td align="right">28 из 56</td></tr>
 <tr><td>📱 Устройства</td><td align="right">1 из 3 · <tg-button type="callback_data" style="link" data="c:edit_limit:3">лимит</tg-button></td></tr>
-<tr><td>📊 Трафик</td><td align="right">614 МБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
+<tr><td>📊 Трафик</td><td align="right">4,2 ГБ из ∞ · <tg-button type="callback_data" style="link" data="c:edit_traffic:3">лимит</tg-button></td></tr>
 </table>
 <table compact striped>
 <tr><td><tg-button type="callback_data" style="link" data="d:open:4">🔴 Ноутбук</tg-button></td><td align="right">не подключался</td></tr>

@@ -36,11 +36,15 @@ from awgbot.bot.keyboards.bar import steps
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment, Page
 from awgbot.render import chat
+from awgbot.render.clock import Clock
 from awgbot.render.lists import page_label
 from awgbot.render.overview import migration as migration_words
 from awgbot.render.overview import migration_of as migration_of_words
 from awgbot.render.overview import month, terms, traffic as traffic_words
+from awgbot.render.overview import traffic_of as traffic_of_words
 from awgbot.render.textfmt.atoms import toast_cap
+from awgbot.render.textfmt.fit import Step
+from awgbot.render.units import volume
 from tests5.bot._agent import sockdir, until  # noqa: F401 — фикстура
 from tests5.bot._entry import admin, entry, who
 from tests5.bot.screens.kit import view
@@ -216,7 +220,7 @@ async def test_the_devices_of_a_profile_go_by_traffic_and_idle_ones_drop_out(soc
     async with entry(sockdir, admin(UID)) as s:
         _people(s, [_profile(3)])
         s.agent.module("traffic", _narrow(traffic_api.Api, "month", "of_devices")).answer("month", Usage(
-            profile=3, limit=0, bonus=0, bonus_granted=False, month=_gb(6), period=_gb(6), rf_month=ZERO,
+            profile=3, limit=0, bonus=0, bonus_granted=False, month=_gb(6), period=_gb(6), rf_month=ZERO, removed=ZERO,
             resets_at=AT)).answer("of_devices", [DeviceUsage(
                 device=d.id, limit=0, profile_limit=0, month=_gb(use[d.id]), period=ZERO, rf_month=ZERO,
                 last_handshake=None, online=False) for d in devs])
@@ -226,6 +230,15 @@ async def test_the_devices_of_a_profile_go_by_traffic_and_idle_ones_drop_out(soc
         html = await _press(s, _dp(s), ClientCB(action="traffic", client_id=3).pack())
         assert _doors(html, "d:open") == ["2", "1"]
         assert Menu(action="traffic").pack() in html and ClientCB(action="open", client_id=3).pack() in html
+
+
+@pytest.mark.parametrize("gb", [2, 0])
+def test_the_usage_of_removed_devices_is_a_line_of_its_own(gb):
+    """Сумма строк устройств и снятых — итог профиля; снятых нет — нет и строки."""
+    html = traffic_of_words.page((Step("DUMMY"),), Clock(now=T0, tz=T0.tzinfo), "DUMMY", [month.row("A", 4 * G, 0)], "", used=(4 + gb) * G, rf=0,
+                                 removed=gb * G, at=(1, 1))
+    assert [r for r in _rows(html) if r[0] == traffic_of_words.REMOVED] == (
+        [[traffic_of_words.REMOVED, volume(gb * G)]] if gb else [])
 
 
 # ── «🚚 Переезд» ─────────────────────────────────────────────────────────────

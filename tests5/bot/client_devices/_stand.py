@@ -85,7 +85,7 @@ class Devices:
 
     def month(self) -> Usage:
         return Usage(profile=P, limit=Bytes(self.cap), bonus=Bytes(0), bonus_granted=False, month=NIL, period=NIL,
-                     rf_month=NIL, resets_at=Moment("2026-12-01T00:00:00+05:00"))
+                     rf_month=NIL, removed=NIL, resets_at=Moment("2026-12-01T00:00:00+05:00"))
 
     def put(self, n: int, limit: int) -> LimitSet:
         self.get(n)

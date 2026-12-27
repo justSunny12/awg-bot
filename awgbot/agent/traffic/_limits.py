@@ -5,7 +5,8 @@
 устройства и предел профиля независимы: у каждого своя причина блокировки (`traffic_device`,
 `traffic_profile`), и поднятие одного не открывает закрытое другим. В окне переезда расход устройства
 размазан по паре записей — судится сумма пары против предела пары, иначе человек получил бы двойной
-предел. Устройства в слотах шлюзов в пределах не участвуют ни сами, ни в сумме профиля.
+предел. Устройства в слотах шлюзов в пределах не участвуют ни сами, ни в сумме профиля. Снятые устройства в сумме
+профиля остаются: иначе предел обходился бы снятием устройства и заведением нового.
 """
 from __future__ import annotations
 
@@ -41,9 +42,14 @@ def records(devices: Iterable[Device]) -> list[int]:
 
 
 def used(ids: Iterable[int], rows: dict[int, Counters]) -> int:
-    """Расход месяца по записям. Одна функция у такта и у записи предела: разъедутся — причина
-    снимется при исчерпании по паре или не снимется при недобое."""
+    """Расход месяца по записям."""
     return sum(rows[i].used for i in ids if i in rows)
+
+
+def spent_by(ctx: Ctx, pid: int, devs: Iterable[Device], rows: dict[int, Counters]) -> int:
+    """Расход месяца профиля: его устройства и снятые. Одна функция у такта и у записи предела: разъедутся —
+    причина снимется при исчерпании или не снимется при недобое."""
+    return used(records(devs), rows) + ctx.store.gone(pid).used
 
 
 def _limit_of(d: Device, rows: dict[int, Counters]) -> int:
@@ -108,7 +114,7 @@ def _quiet(ctx: Ctx, prof: Profile) -> None:
         if dlim and used(ids, rows) >= dlim:
             ctx.blocks.device_put(d.id, "traffic_device", True)
             _mark(ctx, pid, quota.marks, "dev_over", ids)
-    if quota.limit and used(records(devs), rows) >= quota.limit + quota.bonus:
+    if quota.limit and spent_by(ctx, pid, devs, rows) >= quota.limit + quota.bonus:
         ctx.blocks.profile_put(pid, "traffic_profile", True)
         for d in devs:
             ctx.blocks.device_put(d.id, "traffic_profile", True)
@@ -181,7 +187,7 @@ def _profile(ctx: Ctx, prof: Profile) -> None:
     climit = quota.limit
     if climit == 0:
         return
-    total = used(records(devs), rows)
+    total = spent_by(ctx, pid, devs, rows)
     effective = climit + quota.bonus
     if total >= effective:                               # исчерпан потолок — базовый или уже с добавкой
         if prof.admin:
@@ -276,12 +282,12 @@ def profile_put(ctx: Ctx, profile: ProfileId, limit: int, notify: bool) -> Limit
         if quota.limit != limit:
             store.quota_archive(profile, "limit_changed", ctx.clock.moment())
         store.quota_limit_put(profile, limit)
-        ids = records(ctx.devices.of_profile(profile))
-        total = used(ids, store.counters(ids))
+        devs = ctx.devices.of_profile(profile)
+        total = spent_by(ctx, int(profile), devs, store.counters(records(devs)))
         opened = False
         if limit == 0 or total < limit + quota.bonus:
             opened = ctx.blocks.profile_put(profile, "traffic_profile", False)
-            for d in ctx.devices.of_profile(profile):
+            for d in devs:
                 opened = ctx.blocks.device_put(d.id, "traffic_profile", False) or opened
             store.marks_drop(profile, "cli_over")
             store.marks_drop(profile, "cli80")
@@ -294,4 +300,4 @@ def profile_put(ctx: Ctx, profile: ProfileId, limit: int, notify: bool) -> Limit
     return LimitSet(limit=Bytes(limit), opened=opened)
 
 
-__all__ = ["ceiling_check", "device_put", "profile_put", "records", "tick", "used"]
+__all__ = ["ceiling_check", "device_put", "profile_put", "records", "spent_by", "tick", "used"]

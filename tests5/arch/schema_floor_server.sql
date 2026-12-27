@@ -44,6 +44,7 @@ CREATE TABLE client_quota (client_id INTEGER PRIMARY KEY REFERENCES clients(id),
 CREATE TABLE client_quota_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, traffic_limit INTEGER NOT NULL DEFAULT 0, bonus_bytes INTEGER NOT NULL DEFAULT 0, bonus_granted_month INTEGER NOT NULL DEFAULT 0, archived_at TEXT NOT NULL, close_reason TEXT);
 CREATE TABLE client_subscription (client_id INTEGER PRIMARY KEY REFERENCES clients(id), period_start TEXT, period_end TEXT, period_kind TEXT, status TEXT NOT NULL DEFAULT 'active', notified_thresholds TEXT NOT NULL DEFAULT '');
 CREATE TABLE client_subscription_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, period_start TEXT, period_end TEXT, period_kind TEXT, status TEXT, archived_at TEXT NOT NULL, close_reason TEXT);
+CREATE TABLE client_traffic (client_id INTEGER PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE, gone_rx_month INTEGER NOT NULL DEFAULT 0, gone_tx_month INTEGER NOT NULL DEFAULT 0, gone_rx_period INTEGER NOT NULL DEFAULT 0, gone_tx_period INTEGER NOT NULL DEFAULT 0, gone_rf_rx_month INTEGER NOT NULL DEFAULT 0, gone_rf_tx_month INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE clients (id INTEGER PRIMARY KEY AUTOINCREMENT, participant_id INTEGER UNIQUE REFERENCES participants(id) ON DELETE SET NULL, name TEXT NOT NULL, device_limit INTEGER NOT NULL DEFAULT 1, activation_status TEXT NOT NULL DEFAULT 'pending', is_service INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'owner');
 CREATE TABLE clients_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER NOT NULL, who TEXT, name TEXT, device_limit INTEGER, is_service INTEGER, created_at TEXT, archived_at TEXT NOT NULL, close_reason TEXT);
 CREATE TABLE device_block_histories (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id INTEGER NOT NULL, client_id INTEGER, reasons INTEGER NOT NULL, archived_at TEXT NOT NULL, close_reason TEXT);
@@ -95,7 +96,7 @@ CREATE TABLE st_slots (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEX
 CREATE TABLE st_sshaccess (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_traffic (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE st_updates (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE traffic_monthly (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id INTEGER NOT NULL, client_id INTEGER, month TEXT NOT NULL, rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0, rf_rx INTEGER NOT NULL DEFAULT 0, rf_tx INTEGER NOT NULL DEFAULT 0, archived_at TEXT NOT NULL);
+CREATE TABLE traffic_monthly (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id INTEGER, client_id INTEGER, month TEXT NOT NULL, rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0, rf_rx INTEGER NOT NULL DEFAULT 0, rf_tx INTEGER NOT NULL DEFAULT 0, archived_at TEXT NOT NULL);
 CREATE TABLE traffic_samples (device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE, last_rx INTEGER NOT NULL, last_tx INTEGER NOT NULL, public_key TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX claims_target ON claims(purpose, target_id) WHERE target_id IS NOT NULL;
 CREATE UNIQUE INDEX devices_twin ON devices(twin_of) WHERE twin_of IS NOT NULL;

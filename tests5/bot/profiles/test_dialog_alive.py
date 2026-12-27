@@ -45,7 +45,7 @@ SUB = Sub(profile=P, kind="year", start=START, end=END, end_shown=END, status="a
           pause=Pause(mode="user", since=START, reserved_days=7, until=None, frozen_s=0), pause_balance=0,
           pause_used=0, can_pause=False, can_resume=False)
 ZERO = Flow(rx=Bytes(0), tx=Bytes(0))
-USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=ZERO, period=ZERO, rf_month=ZERO,
+USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=ZERO, period=ZERO, rf_month=ZERO, removed=ZERO,
               resets_at=Moment("2027-10-01T00:00:00+05:00"))
 DONE = Extended(end=Moment("2027-10-15T12:00:00+05:00"),
                 credit=Credit(kind="month", before=2, after=4, cap=24, reason="credited"))

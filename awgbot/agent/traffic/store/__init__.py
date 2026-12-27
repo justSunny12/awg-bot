@@ -1,5 +1,5 @@
-"""store — хранилище модуля traffic: счётчики и пределы устройств, квота профиля, базы дельт опроса,
-истории, ключи учёта `st_traffic`.
+"""store — хранилище модуля traffic: счётчики и пределы устройств, расход снятых устройств профиля, квота профиля,
+базы дельт опроса, истории, ключи учёта `st_traffic`.
 
 Чужих таблиц хранилище не читает: чьё устройство и стоит ли оно в слоте шлюза, модулю говорит модуль
 устройств — сюда приходят номера. Строки счётчиков и квоты ленивые: запись заводит строку, если её нет;
@@ -84,10 +84,11 @@ _ROW: Final = "INSERT OR IGNORE INTO device_traffic (device_id) VALUES (?)"
 _QUOTA_ROW: Final = "INSERT OR IGNORE INTO client_quota (client_id) VALUES (?)"
 
 
-_MINE: Final = ("device_traffic", "client_quota")
+_MINE: Final = ("device_traffic", "client_traffic", "client_quota")
 _COUNTER_COLS: Final = ("traffic_limit, traffic_rx_month, traffic_tx_month, traffic_rx_period, traffic_tx_period, "
                          "rf_rx_month, rf_tx_month, last_handshake")
 _QUOTA_COLS: Final = "traffic_limit, bonus_bytes, bonus_granted_month, traffic_notified"
+_GONE_COLS: Final = "gone_rx_month, gone_tx_month, gone_rx_period, gone_tx_period, gone_rf_rx_month, gone_rf_tx_month"
 
 class Store:
     def __init__(self, kernel: Kernel, *, strict: bool = False) -> None:
@@ -127,9 +128,12 @@ class Store:
             f"SELECT device_id, {_COLS} FROM device_traffic WHERE device_id IN ({_slots(want)})", want)}
 
     def sums(self) -> tuple[int, int, int, int]:
-        """(месяц ↓ от устройств, месяц ↑ к устройствам, через шлюзы от, через шлюзы к) по всем строкам."""
-        r = self._q("SELECT COALESCE(SUM(traffic_rx_month), 0), COALESCE(SUM(traffic_tx_month), 0), "
-                    "COALESCE(SUM(rf_rx_month), 0), COALESCE(SUM(rf_tx_month), 0) FROM device_traffic").fetchone()
+        """(месяц ↓ от устройств, месяц ↑ к устройствам, через шлюзы от, через шлюзы к) по всем строкам, снятые
+        устройства профилей — в счёте."""
+        r = self._q("SELECT COALESCE(SUM(a), 0), COALESCE(SUM(b), 0), COALESCE(SUM(c), 0), COALESCE(SUM(d), 0) FROM ("
+                    "SELECT traffic_rx_month a, traffic_tx_month b, rf_rx_month c, rf_tx_month d FROM device_traffic "
+                    "UNION ALL SELECT gone_rx_month, gone_tx_month, gone_rf_rx_month, gone_rf_tx_month "
+                    "FROM client_traffic)").fetchone()
         return int(r[0]), int(r[1]), int(r[2]), int(r[3])
 
     def add(self, rows: Sequence[tuple[int, int, int]]) -> None:
@@ -167,8 +171,11 @@ class Store:
             self._q("UPDATE device_traffic SET traffic_limit = ? WHERE device_id = ?", (int(limit), int(device)))
 
     def month_zero(self) -> None:
-        """Обнулить месячные счётчики всех устройств."""
+        """Обнулить месячные счётчики всех устройств и снятых устройств профилей."""
         with self.tx():
+            self._q("UPDATE client_traffic SET gone_rx_month = 0, gone_tx_month = 0, gone_rf_rx_month = 0, "
+                    "gone_rf_tx_month = 0 WHERE gone_rx_month != 0 OR gone_tx_month != 0 OR gone_rf_rx_month != 0 "
+                    "OR gone_rf_tx_month != 0")
             if self._q("SELECT 1 FROM device_traffic WHERE traffic_rx_month != 0 OR traffic_tx_month != 0 "
                        "OR rf_rx_month != 0 OR rf_tx_month != 0 LIMIT 1").fetchone():
                 self._q("UPDATE device_traffic SET traffic_rx_month = 0, traffic_tx_month = 0, "
@@ -198,6 +205,37 @@ class Store:
                     "traffic_tx_period = traffic_tx_period + ?, rf_rx_month = rf_rx_month + ?, "
                     "rf_tx_month = rf_tx_month + ? WHERE device_id = ?",
                     (got.rx_month, got.tx_month, got.rx_period, got.tx_period, got.rf_rx, got.rf_tx, int(dst)))
+
+    # ── снятые устройства профиля ────────────────────────────────────────────
+
+    def gone(self, profile: int) -> Counters:
+        """Расход, оставшийся профилю от его снятых устройств (строки нет — нули)."""
+        r = self._q(f"SELECT {_GONE_COLS} FROM client_traffic WHERE client_id = ?", (int(profile),)).fetchone()
+        if r is None:
+            return NONE
+        return Counters(rx_month=int(r[0]), tx_month=int(r[1]), rx_period=int(r[2]), tx_period=int(r[3]),
+                        rf_rx=int(r[4]), rf_tx=int(r[5]))
+
+    def gone_add(self, profile: int, got: Counters) -> None:
+        """Прибавить профилю расход снимаемого устройства; нечего прибавлять — строка не заводится."""
+        row = (got.rx_month, got.tx_month, got.rx_period, got.tx_period, got.rf_rx, got.rf_tx)
+        if not any(row):
+            return
+        with self.tx():
+            self._q("INSERT OR IGNORE INTO client_traffic (client_id) VALUES (?)", (int(profile),))
+            self._q("UPDATE client_traffic SET gone_rx_month = gone_rx_month + ?, gone_tx_month = gone_tx_month + ?, "
+                    "gone_rx_period = gone_rx_period + ?, gone_tx_period = gone_tx_period + ?, "
+                    "gone_rf_rx_month = gone_rf_rx_month + ?, gone_rf_tx_month = gone_rf_tx_month + ? "
+                    "WHERE client_id = ?", (*row, int(profile)))
+
+    def gone_period_zero(self, profile: int) -> None:
+        with self.tx():
+            self._q("UPDATE client_traffic SET gone_rx_period = 0, gone_tx_period = 0 WHERE client_id = ? "
+                    "AND (gone_rx_period != 0 OR gone_tx_period != 0)", (int(profile),))
+
+    def gone_drop(self, profile: int) -> None:
+        with self.tx():
+            self._q("DELETE FROM client_traffic WHERE client_id = ?", (int(profile),))
 
     # ── базы дельт ───────────────────────────────────────────────────────────
 
@@ -290,11 +328,17 @@ class Store:
 
     def month_archive(self, month: str, owners_of: Mapping[int, int], at: str) -> None:
         """Снимок месяца `month` по каждому устройству перед обнулением; `owners_of` — чьё устройство.
-        Нулевые месяцы не пишутся, устройства без владельца — тоже."""
+        Нулевые месяцы не пишутся, устройства без владельца — тоже. Снятые устройства профиля — одной строкой без
+        номера устройства."""
         rows = self._q("SELECT device_id, traffic_rx_month, traffic_tx_month, rf_rx_month, rf_tx_month "
                        "FROM device_traffic").fetchall()
-        out = [(int(r[0]), owners_of[int(r[0])], month, int(r[1]), int(r[2]), int(r[3]), int(r[4]), at)
-               for r in rows if int(r[0]) in owners_of and (r[1] or r[2] or r[3] or r[4])]
+        out: list[tuple[object, ...]] = [
+            (int(r[0]), owners_of[int(r[0])], month, int(r[1]), int(r[2]), int(r[3]), int(r[4]), at)
+            for r in rows if int(r[0]) in owners_of and (r[1] or r[2] or r[3] or r[4])]
+        gone = self._q("SELECT client_id, gone_rx_month, gone_tx_month, gone_rf_rx_month, gone_rf_tx_month "
+                       "FROM client_traffic").fetchall()
+        out += [(None, int(r[0]), month, int(r[1]), int(r[2]), int(r[3]), int(r[4]), at)
+                for r in gone if r[1] or r[2] or r[3] or r[4]]
         if not out:
             return
         with self.tx():
@@ -331,6 +375,10 @@ class Store:
     def other_quota(other: Ro, profile: int) -> Row | None:
         return other.one(_MINE, f"SELECT {_QUOTA_COLS} FROM client_quota WHERE client_id = ?", (profile,))
 
+    @staticmethod
+    def other_gone(other: Ro, profile: int) -> Row | None:
+        return other.one(_MINE, f"SELECT {_GONE_COLS} FROM client_traffic WHERE client_id = ?", (profile,))
+
     def counters_set(self, device: int, row: Row | None) -> None:
         """Строка счётчиков устройства — заменой строкой второй базы; там её нет — нет и здесь."""
         self._q("DELETE FROM device_traffic WHERE device_id = ?", (device,))
@@ -347,6 +395,12 @@ class Store:
         self._q("DELETE FROM client_quota WHERE client_id = ?", (profile,))
         if row is not None:
             self._q(f"INSERT INTO client_quota (client_id, {_QUOTA_COLS}) VALUES (?{', ?' * len(row)})",
+                    (profile, *row))
+
+    def gone_set(self, profile: int, row: Row | None) -> None:
+        self._q("DELETE FROM client_traffic WHERE client_id = ?", (profile,))
+        if row is not None:
+            self._q(f"INSERT INTO client_traffic (client_id, {_GONE_COLS}) VALUES (?{', ?' * len(row)})",
                     (profile, *row))
 
 

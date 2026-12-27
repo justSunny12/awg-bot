@@ -67,8 +67,9 @@ async def parts(link: Link, clock: Clock, place: Place | None, n: int, *, arrows
                               reads.updown(u.month, arrows)))
     path = (*steps(ADMIN), Step(terms.TRAFFIC, Menu(action=kb_terms.TRAFFIC).pack()), Step(common.name(p), subject=True))
     text = words.page(path, clock, common.card(p), rows, kb.turns(n, cur, pages), used=flow(usage.month),
-                      rf=flow(usage.rf_month), at=(cur, pages), split=reads.updown(usage.month, arrows),
-                      rf_split=reads.updown(usage.rf_month, arrows))
+                      rf=flow(usage.rf_month), removed=flow(usage.removed), at=(cur, pages),
+                      split=reads.updown(usage.month, arrows), rf_split=reads.updown(usage.rf_month, arrows),
+                      removed_split=reads.updown(usage.removed, arrows))
     return text, common.under(got[5])
 
 

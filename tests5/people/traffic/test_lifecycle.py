@@ -14,7 +14,7 @@ from awgbot.proto.errors import ApiError
 from ._make import GB
 
 
-def test_a_removed_device_takes_its_counters_and_limit_with_it(w):
+def test_a_removed_device_takes_its_limit_with_it_and_leaves_its_usage_to_the_profile(w):
     p = w.user(700)
     d = w.dev(p)
     with w.as_(700):
@@ -25,7 +25,8 @@ def test_a_removed_device_takes_its_counters_and_limit_with_it(w):
     with pytest.raises(ApiError) as e:
         w.traffic.of_device(d)
     assert e.value.data.get("why") == "no_device"
-    assert w.traffic.month(p).month.rx == 0, "расход снятого устройства остался на профиле"
+    got = w.traffic.month(p)
+    assert (got.month.rx, got.removed.rx) == (500, 500), "расход снятого устройства пропал из счёта профиля"
 
 
 def test_a_device_born_starts_with_nothing(w):

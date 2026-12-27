@@ -1,8 +1,8 @@
-"""schema.py — таблицы модуля traffic: счётчики и предел устройства, квота профиля, базы дельт опроса,
-истории пределов и месяцев.
+"""schema.py — таблицы модуля traffic: счётчики и предел устройства, расход снятых устройств профиля, квота
+профиля, базы дельт опроса, истории пределов и месяцев.
 
-Строки счётчиков (`device_traffic`) и квоты (`client_quota`) ленивые: нет строки — нули и предела нет;
-строку заводит первая запись модуля. Внешние ключи на `devices` — каскадом: строку счётчиков заводит и
+Строки счётчиков (`device_traffic`, `client_traffic`) и квоты (`client_quota`) ленивые: нет строки — нули и предела
+нет; строку заводит первая запись модуля. Внешние ключи на `devices` — каскадом: строку счётчиков заводит и
 опрос (запись не класса «решение»), а базы опроса уходят вместе с записью устройства. Предел устройства (решение) архивирует и
 снимает исполнение порта жизни устройства до снятия записи. Квота — решение: ключ на `clients` без
 каскада, её снимает исполнение порта ухода профиля. У историй ключей в базе нет: история переживает то,
@@ -25,6 +25,18 @@ CREATE TABLE device_traffic (
     rf_rx_month         INTEGER NOT NULL DEFAULT 0,   -- из месячного — через шлюзы
     rf_tx_month         INTEGER NOT NULL DEFAULT 0,
     last_handshake      INTEGER                       -- unix; пустым не затирается
+)""",))
+
+# расход профиля, оставшийся от его снятых устройств: снятие устройства расход профиля не уменьшает
+CLIENT_TRAFFIC: Final = Table("client_traffic", ("""
+CREATE TABLE client_traffic (
+    client_id           INTEGER PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
+    gone_rx_month       INTEGER NOT NULL DEFAULT 0,   -- от устройств
+    gone_tx_month       INTEGER NOT NULL DEFAULT 0,   -- к устройствам
+    gone_rx_period      INTEGER NOT NULL DEFAULT 0,
+    gone_tx_period      INTEGER NOT NULL DEFAULT 0,
+    gone_rf_rx_month    INTEGER NOT NULL DEFAULT 0,   -- из месячного — через шлюзы
+    gone_rf_tx_month    INTEGER NOT NULL DEFAULT 0
 )""",))
 
 CLIENT_QUOTA: Final = Table("client_quota", ("""
@@ -81,11 +93,11 @@ CREATE TABLE device_quota_histories (
 CREATE INDEX idx_h_dquota_at ON device_quota_histories(archived_at)""", """
 CREATE INDEX idx_h_dquota_dev ON device_quota_histories(device_id)"""))
 
-# помесячное потребление: снимок перед месячным сбросом
+# помесячное потребление: снимок перед месячным сбросом; `device_id` пуст — снятые устройства профиля одной строкой
 TRAFFIC_MONTHLY: Final = Table("traffic_monthly", ("""
 CREATE TABLE traffic_monthly (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    device_id           INTEGER NOT NULL,
+    device_id           INTEGER,
     client_id           INTEGER,
     month               TEXT    NOT NULL,             -- 'YYYY-MM' закрытого месяца
     rx                  INTEGER NOT NULL DEFAULT 0,
@@ -108,12 +120,13 @@ CREATE TABLE server_traffic_monthly (
     archived_at         TEXT    NOT NULL
 )""",))
 
-TABLES: Final[tuple[Table, ...]] = (DEVICE_TRAFFIC, CLIENT_QUOTA, TRAFFIC_SAMPLES, RF_SAMPLES, CLIENT_QUOTA_HISTORIES,
-                                    DEVICE_QUOTA_HISTORIES, TRAFFIC_MONTHLY, SERVER_TRAFFIC_MONTHLY)
+TABLES: Final[tuple[Table, ...]] = (DEVICE_TRAFFIC, CLIENT_TRAFFIC, CLIENT_QUOTA, TRAFFIC_SAMPLES, RF_SAMPLES,
+                                    CLIENT_QUOTA_HISTORIES, DEVICE_QUOTA_HISTORIES, TRAFFIC_MONTHLY,
+                                    SERVER_TRAFFIC_MONTHLY)
 HISTORIES: Final[tuple[History, ...]] = (History("client_quota_histories", "archived_at"),
                                          History("device_quota_histories", "archived_at"),
                                          History("traffic_monthly", "archived_at"),
                                          History("server_traffic_monthly", "archived_at"))
 
-__all__ = ["CLIENT_QUOTA", "CLIENT_QUOTA_HISTORIES", "DEVICE_QUOTA_HISTORIES", "DEVICE_TRAFFIC", "HISTORIES",
-           "RF_SAMPLES", "SERVER_TRAFFIC_MONTHLY", "TABLES", "TRAFFIC_MONTHLY", "TRAFFIC_SAMPLES"]
+__all__ = ["CLIENT_QUOTA", "CLIENT_QUOTA_HISTORIES", "CLIENT_TRAFFIC", "DEVICE_QUOTA_HISTORIES", "DEVICE_TRAFFIC",
+           "HISTORIES", "RF_SAMPLES", "SERVER_TRAFFIC_MONTHLY", "TABLES", "TRAFFIC_MONTHLY", "TRAFFIC_SAMPLES"]

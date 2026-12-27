@@ -75,7 +75,7 @@ async def _agent(s: Any, *, people: list[Profile], devices: list[Device] = (), o
     def month(profile: int) -> Usage:
         if profile in gone:
             raise ApiError("failed", {"why": NO_PROFILE})
-        return Usage(profile=profile, limit=0, bonus=0, bonus_granted=False, month=ZERO, period=ZERO, rf_month=ZERO,
+        return Usage(profile=profile, limit=0, bonus=0, bonus_granted=False, month=ZERO, period=ZERO, rf_month=ZERO, removed=ZERO,
                      resets_at=END)
     s.agent.module("users", _narrow(users_api.Api, "list")).answer("list", Page(items=tuple(people), next=None))
     s.agent.module("traffic", _narrow(traffic_api.Api, "online", "month")).answer(
