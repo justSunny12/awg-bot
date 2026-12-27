@@ -24,6 +24,7 @@ from tests5.bot.screens.kit.world_updates import Releases
 PairWorld = Callable[[Pair], Awaitable[None]]
 OPEN = press("set:rt_users:open::")
 EVERY = press("set:rt_users:do:all:on")
+DENY = press("set:rt_users:do:all:off")
 BORYA = A.KS + 1                                 # профиль Бори у типичной установки: заведён следом за Ксюшей
 
 
@@ -45,7 +46,7 @@ def _shot(sid: str, steps: tuple[Step, ...], ready: tuple[Step, ...] = (), title
 
 
 # у 4.2.0 экрана без профилей и при выключенном доступе не было
-ADDED = {"adm.rt.users.none", "adm.rt.users.off"}
+ADDED = {"adm.rt.users.none", "adm.rt.users.off", "adm.rt.users.all.ask"}
 REMOVED = {
     # «✅ Применить» больше нет: касание пишет сразу (`adm.rt.users.allow`, `adm.rt.users.all`, `adm.rt.users.all.off`), а
     # слово человеку агент шлёт итогом через минуту после последнего касания — его проверяет
@@ -60,8 +61,10 @@ CASES: tuple[tuple[Shot, PairWorld], ...] = (
            title="«✅ Применить» сообщения прежнего выпуска — кнопка устарела"), gateway()),
     (_shot("adm.rt.users.all", (EVERY,), (OPEN,), title="«✅ Разрешить всем» — одной записью, остаётся «☑️ Запретить всем»"),
      gateway()),
-    (_shot("adm.rt.users.all.off", (press("set:rt_users:do:all:off"),), (OPEN, EVERY),
-           title="«☑️ Запретить всем» после разрешённого всем"), gateway()),
+    (_shot("adm.rt.users.all.ask", (DENY,), (OPEN, EVERY), title="«☑️ Запретить всем» — вопрос: у скольких доступ пропадёт"),
+     gateway()),
+    (_shot("adm.rt.users.all.off", (press("set:rt_users:do:all!:off"),), (OPEN, EVERY, DENY),
+           title="«Запретить» вопроса — доступ запрещён всем"), gateway()),
     (_shot("adm.rt.users.none", (OPEN,), title="кому доступен: профилей, кроме администратора, нет — «➕ Профиль»"),
      gateway(people=False)),
     (_shot("adm.rt.users.off", (OPEN,), title="кому доступен при выключенном РФ-доступе — одна строка"),

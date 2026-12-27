@@ -10,9 +10,9 @@ START: Final = f"{NEST}начало"
 END: Final = f"{NEST}конец"
 ALERTS: Final = "Алерты хоста"
 CPU: Final = f"{NEST}CPU"
+TEMP: Final = f"{NEST}Температура (шлюз)"     # порог один на все шлюзы; тумблер — общий с остальными
 RAM: Final = f"{NEST}RAM"
 DISK: Final = f"{NEST}диск"
-TEMP: Final = "Температура шлюза"             # порог шлюзов: алерты хоста им не управляют
 OPEN: Final = "открыть"
 
 START_ASK: Final = "Начало тихих часов"

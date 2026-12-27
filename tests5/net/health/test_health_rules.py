@@ -17,6 +17,7 @@ WANT = {
     "awg_module": Want("read", ADMINS),
     "hardware": Want("read"),
     "alert_streak": Want("read"),
+    "alerts_on": Want("read"),
 }
 
 
@@ -28,6 +29,6 @@ def test_each_role_serves_exactly_its_operations():
     """Шлюзу — всё; серверу — без железа и длины серии."""
     every = frozenset(WANT)
     assert health_api.SERVED == {
-        "server": every - {"hardware", "alert_streak"},
+        "server": every - {"hardware", "alert_streak", "alerts_on"},
         "gateway": every,
     }

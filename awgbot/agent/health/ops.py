@@ -15,7 +15,7 @@ from typing import Callable, Final
 from awgbot.agent.health import calc
 from awgbot.agent.health._host import Host
 from awgbot.agent.health.measure import Meter
-from awgbot.agent.health.model import (ALERT_STREAK, KERNEL_NAMES, AwgModule, Boot, Hardware, Resources, Smart,
+from awgbot.agent.health.model import (ALERT_STREAK, ALERTS_ON, KERNEL_NAMES, AwgModule, Boot, Hardware, Resources, Smart,
                                        fresh_age)
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.clock import Clock
@@ -110,6 +110,9 @@ class Health:
 
     def alert_streak(self) -> int:
         return int(self._conf.get(ALERT_STREAK))
+
+    def alerts_on(self) -> bool:
+        return bool(self._conf.get(ALERTS_ON))
 
 
 __all__ = ["Health"]

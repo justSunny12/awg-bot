@@ -73,7 +73,13 @@ class Api(Protocol):
         ядер и температуры: настройка одна на ресурсы хоста и серии монитора, её объявляет этот модуль.
         Мгновенная."""
 
+    @read
+    @internal
+    def alerts_on(self) -> bool:
+        """Включены ли алерты хоста (`resource_alerts.enabled`) — монитору шлюза для тревоги о температуре: порог
+        свой, тумблер общий с CPU, RAM и диском. Мгновенная."""
+
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`): на шлюзе ресурсы ведёт этот же модуль
-_ALL: Final = frozenset({"boot", "resources", "measure", "awg_module", "hardware", "alert_streak"})
-SERVED: Final = {"server": _ALL - {"hardware", "alert_streak"}, "gateway": _ALL}
+_ALL: Final = frozenset({"boot", "resources", "measure", "awg_module", "hardware", "alert_streak", "alerts_on"})
+SERVED: Final = {"server": _ALL - {"hardware", "alert_streak", "alerts_on"}, "gateway": _ALL}

@@ -303,3 +303,10 @@ def test_enough_room_is_no_remark(tmp_path):
     host = FakeHost().answer("host.metrics", _make.metrics(data=(100 * 1024 * _make.MB, 10 * _make.MB)))
     st = _make.health_stand(tmp_path, host=host)
     assert [r.code for r in st.remarks()] == [], "замечание о месте при свободном диске"
+
+
+def test_the_host_alerts_switch_is_read_as_it_is_now(tmp_path):
+    st = _make.health_stand(tmp_path, role="gateway", settings={"resource_alerts.enabled": True})
+    assert st.api.alerts_on() is True
+    st.conf.change("resource_alerts.enabled", False)
+    assert st.api.alerts_on() is False, "выключенные алерты хоста не видны монитору шлюза без перезапуска"

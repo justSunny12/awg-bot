@@ -1172,8 +1172,8 @@
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ РФ-доступ разрешён всем
 
-### adm.rt.users.all.off — «☑️ Запретить всем» после разрешённого всем
-> press set:rt_users:do:all:off
+### adm.rt.users.all.off — «Запретить» вопроса — доступ запрещён всем
+> press set:rt_users:do:all!:off
 = edit #1
 <p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Кому доступен РФ-доступ</b></p>
 <p>Тебе доступен всегда</p>
@@ -2592,3 +2592,12 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 </details>
 <footer>проверено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="set:rt:do:path:">🔄</tg-button></footer>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+
+### adm.rt.users.all.ask — «☑️ Запретить всем» — вопрос: у скольких доступ пропадёт
+> press set:rt_users:do:all:off
+= edit #1
+══ над слоем: Шлюзы › Кому доступен РФ-доступ
+<p>☑️ <b>Запретить РФ-доступ всем?</b></p>
+<p>Сейчас он разрешён 3 профилям. Кому — бот не запомнит: возвращать придётся по одному или сразу всем</p>
+<tg-button-row><tg-button type="callback_data" style="danger" data="set:rt_users:do:all!:off">Запретить</tg-button><tg-button type="callback_data" data="x:set_rt_users:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)

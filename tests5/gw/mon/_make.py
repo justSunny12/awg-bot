@@ -10,7 +10,7 @@
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(probe)` / `forget_static()`,
-  `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints(env, plumbing)`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `boot`), `updates.installed()`,
+  `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints(env, plumbing)`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `alerts_on`, `boot`), `updates.installed()`,
   сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
   монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
@@ -213,6 +213,7 @@ class Scene:
         self.missing: tuple[str, ...] = ()
         self.awg = AwgModule(version="1.0.20260101", srcversion="ABCDEF0123456789ABCDEF0")   # type: ignore[arg-type]
         self.streak = 2                                                          # health.alert_streak()
+        self.alerts = True                                                       # health.alerts_on()
         # выход наружу
         self.net = Net()
         self.spread = Spread()
@@ -318,6 +319,7 @@ class Scene:
         self._on("health", h, "hardware", self.hw)
         self._on("health", h, "awg_module", lambda: self.awg)
         self._on("health", h, "alert_streak", lambda: self.streak)
+        self._on("health", h, "alerts_on", lambda: self.alerts)
         self._on("health", h, "boot",
                  lambda: Boot(id=BOOT_ID, at=T0.isoformat(timespec="seconds")))   # type: ignore[arg-type]
         u = self.updates = fake(updates_api.Api)

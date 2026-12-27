@@ -1,8 +1,8 @@
-"""Порог перегрева в «🔔 Уведомления»: он — для шлюзов, а не для хоста сервера. Строка есть, только когда шлюзы есть, и не
-прячется вместе с порогами алертов хоста: их тумблер перегрев шлюза не выключает.
+"""Порог перегрева в «🔔 Уведомления»: он — для шлюзов, строка есть, только когда они есть. Стоит среди порогов алертов
+хоста, сразу под CPU, и прячется вместе с ними: тумблер у них один.
 
-Цена ошибки: алерты хоста выключены, порога температуры на экране нет — администратор уверен, что и перегрев шлюза
-молчит, а уведомление приходит; или порог предлагают там, где шлюзов нет.
+Цена ошибки: алерты выключены, а перегрев шлюза всё равно приходит, и на экране об этом ни слова; порог предлагают там,
+где шлюзов нет.
 """
 from __future__ import annotations
 
@@ -21,10 +21,13 @@ EDIT = SetCB(sec=kb.NOTIFY, act="edit", key=TEMP_ALERT_C.key)
 
 @pytest.mark.parametrize("alerts", ["true", "false"])
 @pytest.mark.parametrize("gateways", [True, False])
-async def test_the_overheat_threshold_follows_the_gateways_and_not_the_host_alerts(sockdir, gateways, alerts):
+async def test_the_overheat_threshold_needs_the_gateways_and_the_host_alerts(sockdir, gateways, alerts):
     async with stand(sockdir, **{ALERTS: alerts}) as h:
         await h.s.db.run(meta.set_gateways, gateways)
         await h.press(SetCB(sec=kb.NOTIFY))
         shown = h.shown
-    assert (words.TEMP in shown) is gateways and (EDIT.pack() in shown) is gateways
+    there = gateways and alerts == "true"
+    assert (words.TEMP in shown) is there and (EDIT.pack() in shown) is there
     assert (words.CPU in shown) is (alerts == "true")
+    if there:
+        assert shown.index(words.CPU) < shown.index(words.TEMP) < shown.index(words.RAM)

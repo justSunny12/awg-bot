@@ -10,6 +10,9 @@
 записи, — сменилось бы, а агент не назвал его сменившимся, значит, профиля больше нет. «Всем» — одной записью по всем
 профилям списка, а больше, чем берёт набор договора, — пачками: следующая отказала — сказано, что записано не всё.
 
+«Запретить всем» спрашивает: разрешения снимаются разом, а кому они были выданы, нигде не остаётся. «да» берёт вопрос до
+записи: второе касание — устаревшая кнопка. Запрещать уже некому (список успел смениться) — без вопроса.
+
 Администратора в списке нет: ему доступ разрешён всегда. Порядок — как у списка профилей. Включён ли доступ — ключ
 настройки: самопроверка обвязки экрану не нужна; выключен — одна строка без действий. Кнопки 4.2.0 с отметками и
 «✅ Применить» — устаревшие.
@@ -28,7 +31,7 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import ENABLED
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, ProfileSet
-from awgbot.bot import errors, outcome, paging, reads, screens
+from awgbot.bot import dialog, errors, outcome, paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.handlers.admin.gateways import common
@@ -47,6 +50,7 @@ MOST: Final = most(ProfileSet)           # профилей в одной зап
 # действия 4.2.0 у корня доступа: отметить профиль, отметить всех, применить отмеченное
 OLD: Final = frozenset({"allow", "allow_all", "allow_apply"})
 TARGET: Final = (keys.KIND, 0)
+DENY: Final = "gw_rf_deny"               # вид диалога вопроса «Запретить всем?»
 
 
 @dataclass(frozen=True)
@@ -141,6 +145,22 @@ async def _every(cb: CallbackQuery, on: bool, state: FSMContext, db: Db, link: L
     await outcome.done_here(cb, db, TARGET, data, toast=toast, trace=toast, state=state, link=link)
 
 
+async def _ask_deny(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, data: Mapping[str, Any]) -> None:
+    allowed = sum(r.allowed for r in (await _seen(link)).rows)
+    if not allowed:
+        await _every(cb, False, state, db, link, data)
+        return
+    await state.clear()
+    await dialog.opened(state, DENY)
+    await show.over(cb, db, *TARGET, (*words.ask_deny(allowed), keys.ask_deny()), data, link=link, state=state)
+    await cb.answer()
+
+
+async def on_deny_all(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
+    async with dialog.acting(state, DENY):
+        await _every(cb, False, state, db, link, data)
+
+
 async def on_do(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     """Своё действие раздела: профилю или всем — то, что несёт кнопка; иное (кнопки отметок прежних выпусков) устарело."""
     on, key = kb.WANTED.get(callback_data.val), callback_data.key
@@ -148,7 +168,9 @@ async def on_do(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: 
     if on is None or (n is None and key != keys.EVERY):
         await errors.tell(cb, Toast.stale)
         return
-    if n is None:
+    if n is None and not on:
+        await _ask_deny(cb, state, db, link, data)
+    elif n is None:
         await _every(cb, on, state, db, link, data)
     else:
         await _one(cb, n, on, state, db, link, data)
@@ -161,7 +183,9 @@ async def on_old(cb: CallbackQuery, **_: Any) -> None:
 
 def make_router() -> Router:
     router = Router(name="admin.gateways.users")
-    router.callback_query(SetCB.filter((F.sec == kb.USERS) & (F.act == "do")))(on_do)
+    mine = (F.sec == kb.USERS) & (F.act == "do")
+    router.callback_query(SetCB.filter(mine & (F.key == keys.DENY_ALL)))(on_deny_all)
+    router.callback_query(SetCB.filter(mine & (F.key != keys.DENY_ALL)))(on_do)
     router.callback_query(SetCB.filter((F.sec == kb.ROOT) & (F.act == "do") & F.key.in_(OLD)))(on_old)
     return router
 

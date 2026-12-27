@@ -1,6 +1,6 @@
 """«👥 Кому доступен РФ-доступ» над подставным агентом: профили владельцев в порядке списка, без администратора; касание —
 одна запись одного профиля значением из кнопки, второе касание пишет то же; «менять нечего» и «профиля нет» различаются
-по прочитанному до записи; «всем» — одной записью по профилям списка, сверх набора договора — пачками, и отказ следующей
+по прочитанному до записи; «всем» — одной записью по профилям списка, запрет всем — после вопроса, сверх набора договора — пачками, и отказ следующей
 сказан; выключенный доступ — одна строка; пустой список — «➕ Профиль»; страница списка остаётся; кнопки 4.2.0 с
 отметками — устаревшие; отказы записи и неизвестный исход говорит вход; имя от человека экранировано.
 
@@ -21,7 +21,7 @@ from awgbot.agent.routing.model import ENABLED, Changed, Grant
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import errors
-from awgbot.bot.callbacks import Menu, PageCB, SetCB
+from awgbot.bot.callbacks import CancelCB, Menu, PageCB, SetCB
 from awgbot.bot.handlers.admin.gateways import users as handler
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.keyboards.gateways import users as keys
@@ -49,6 +49,9 @@ def _profile(n: int, name: str, *, admin: bool = False, kind: str = "owner") -> 
 
 def touch(n: int | str, on: bool) -> str:
     return kb.do(kb.USERS, str(n), kb.ON if on else kb.OFF).pack()
+
+
+DENY_YES = kb.do(kb.USERS, keys.DENY_ALL, kb.OFF).pack()
 
 
 class People:
@@ -178,9 +181,60 @@ async def test_every_is_one_write_over_the_owners_of_the_list(sockdir, on):
         _served(h, _usual())
         await h.press(OPEN)
         await h.press(touch(keys.EVERY, on))
+        if not on:
+            assert _puts(h) == [], "запрет всем записан без вопроса"
+            await h.press(DENY_YES)
         assert _puts(h) == [{"profiles": [KS, BR, PT], "allowed": on}], "ни администратора, ни держателя"
         assert h.answers[-1] == (words.said_all(on), False)
         assert all(touch(n, not on) in _datas(h) for n in (KS, BR, PT))
+
+
+async def test_deny_all_asks_how_many_lose_the_access_and_its_yes_works_once(sockdir):
+    async with stand(sockdir, served=SERVED, **ON) as h:
+        people = _usual()
+        people.allowed = {KS, BR}
+        _served(h, people)
+        await h.press(OPEN)
+        await h.press(touch(keys.EVERY, False))
+        assert all(one in h.shown for one in words.ask_deny(2)) and DENY_YES in _datas(h)
+        assert CancelCB(kind=keys.KIND).pack() in _datas(h) and people.allowed == {KS, BR}
+        await h.press(DENY_YES)
+        await h.press(DENY_YES)
+        assert len(_puts(h)) == 1 and h.answers[-1] == (chat.STALE_MENU, False) and not people.allowed
+
+
+async def test_deny_all_cancelled_changes_nothing_and_its_yes_is_stale(sockdir):
+    async with stand(sockdir, served=SERVED, **ON) as h:
+        _served(h, _usual())
+        await h.press(OPEN)
+        await h.press(touch(keys.EVERY, False))
+        await h.press(CancelCB(kind=keys.KIND))
+        assert DENY_YES not in _datas(h) and touch(keys.EVERY, False) in _datas(h)
+        await h.press(DENY_YES)
+        assert _puts(h) == [] and h.answers[-1] == (chat.STALE_MENU, False)
+
+
+async def test_a_refused_deny_all_keeps_the_question_alive(sockdir):
+    async with stand(sockdir, served=SERVED, **ON) as h:
+        people = _usual()
+        _served(h, people)
+        h.modules["routing"].reset("grants_put").refuse("grants_put", "unavailable", SILENT).answer_with("grants_put", people.put)
+        await h.press(OPEN)
+        await h.press(touch(keys.EVERY, False))
+        await h.press(DENY_YES)
+        assert h.answers[-1] == (errors.toast("host"), True) and DENY_YES in _datas(h)
+        await h.press(DENY_YES)
+        assert not people.allowed and h.answers[-1] == (words.said_all(False), False)
+
+
+async def test_nobody_left_to_deny_is_not_asked_about(sockdir):
+    async with stand(sockdir, served=SERVED, **ON) as h:
+        people = _usual()
+        _served(h, people)
+        await h.press(OPEN)
+        people.allowed = set()
+        await h.press(touch(keys.EVERY, False))
+        assert DENY_YES not in _datas(h) and h.answers[-1] == (words.said_all(False), False)
 
 
 async def test_every_beyond_the_set_goes_in_parts_and_a_refused_later_part_is_told(sockdir, monkeypatch):

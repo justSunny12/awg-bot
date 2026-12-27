@@ -479,3 +479,17 @@ def test_a_pending_alarm_is_one_queue_row_across_monitor_ticks(tmp_path):
     scene.clock.shift(minutes=PERIOD_MIN)
     run()
     assert [r.seq for r in queue.pending(("admin",)) if r.kind == kind] == [first.seq]
+
+
+def test_the_host_alerts_switch_silences_the_overheat_and_nothing_else(tmp_path):
+    """Тумблер «Алерты хоста» один на CPU, температуру, RAM и диск; питание и обвязку он не глушит."""
+    st, scene = mon_stand(tmp_path, settings=SET)
+    warm(st, scene)
+    scene.alerts = False
+    _bad_temp(scene)
+    _bad_power(scene)
+    ticks(st, scene, 4)
+    assert {k for k, _ in st.events.kinds()} == {"evt_health_power_low"}
+    scene.alerts = True
+    ticks(st, scene, 2)
+    assert "evt_health_overheat" in {k for k, _ in st.events.kinds()}, "после включения перегрев молчит"
