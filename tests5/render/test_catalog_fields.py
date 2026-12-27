@@ -81,6 +81,12 @@ def test_the_system_text_of_a_restore_refusal_is_a_separate_cut_monospace_line()
     assert line.startswith("<code>") and line.endswith("…</code>") and len(line) == len("<code></code>") + OS_SHOWN
 
 
+@pytest.mark.parametrize("detail", ["settings agent/network.yaml", "plan changed"])
+def test_a_detail_already_told_in_words_is_not_repeated_as_a_system_text(detail):
+    got = _shown(ev.evt_backup_restore_failed, "", {"reason": "merge", "os": detail})
+    assert got == restore.failed_text(restore.restore_why("merge", detail)) and got != restore.failed_text(restore.RESTORE_WHY["merge"])
+
+
 def test_the_restore_report_has_no_version_line():
     fields = {"at": "2026-11-27T12:00:00+03:00", "gateways": [SLOT], "labels": ["дача"], "cases": ["restored"],
               "lost_devices": [], "lost_profiles": [], "lost_addresses": []}

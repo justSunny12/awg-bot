@@ -440,13 +440,14 @@ def _load(text: str) -> object:
 
 
 def _marks_of(error: BaseException) -> tuple[tuple[int, int], ...]:
-    """Отметки ошибки разбора ruamel (`context_mark`, `problem_mark`: строка и столбец с нуля) — с единицы."""
+    """Отметки ошибки разбора ruamel (`context_mark`, `problem_mark`: строка и столбец с нуля) — с единицы; место,
+    названное обеими, — один раз."""
     out: list[tuple[int, int]] = []
     for mark in (getattr(error, "context_mark", None), getattr(error, "problem_mark", None)):
         line, col = getattr(mark, "line", None), getattr(mark, "column", None)
         if isinstance(line, int) and isinstance(col, int):
             out.append((line + 1, col + 1))
-    return tuple(out)
+    return tuple(dict.fromkeys(out))
 
 
 def _plain(obj: object) -> object:

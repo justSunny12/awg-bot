@@ -310,4 +310,7 @@ def _done(s: Shown) -> str:
 
 @template(ev.evt_backup_restore_failed)
 def _failed(s: Shown) -> str:
-    return failed_text(restore_why(text(s, "reason"), text(s, "os")), os_line(s))
+    code, detail = text(s, "reason"), text(s, "os")
+    why = restore_why(code, detail)
+    # машинное слово причины, уже сказанное словами, строкой текста системы не повторяется
+    return failed_text(why, os_line(s) if why == restore_why(code) else "")

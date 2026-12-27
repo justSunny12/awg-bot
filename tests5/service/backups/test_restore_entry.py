@@ -194,6 +194,16 @@ def test_a_step_failing_in_the_middle_leaves_no_result(rig, monkeypatch):
     assert rig.news() == [], "после отказа остались файлы результата"
 
 
+def test_a_broken_live_settings_file_is_a_refusal_not_a_crash(rig, caplog):
+    """Причина названа и сказана человеку словами сценария: трассировки в его терминале и журнале нет."""
+    (rig.etc / "agent/resource_alerts.yaml").write_text("a: 1\n\tb: 2\n", encoding="utf-8")
+    rc, out, err = rig.run(rig.prepare(extra={"agent/resource_alerts.yaml": b"DUMMY: 1\n"}))
+    assert (rc, out) == (1, b"")
+    assert refusal(err) == {"code": "merge", "detail": "settings agent/resource_alerts.yaml"}
+    assert [r for r in caplog.records if r.exc_info] == [] and "Traceback" not in err
+    assert rig.news() == []
+
+
 # ── пересчёт подписок и учёта ───────────────────────────────────────────────
 
 GB = 1 << 30

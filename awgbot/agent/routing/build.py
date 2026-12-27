@@ -71,7 +71,7 @@ from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.routing import _merge, deploy, engine, feeds, lists, remarks as rt_remarks, sync
-from awgbot.agent.routing._core import Core
+from awgbot.agent.routing._core import SYNC_JOB, Core
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
 from awgbot.agent.routing.access import told
@@ -95,7 +95,6 @@ NAME: Final = MODULE
 LIVENESS_JOB: Final = "routing.liveness"
 LISTS_JOB: Final = "routing.lists"
 FEEDS_JOB: Final = "routing.feeds"
-SYNC_JOB: Final = "routing.sync"
 HOST_JOB: Final = "routing.host"
 PROVISION_JOB: Final = deploy.JOB
 GRANTS_TOLD_JOB: Final = told.JOB

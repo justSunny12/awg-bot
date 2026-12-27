@@ -19,7 +19,7 @@ import logging
 from typing import Final
 
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.routing._core import Core
+from awgbot.agent.routing._core import SYNC_JOB, Core
 from awgbot.agent.routing.live import active as act_mod
 from awgbot.agent.routing.live import window
 from awgbot.agent.routing.model import Deploy, Engine, Monitor, SelfcheckCode, WhyOff
@@ -104,6 +104,9 @@ def selfcheck(c: Core, *, force: bool = False) -> Verdict:
             log.warning("routing: доступ через шлюзы неактивен — слой %s %s", got[1], got[2] or "")
         elif prev is not None:
             log.info("routing: доступ через шлюзы снова активен")
+            # правила и наборы ставит сверка, а до своего срока она ждала бы минуты: доступ уже «работает», а
+            # трафик шёл бы мимо шлюза
+            c.timer.wake(SYNC_JOB)
     return got
 
 

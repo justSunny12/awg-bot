@@ -219,3 +219,14 @@ def test_concurrent_sweeps_remember_the_list_of_the_last_event_put_out(tmp_path)
     assert not a.is_alive() and not b.is_alive()
     told = tuple(sorted((r["file"], r["key"], r["why"], r["value"]) for r in out[-1]))   # type: ignore[index]
     assert steps._told == told, "сказанное запомнено не от последнего выпущенного события"
+
+
+def test_one_place_named_by_both_marks_is_told_once():
+    from types import SimpleNamespace
+
+    from awgbot.agent.kernel.conf import _marks_of
+    mark, other = SimpleNamespace(line=6, column=0), SimpleNamespace(line=2, column=4)
+    twice, apart = Exception(), Exception()
+    twice.context_mark = twice.problem_mark = mark              # type: ignore[attr-defined]
+    apart.context_mark, apart.problem_mark = other, mark        # type: ignore[attr-defined]
+    assert _marks_of(twice) == ((7, 1),) and _marks_of(apart) == ((3, 5), (7, 1))

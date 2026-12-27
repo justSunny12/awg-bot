@@ -255,8 +255,9 @@ def merge(conf: Settings, raw: bytes, plan: bytes, clock: Clock) -> bytes:
         except bk.Refused:
             raise
         except Exception as e:                         # noqa: BLE001 — шаг или пересчёт не сложился: результата нет
-            log.exception("слияние копии не сложилось")
             told = e.detail if isinstance(e, merging.MergeError) else ""
+            if not told:                               # названную причину человеку скажет сценарий: это отказ, не сбой
+                log.exception("слияние копии не сложилось")
             raise bk.Refused("merge", told or type(e).__name__) from None
         finally:
             kernel.close()

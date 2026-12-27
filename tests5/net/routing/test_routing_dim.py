@@ -103,3 +103,22 @@ def test_the_doctor_judges_the_link_that_carries_the_traffic(make):
         got = {c.code: (c.outcome, c.names.link) for c in w.rt.doctor().checks}
     assert got["handshake"][0] == "ok", "судится рукопожатие линка, который трафика не несёт"
     assert got["clamp"] == ("ok", "awg-gw2")
+
+
+def test_a_recovered_plumbing_does_not_wait_for_the_term_of_the_reconcile(make):
+    """Обвязка снова работает: трафик уже считается идущим через шлюз, а правил, которые его размечают, до срока
+    сверки нет — сверку будит сама смена вердикта, и только она."""
+    w = two(make)
+    w.nat.reset("covers").answer("covers", False)
+    w.route.rules = ()                                    # первый старт на хосте: сверки ещё не было
+    w.restart()
+    w.tick("routing.liveness")
+    w.tick("routing.sync")
+    assert not w.route.rules and "routing.sync" not in w.sched("routing").woken()
+    w.nat.reset("covers").answer("covers", True)
+    w.rt._core.mem.recheck = True                         # срок перепроверки вышел
+    w.tick("routing.liveness")
+    assert w.sched("routing").run_woken() == ("routing.sync",) and w.route.rules
+    w.rt._core.mem.recheck = True
+    w.tick("routing.liveness")
+    assert "routing.sync" not in w.sched("routing").woken(), "сверку будит каждая удачная самопроверка"

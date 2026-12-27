@@ -22,7 +22,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Final, Sequence
 
 from awgbot.agent.configs import api as configs_api
 from awgbot.agent.devices import api as devices_api
@@ -45,6 +45,8 @@ from awgbot.agent.routing.store import LISTS_CACHE, Store
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.users import api as users_api
 from awgbot.common.backoff import jitter
+
+SYNC_JOB: Final = "routing.sync"                                          # сверка хоста с базой (`sync.tick`)
 
 
 @dataclass
@@ -175,4 +177,4 @@ class Core:
         return self.clock.now().timestamp() - self.clock.parse(moment).timestamp()
 
 
-__all__ = ["Core", "Memory", "SlotMem"]
+__all__ = ["SYNC_JOB", "Core", "Memory", "SlotMem"]
