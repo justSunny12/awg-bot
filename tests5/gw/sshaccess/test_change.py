@@ -243,8 +243,11 @@ def test_a_dead_sshd_is_raised_a_few_times_and_then_the_outcome_is_said(tmp_path
     for _ in range(REVIVE_TRIES):
         st.tick(TICK)
         assert st.events.kinds() == []
+    scene.effective = (2222,)                    # и конфиг на новом порту: ещё одного задания после исхода быть не должно
     st.tick(TICK)
     assert st.events.kinds() == [(EVT, "failed")] and len(scene.ops("host.sshd_port_put")) == 1 + REVIVE_TRIES
+    assert st.events.of(EVT)[0].fields["reason"] == "down", "входа нет, а сказано «порт прежний»"
+    assert scene.port_writes()[3:].count(("reassert", "ssh_port")) == 1, "обвязка перевыставлена на каждую попытку"
 
 
 @pytest.mark.parametrize("code, said", [("busy", []), ("failed", [(EVT, "failed")])], ids=["later", "refused"])

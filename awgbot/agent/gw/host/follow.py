@@ -4,7 +4,7 @@
 системный резолвер и меняет адрес живого пира через `iface.peer_endpoint_live`. Конфиг и юнит не трогаются.
 Ручное обращение `follow()` обслуживает только аплинк.
 
-Адрес прежний, а туннель молчит — новый исходный порт (`iface.rebind`). Роутер, перезагрузившись, может запомнить
+Туннель молчит, а адрес менять не на что (прежний или имя не разрешилось) — новый исходный порт (`iface.rebind`). Роутер, перезагрузившись, может запомнить
 соединение, начатое до того, как поднялся его выход наружу, без подмены адреса: ответы по такой записи не приходят, а
 повторы рукопожатия с того же порта не дают ей истечь — туннель молчал бы до перезапуска шлюза, и с аплинком без DNS
 стояла бы вся локальная сеть. Порт меняется, пока туннель молчит, снова и снова: новое соединение могло начаться так же
@@ -65,15 +65,16 @@ class Follower:
         self._monotonic: Final = monotonic
         self._spread: Final = spread
         self._rebind_at: dict[str, float] = {}   # молчащий интерфейс → когда сменить порт
+        self._rebound: set[str] = set()          # кому порт уже меняли за это молчание: в журнал — один раз
         self._ip_told: set[str] = set()          # аплинк, о котором сказано «Endpoint — адрес»: раз за запуск
 
     def tick(self) -> None:
         env = reads.env(self._rig)                        # окружение обвязки — одно чтение на такт, на оба интерфейса
         iface, got = self._by_cache(link=reads.link_if(env))
-        if got.state == "fresh":
-            self._rebind_at.pop(iface, None)
-        elif iface and (got.state == "same" or got.why == "ip"):
+        if iface and (got.state == "same" or got.why in ("ip", "unresolved")):
             self._rebind(iface, label="аплинк")
+        else:
+            self._spoke(iface)
         self._follow_link(env)
 
     def follow(self) -> Followed:
@@ -106,23 +107,28 @@ class Follower:
             return False
         return True
 
+    def _spoke(self, iface: str) -> None:
+        """Молчание кончилось или его не узнать, либо адрес только что сменён: срок смены порта — заново."""
+        self._rebind_at.pop(iface, None)
+        self._rebound.discard(iface)
+
     def _rebind(self, iface: str, *, label: str) -> None:
-        """Туннель молчит, адрес второй стороны верный: в свой срок — новый исходный порт."""
+        """Туннель молчит, адрес менять не на что: в свой срок — новый исходный порт. Замок применения не берётся:
+        смена порта не трогает ни конфига, ни ключей, а документу сервера занятый замок стоил бы повтора."""
         now = self._monotonic()
         if now < self._rebind_at.setdefault(iface, now + self._spread(REBIND_FIRST_S)):
             return
-        if not self._lock.acquire(blocking=False):
+        if self._lock.locked():
             return                                        # применяется документ: он и сам меняет туннель
-        try:
-            done = self._ifaces.rebind(iface)
-        except HostRefused as e:
-            log.warning("%s %s: исходный порт не сменён: %s", label, iface, e)
-            done = False
-        finally:
-            self._lock.release()
         self._rebind_at[iface] = now + self._spread(REBIND_EVERY_S)
-        if done:
-            log.info("%s %s: молчит, адрес сервера прежний — новый исходный порт", label, iface)
+        first, level = iface not in self._rebound, logging.DEBUG
+        self._rebound.add(iface)
+        try:
+            if self._ifaces.rebind(iface):
+                level = logging.INFO if first else level
+                log.log(level, "%s %s: молчит — новый исходный порт, дальше — раз в несколько минут", label, iface)
+        except HostRefused as e:
+            log.log(logging.WARNING if first else level, "%s %s: исходный порт не сменён: %s", label, iface, e)
 
     # ── такт ────────────────────────────────────────────────────────────────
     def _by_cache(self, *, link: str | None = None) -> tuple[str, Followed]:
@@ -168,7 +174,7 @@ class Follower:
         peer = peers[0]
         # свежесть — как у `srvaddr.fresh_host`: рукопожатие «из будущего» (часы перевели назад) свежим не считается
         if peer.handshake is not None and 0 <= self._clock.now().timestamp() - peer.handshake <= srvaddr.FRESH_S:
-            self._rebind_at.pop(iface, None)
+            self._spoke(iface)
             return None
         try:
             conf = self._rig.gw_link_get("link")
@@ -190,9 +196,7 @@ class Follower:
             return
         fixed = nets.is_ip(target.host)
         ip = target.host if fixed else srvaddr.unicast(self._names.resolve4(target.host, RESOLVE_S))
-        if not ip:
-            return
-        if fixed or ip == srvaddr.split(target.endpoint)[0]:
+        if fixed or not ip or ip == srvaddr.split(target.endpoint)[0]:
             self._rebind(target.iface, label="линк")
             return
         # DNS может идти параллельно с применением документа. Сверяем живой пир и конфиг под замком записи.
@@ -200,6 +204,7 @@ class Follower:
             return
         try:
             if self._link_target(env) == target and self._set(target.iface, target.pub, ip, target.port, label="линк"):
+                self._spoke(target.iface)
                 log.info("линк %s: адрес %s переехал — Endpoint %s:%s", target.iface, target.host, ip, target.port)
         finally:
             self._lock.release()

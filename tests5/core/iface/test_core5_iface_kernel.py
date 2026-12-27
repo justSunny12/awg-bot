@@ -249,6 +249,13 @@ def test_a_port_fixed_in_the_config_is_left_alone(core_gateway, core_system, cor
     assert not [c for c in core_system.calls("awg") if "set" in c.argv]
 
 
+def test_a_config_odd_in_other_ways_still_gets_a_new_port(core_gateway, core_system, core_as):
+    """Закреплён ли порт, решает одна строка конфига: прочее его чтению не помеха."""
+    text = "\n".join(ln for ln in mk.conf_text(port=None).splitlines() if not ln.startswith("PrivateKey"))
+    mk.server(core_system, "awg0", text=text + "\n")
+    assert core_as("agent").call("iface.rebind", iface="awg0") is True
+
+
 def test_a_new_port_of_an_interface_without_its_config_is_invalid_and_a_refusal_is_failed(core_gateway, core_system,
                                                                                                core_as):
     mk.Kernel(core_system).up("awg7")

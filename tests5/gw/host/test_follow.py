@@ -315,13 +315,41 @@ def test_a_numeric_endpoint_gets_a_new_port_too(tmp_path):
     assert _tick(st, scene, FIRST[1] + 1) == [UPLINK_IF, LINK_IF]
 
 
-def test_a_port_is_not_changed_while_the_address_is_unknown(tmp_path):
-    """Имя не разрешается — не узнать, верен ли адрес; чаще всего это значит, что сети у шлюза нет вовсе."""
+def test_a_port_is_changed_when_the_name_does_not_resolve(tmp_path):
+    """Резолвер хоста может ходить через тот же молчащий туннель: ждать имени — не лечить никогда."""
     scene = _stale()
     scene.link_age(600)
     scene.dns.cache[NAME] = ()
     st, _ = host_stand(tmp_path, scene)
-    assert _tick(st, scene) + _tick(st, scene, FIRST[1] + 1) + _tick(st, scene, EVERY[1] + 1) == []
+    assert _tick(st, scene) == [] and _tick(st, scene, FIRST[1] + 1) == [UPLINK_IF, LINK_IF]
+    assert scene.peer_sets == []
+
+
+@pytest.mark.parametrize("which", ["uplink", "link"])
+def test_a_new_address_gives_the_handshake_its_time_before_the_port(tmp_path, which):
+    scene, iface = _silent(which)
+    st, _ = host_stand(tmp_path, scene)
+    _tick(st, scene)
+    scene.dns.cache[NAME] = (MOVED_IP,)
+    assert iface not in _tick(st, scene, FIRST[1] + 1) and [x[0] for x in scene.peer_sets][-1] in (iface, LINK_IF)
+    assert iface not in _tick(st, scene), "порт сменён сразу за адресом"
+    assert iface in _tick(st, scene, FIRST[1] + 1)
+
+
+def test_a_long_silence_is_one_line_of_the_journal(tmp_path, caplog):
+    caplog.set_level("INFO", logger="awgbot.gateway")
+    scene, _ = _silent("link")
+    st, _ = host_stand(tmp_path, scene)
+    _tick(st, scene)
+    for _ in range(4):
+        _tick(st, scene, EVERY[1] + 1)
+    assert len(scene.rebinds) == 4 and len([r for r in caplog.records if LINK_IF in r.getMessage()]) == 1
+    scene.link_age(5)
+    _tick(st, scene)
+    scene.link_age(600)
+    _tick(st, scene)
+    _tick(st, scene, FIRST[1] + 1)
+    assert len([r for r in caplog.records if LINK_IF in r.getMessage()]) == 2, "новое молчание не названо"
 
 
 def test_a_refused_or_locked_change_waits_and_the_manual_call_changes_nothing(tmp_path):

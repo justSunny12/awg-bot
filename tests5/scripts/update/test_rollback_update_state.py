@@ -17,11 +17,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests5.kit.arch import ROOT
 from tests5.scripts.update.test_rollback_host_state import _database, _Net
 from tests5.scripts.update.test_update_guard import _exe
 
@@ -103,6 +105,37 @@ def test_a_rollback_does_not_announce_a_reboot_that_was_not(tmp_path, told):
     if not now.exists():
         pytest.skip("загрузку называет ядро Linux")
     assert _get(db, "st_updates", "host_boot_id") == (now.read_text().strip() if told else None)
+
+
+def _settle_code() -> str:
+    """Код на Python, который возврат исполняет входом возвращённого кода."""
+    text = (ROOT / "install" / "lib" / "prevupd.sh").read_text(encoding="utf-8")
+    body = text.split("prev_data_updates_settle() {", 1)[1]
+    return body.split("prev_code_py_agent -c '", 1)[1].split("' \"$DATA_DIR/bot.db\"", 1)[0]
+
+
+@pytest.mark.parametrize("broken", [False, True], ids=["whole", "no-health-table"])
+def test_the_marks_are_settled_in_the_real_tables_of_the_agent(tmp_path, broken):
+    """Настоящий шов состояния и схема агента: ключи лежат в своих таблицах. Сбой отметки загрузки отметкам обновления
+    не помеха."""
+    db = tmp_path / "bot.db"
+    con = sqlite3.connect(db)
+    ddl = (ROOT / "tests5" / "arch" / "schema_floor_server.sql").read_text(encoding="utf-8").splitlines()
+    con.executescript("\n".join(sorted(ddl, key=lambda line: not line.startswith("CREATE TABLE"))))     # индексы — после
+    from awgbot.agent.kernel import state
+    for key, value in (("update_pending", "v5.0.1"), ("fleet_target", json.dumps(RUNNING)), ("host_boot_id", "DUMMY-old")):
+        state.put(con, key, value)
+    if broken:
+        con.execute("DROP TABLE st_health")
+    con.commit()
+    r = subprocess.run([sys.executable, "-c", _settle_code(), str(db), "none", ""], cwd=ROOT, capture_output=True,
+                       text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout.split() == ["pending", "run"], r.stdout + r.stderr
+    assert (state.get(con, "update_pending"), state.get(con, "fleet_target")) == ("", "")
+    now = Path("/proc/sys/kernel/random/boot_id")
+    if not broken and now.exists():
+        assert state.get(con, "host_boot_id") == now.read_text().strip()
+    con.close()
 
 
 def test_a_rollback_keeps_a_finished_run_as_history(tmp_path):

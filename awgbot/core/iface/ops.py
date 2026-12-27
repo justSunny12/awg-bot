@@ -187,7 +187,7 @@ class Iface:
     def rebind(self, iface: IfName) -> bool:
         if not self._c.host.exists(self._c.path(iface)):
             raise invalid("iface", "unknown")
-        if self.params(iface).port is not None:
+        if conf.param(self._c.text(iface), "ListenPort", commented=False):
             return False
         self._c.secret(["awg", "set", iface, "listen-port", "0"], READ_S)
         return True

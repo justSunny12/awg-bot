@@ -16,7 +16,7 @@
 задание вида ещё идёт — ждать; sshd слушает новый порт — удача; порты прочитаны, нового среди них нет (и sshd не
 запущен) — отказ `interrupted`, файл и таблица назад, и конфиг sshd, если в нём остался новый порт. Sshd не слушает
 ничего (задание убито между остановкой и запуском) — сначала поднять его на прежнем порту тем же заданием, исход —
-после; попыток — `REVIVE_TRIES`. Порты не прочитаны — не трогается ничего, ход повторит планировщик: возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл. Отказ
+после; попыток — `REVIVE_TRIES`, не поднялся — отказ `down`. Порты не прочитаны — не трогается ничего, ход повторит планировщик: возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл. Отказ
 задания — тоже не «sshd на прежнем» (откатный перезапуск мог не встать): sshd слушает новый порт — смена состоялась,
 исход `done`, отказ задания — строкой журнала.
 """
@@ -74,6 +74,7 @@ class Change:
         self._timer: Final = timer
         self._clock: Final = clock
         self._revived = 0                        # попыток поднять sshd у нынешней записи
+        self._stood = ""                         # запись, для которой таблица уже возвращена на прежний порт
 
     # ── запись ───────────────────────────────────────────────────────────────
     def _record(self) -> tuple[str, _Rec | None]:
@@ -192,6 +193,13 @@ class Change:
         self._retry_soon()
         return False
 
+    def _back_once(self, rec: _Rec) -> bool:
+        """То же для записи смены: вставшая таблица второй раз не перевыставляется — попыток поднять sshd бывает
+        несколько, а каждое перевыставление — прогон скрипта обвязки."""
+        if self._stood != rec.raw:
+            self._stood = rec.raw if self._back(rec.before) else ""
+        return self._stood == rec.raw
+
     # ── такт ─────────────────────────────────────────────────────────────────
     def tick(self) -> Moment | None:
         """Такт `gw.sshaccess.change`: довести принятую смену до одного исхода."""
@@ -256,10 +264,12 @@ class Change:
                 log.warning("sshd шлюза: задание смены порта кончилось отказом (%s %s), но sshd слушает новый "
                             "порт %s — смена состоялась", how, os, rec.after)
             self._done(rec)
-        elif how == "interrupted" and not ports and self._revive(rec):
+        elif how != "interrupted" or ports:
+            self._failed(rec, how, os)
+        elif self._revive(rec):
             return self._later()
         else:
-            self._failed(rec, how, os)
+            self._failed(rec, "down", "")
         return None
 
     def _revive(self, rec: _Rec) -> bool:
@@ -269,7 +279,7 @@ class Change:
         if self._revived >= REVIVE_TRIES:
             log.error("sshd шлюза: после прерванной смены порта не слушает ничего, поднять на %s не вышло", rec.before)
             return False
-        self._back(rec.before)
+        self._back_once(rec)
         try:
             self._ctx.host.port_start(rec.before)
         except HostRefused as e:
@@ -324,7 +334,7 @@ class Change:
                     rec.before)
 
     def _failed(self, rec: _Rec, how: PutHow, os: str) -> None:
-        stood = self._back(rec.before)
+        stood = self._back_once(rec)
         if how == "interrupted":
             self._conf_back(rec)
         fields: dict[str, object] = {"before": rec.before, "after": rec.after, "reason": how}

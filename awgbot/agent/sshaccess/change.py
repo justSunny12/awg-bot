@@ -11,7 +11,7 @@
 задание вида ещё идёт — ждать; sshd слушает новый порт — удача; порты прочитаны, нового среди них нет (и sshd не
 запущен) — отказ `interrupted`, таблица назад, и конфиг sshd, если в нём остался новый порт. Sshd не слушает ничего
 (задание убито между остановкой и запуском) — сначала поднять его на прежнем порту тем же заданием, исход — после;
-попыток — `REVIVE_TRIES`. Порты не прочитаны — не трогается ничего, ход повторит планировщик:
+попыток — `REVIVE_TRIES`, не поднялся — отказ `down`: сказать «порт прежний» было бы неправдой. Порты не прочитаны — не трогается ничего, ход повторит планировщик:
 возврат таблицы по незнанию — тот самый путь запереть администратора, если sshd уже перешёл.
 
 Таблица после исхода ставится с `settled`: sshd на этом порту по факту или по итогу задания, и настройка остаётся
@@ -237,10 +237,12 @@ class Change:
     def _judge(self, rec: _Rec, ports: set[int]) -> Moment | None:
         if rec.after in ports:
             self._done(rec)
-        elif not ports and self._revive(rec):
+        elif ports:
+            self._failed(rec, "interrupted", "")
+        elif self._revive(rec):
             return self._later(RUNNING_RECHECK_S)
         else:
-            self._failed(rec, "interrupted", "")
+            self._failed(rec, "down", "")
         return None
 
     def _revive(self, rec: _Rec) -> bool:

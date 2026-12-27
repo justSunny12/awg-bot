@@ -79,13 +79,6 @@ try:
     get = lambda key: state.get(con, key)
     put = lambda key, value: state.put(con, key, value)
     done = []
-    try:
-        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
-            boot = f.read().strip()
-    except OSError:
-        boot = ""
-    if boot and get("host_boot_id"):
-        put("host_boot_id", boot)
     if get("update_pending"):
         put("update_pending", "")
         done.append("pending")
@@ -102,6 +95,15 @@ try:
         done.append("run")
     con.commit()
     print(" ".join(done))
+    # после главного и отдельно: сбой здесь стоит лишнего «перезагрузился», а не отметок обновления
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
+            boot = f.read().strip()
+        if boot and get("host_boot_id"):
+            put("host_boot_id", boot)
+            con.commit()
+    except Exception:
+        pass
 finally:
     con.close()' "$DATA_DIR/bot.db" "$how" "$PD_CARRY" 2>/dev/null)" || rc=$?
     if [[ "$rc" -ne 0 ]]; then

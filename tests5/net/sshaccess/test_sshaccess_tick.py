@@ -139,8 +139,10 @@ def test_a_dead_sshd_is_raised_a_few_times_and_then_the_outcome_is_said(tmp_path
     for n in range(REVIVE_TRIES):
         st.tick(TICK)
         assert st.events.kinds() == [] and len(scene.ops("host.sshd_port_put")) == 2 + n
+    scene.effective = (2222,)                    # и конфиг на новом порту: ещё одного задания после исхода быть не должно
     st.tick(TICK)
     assert st.events.kinds() == [(EVT, "failed")] and len(scene.ops("host.sshd_port_put")) == 1 + REVIVE_TRIES
+    assert st.events.of(EVT)[0].fields["reason"] == "down", "входа нет, а сказано «порт прежний»"
     scene.wait_unknown, scene.listening = False, (22,)
     st.api.port_change(2223)
     scene.wait_unknown, scene.listening = True, ()
