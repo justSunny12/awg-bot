@@ -213,6 +213,42 @@ async def test_rolled_back_shows_the_table_and_keeps_the_buttons(sockdir, world)
         assert not isinstance(sent, Denied) and sent.done
 
 
+async def test_a_gateway_out_of_touch_has_not_returned_and_the_cause_is_said(sockdir, world):
+    """Ход отменён из-за пропавшего шлюза: он ещё на новой версии, и ни одна строка хоста причины не называет."""
+    lost = Reason(why="gw_lost")
+    world["run"] = run("rolled_back", (1,), undo=0, failed_slot=2, restored=True, reason=lost)
+    world["gws"] = [gw(step("reverted"), slot=1), gw(step("accepted"), slot=2, online=False)]
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, world)
+        await _deliver(h, "rolled_back")
+        shown = bodies(h.s)[-1]
+        head = shown[:shown.index(why_words(lost.why)) + 1]
+        assert f"{words.who(False, 1)[0]} {words.returned(False)}" in head, "вернулся один шлюз, а сказано о нескольких"
+
+
+async def test_a_cause_said_in_the_line_of_a_host_is_not_repeated(sockdir, world):
+    reason = Reason(why="gateway", code="digest")
+    world["run"] = run("rolled_back", (1,), undo=0, failed_slot=2, restored=True, reason=reason)
+    world["gws"] = [gw(step("reverted"), slot=1), gw(step("failed", error=reason), slot=2)]
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, world)
+        await _deliver(h, "rolled_back")
+        assert bodies(h.s)[-1].count(why_words(reason.why, reason.code)) == 1
+
+
+@pytest.mark.parametrize("failed, lost", [
+    (step("failed", error=Reason(why="gateway", code="fetch")), False),      # архив не скачался: прежней версии не покидал
+    (step("rolled_back", error=Reason(why="gateway", code="health")), True)])
+async def test_a_failed_return_speaks_of_a_loss_only_when_someone_came_back(sockdir, world, failed, lost):
+    world["run"] = run("rollback_failed", (1,), undo=0, failed_slot=2, revert_failed=[1], restored=True)
+    world["gws"] = [gw(step("revert_failed", error=Reason(why="gw_revert_no_answer")), slot=1, version=NEW),
+                    gw(failed, slot=2)]
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, world)
+        await _deliver(h, "rollback_failed")
+        assert (LOST in bodies(h.s)[-1]) is lost
+
+
 async def test_a_run_refused_before_any_installation_does_not_speak_of_a_loss(sockdir, world):
     world["run"] = run("rolled_back", (), undo=0, failed_slot=2)
     world["gws"] = [gw(slot=1), gw(step("refused", error=Reason(why="gateway", code="digest")), slot=2)]

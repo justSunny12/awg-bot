@@ -123,7 +123,7 @@ def _lead(s: Seen, st: str) -> str:
     elif st == "rbfail":
         line = words.ROLLBACK_FAILED
     elif st in ("back", "back_newer") and run is not None:
-        who, many = host_words.who(*hosts.touched(run))
+        who, many = host_words.who(*hosts.touched(run, hosts.gone(run, s.fleet)))
         r = run.reason
         why = "" if r is None else fleet_words.why_words(r.why, r.code, r.key, int(r.n))
         line = words.back(str(run.tag), who, host_words.returned(many), host_words.prior(hosts.back_to(run, s.fleet), many), why,

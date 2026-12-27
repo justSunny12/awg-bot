@@ -131,6 +131,21 @@ def test_the_sweep_keeps_the_mark_when_the_installer_is_unknown(ready):
     assert not marker.exists() and reasons(ready) == ["busy"], "такт не прочёл маркер без условия на признак"
 
 
+def test_a_fleet_run_refuses_the_restore_between_its_installations(ready):
+    """Сервер уже на новой версии и ждёт шлюзы: установщик свободен, а откат хода вернул бы снимок данных, снятый до
+    восстановления, — восстановленное пропало бы молча."""
+    fp = deferred(ready)
+    ready.w.fleet_running = True
+    got = ready.api.restore_ready(fp)
+    assert (got.running, got.file, got.busy) == (False, True, True)
+    with pytest.raises(ApiError) as e:
+        ready.api.restore(fp)
+    assert why(e) == ("busy", "update")
+    assert not ready.w.host.calls_of("update.restore"), "восстановление запущено посреди хода"
+    ready.w.fleet_running = False
+    assert ready.api.restore(fp) == UNIT, "ход кончился, а отложенная копия не цела"
+
+
 def test_the_words_of_a_busy_refusal_are_the_occupied_words():
     assert render.restore_why("busy") == OCCUPIED
     assert "installing" not in render.RESTORE_WHY, "прежний код занятости вернулся в слова"

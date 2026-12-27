@@ -10,7 +10,8 @@ from datetime import timedelta
 
 import pytest
 
-from awgbot.agent.updates.model import Blocked, GwStep, Reason
+from awgbot.agent.updates.model import Blocked, GwStep, Reason, RunStep
+from awgbot.render import hosts as host_words
 from awgbot.render.settings import updates as words
 from tests5.bot._entry import WHEN
 from tests5.bot.settings._stand import stand
@@ -61,3 +62,14 @@ async def test_a_build_is_called_foreign_only_when_the_releases_are_known(sockdi
     async with stand(sockdir, served=SERVED, answers=answers(state=replace(IDLE, checked=checked), fleet=fleet)) as h:
         await h.press(OPEN)
         assert (words.other_build("", "", "5.0.0.7").split("агент", 1)[1] in h.shown) is said
+
+
+async def test_a_gateway_out_of_touch_is_not_among_the_returned(sockdir):
+    """Шлюз 2 ещё на новой версии и без связи: вернулся один."""
+    steps = [RunStep(slot=n, tag="v5.0.1") for n in (1, 2)]
+    fleet = [gw(1, step=GwStep("7", "v5.0.1", "v5.0.0", "reverted", "", None, "fleet", False)),
+             gw(2, "5.0.1", online=False, step=GwStep("7", "v5.0.1", "v5.0.0", "done", "", None, "fleet", True))]
+    ended = run("rolled_back", steps=steps, restored=True, reason=Reason(why="gw_lost"))
+    async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM, the_run=ended, fleet=fleet)) as h:
+        await h.press(OPEN)
+        assert f"{host_words.who(False, 1)[0]} {host_words.returned(False)}" in h.shown

@@ -113,11 +113,11 @@ def undoing(tag: str, prev: str, who: str, hosts: Sequence[Host]) -> str:
     return _with_table(f"⏳ <b>Обновление до {_v(tag)} не удалось{back}</b>", hosts)
 
 
-def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host], *, lost: bool) -> str:
-    """Итог: ход отменён, откат прошёл; `prev` — куда вернулись (готовый HTML). `who` — кто вернулся и их ли несколько (`render/hosts.who`); никого — никто и не
+def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host], *, lost: bool, why: str = "") -> str:
+    """Итог: ход отменён, откат прошёл; `why` — причина (готовый HTML), когда её нет ни в одной строке хоста; `prev` — куда вернулись (готовый HTML). `who` — кто вернулся и их ли несколько (`render/hosts.who`); никого — никто и не
     менялся. `lost` — сделанное за время обновления могло пропасть: причины — в строках хостов, поэтому после них."""
     back = f" — {who[0]} {returned(who[1])} на {prev}" if who[0] else ""
-    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b>{back}", hosts, rich.para(LOST) if lost else "")
+    return _with_table(f"⚠️ <b>Обновление до {_v(tag)} отменено</b>{back}{f': {why}' if why else ''}", hosts, rich.para(LOST) if lost else "")
 
 
 def done(tag: str, server: bool, names: Sequence[str], body: str, repo: str) -> str:

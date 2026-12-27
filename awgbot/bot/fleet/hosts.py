@@ -179,6 +179,23 @@ def touched(run: Run, without: Container[int] = (), *, main: bool = True) -> tup
     return server_too, len(slots)
 
 
+def gone(run: Run, fleet: Iterable[FleetGw]) -> list[int]:
+    """Шлюзы без связи, которых ход успел тронуть, а откат не застал: прежнюю версию они вернут, когда подключатся."""
+    return [int(g.slot) for g in fleet if gateway(g, run, str(run.tag)).state in ("absent", "lost_back")]
+
+
+def moved(run: Run, fleet: Iterable[FleetGw], without: Container[int] = (), *, main: bool = True) -> bool:
+    """Вернулся ли кто-то с новой версии (кроме названных): у того сделанное за время хода могло пропасть. Шлюз,
+    отказавший до установки, прежней версии не покидал."""
+    if touched(run, main=main)[0] or any(s.slot is not None and int(s.slot) not in without for s in run.steps):
+        return True
+    n = run.failed_slot
+    st = next((g.step for g in fleet if n is not None and int(g.slot) == int(n)), None)
+    if n is None or int(n) in without or st is None or st.run != run.id:
+        return False
+    return st.state == "rolled_back" or st.error is not None and st.error.why == "gw_no_answer"
+
+
 def back_to(run: Run, fleet: Iterable[FleetGw]) -> str:
     """На какой выпуск вернулись те, кого ход обновлял: у шлюза прежний — свой (парк мог стоять вразнобой); выпуски
     разные — пусто."""
@@ -192,4 +209,4 @@ def back_to(run: Run, fleet: Iterable[FleetGw]) -> str:
     return was[0] if all(same(v, was[0]) for v in was) else ""
 
 
-__all__ = ["Gw", "GwState", "Server", "ServerState", "active", "back_to", "behind", "gateway", "same", "server", "touched"]
+__all__ = ["Gw", "GwState", "Server", "ServerState", "active", "back_to", "behind", "gateway", "gone", "moved", "same", "server", "touched"]

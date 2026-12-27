@@ -6,7 +6,7 @@
 - `identity` — `admin` (привязки Telegram администратора: при снятии — в метку копии «чей это сервер», при
   осмотре — здешние для сверки «своя ли копия» из чата); `mail` — `box`, `send`;
   `telegram` — `ui_export`, `ui_put`; `slots` — `list`, `get`, `link`, `bot`, `keep_block`,
-  `channel`, `channel_ports`, `joins`, `rekey_state`; `peers` — `ifaces`; `updates` — `installed`, `install`;
+  `channel`, `channel_ports`, `joins`, `rekey_state`; `peers` — `ifaces`; `updates` — `installed`, `install`, `running`;
 - `configs` — `server_host` (отпечаток адреса сервера); без умолчания, как и `words`: забытый в сборке, он молча
   оставил бы отпечатки без адреса;
 - `words` — поставщик слов письма с копией (`_words.Words.copy_letter`, модуль слов писем `render/mail.py`);

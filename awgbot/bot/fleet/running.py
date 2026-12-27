@@ -141,12 +141,13 @@ def _failed_back(v: _Shown) -> str:
         stayed.append(page.Stay(v.door(int(n)), str(st.target or run.tag), _why(st.error),
                                 str(st.error.detail) if st.error is not None else ""))
     absent = [int(r.id) for r in v.rows if v.state(r).state == "absent"]
-    main, many = hosts.touched(run, [*out, *absent], main=not run.revert_failed_main)
+    left = [*out, *hosts.gone(run, v.fleet.values())]
+    main, many = hosts.touched(run, left, main=not run.revert_failed_main)
     if run.revert_failed_main:                                 # откат кончился на сервере: шлюзы остались с ним
         return page.failed_back(stayed, "", "", [], str(run.tag), with_server=many)
     back = words.who(main, many)[0] if main or many else ""
     return page.failed_back(stayed, back, v.prior(main and many > 0 or many > 1), [v.door(n) for n in absent], str(run.tag),
-                            lost=bool(back) and bool(run.restored))
+                            lost=bool(run.restored) and hosts.moved(run, v.fleet.values(), left))
 
 
 def _text(v: _Shown, body: str, repo: str) -> str:
@@ -156,8 +157,11 @@ def _text(v: _Shown, body: str, repo: str) -> str:
     if run.state == "rollback_failed":
         return _failed_back(v)
     if run.state == "rolled_back":
-        who, several = _who(run)
-        return page.cancelled(str(run.tag), v.prior(several), (who, several), v.table(), lost=bool(run.restored))
+        who, several = _who(run, hosts.gone(run, v.fleet.values()))
+        table = v.table()
+        why = _why(run.reason)
+        return page.cancelled(str(run.tag), v.prior(several), (who, several), table, lost=bool(run.restored),
+                              why="" if any(why in h.value for h in table) else why)
     if run.state == "rolling_back":
         who, several = _who(run)
         return page.undoing(str(run.tag), v.prior(several), who, v.table())

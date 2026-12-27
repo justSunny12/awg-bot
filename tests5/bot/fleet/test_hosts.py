@@ -159,3 +159,16 @@ def test_every_state_has_words_and_the_empty_one_has_none():
 
 def test_versions_and_labels_from_outside_are_escaped():
     assert "<b>" not in words.gateway("done", tag="<b>") + words.server("done", tag="<b>", prev="")
+
+
+def test_who_is_gone_and_who_moved_is_read_from_the_records_of_this_run():
+    off = [gw(step("done"), slot=1, version=NEW, online=False), gw(step("accepted"), slot=2, online=False),
+           gw(step("reverted"), slot=3), gw(slot=4, online=False)]
+    assert hosts.gone(run("rolled_back", (1,), undo=0, failed_slot=2), off) == [1, 2]
+    silent = gw(step("failed", error=Reason(why="gw_no_answer")), slot=1)
+    old = gw(step("rolled_back", run="old"), slot=1)
+    for one, want in ((silent, True), (old, False), (gw(step("refused", error=WHY), slot=1), False)):
+        assert hosts.moved(run("rolled_back", failed_slot=1), [one]) is want
+    assert hosts.moved(run("rolled_back", (1,)), [], without={1}) is False
+    assert hosts.moved(run("rolled_back", (1, None)), [], without={1}) is True
+    assert hosts.moved(run("rolled_back", (1, None)), [], without={1}, main=False) is False
