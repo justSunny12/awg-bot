@@ -127,7 +127,7 @@ def guard_window(minutes: int) -> str:
 
 
 def rolled_back(tag: str, prev: str, minutes: int) -> str:
-    """Сторож вернул прежнюю версию сервера AWG."""
+    """Сторож вернул прежнюю версию сервера AWG вне хода: в ходе это говорит его итог (`render/running.py`)."""
     return (f"⚠️ Обновление до {esc_q(ver(tag))} отменено: обновлённый сервер AWG не вышел на связь за "
             f"{guard_window(minutes)} — вернул {esc_q(ver(prev))}. Журнал: {JOURNAL}\n{LOST}")
 

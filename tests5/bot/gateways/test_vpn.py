@@ -138,6 +138,18 @@ async def test_turning_on_without_subnets_says_so_in_a_window_and_leads_nowhere(
         assert _alerts(h) == [toast_cap(vw.NETS_FIRST)] and h.shown == shown
 
 
+@pytest.mark.parametrize("silent", [False, True], ids=["answers", "silent"])
+async def test_own_domains_of_a_gateway_turned_off_are_not_asked_for(sockdir, silent):
+    """Скрипта списков на выключенном шлюзе нет: вопрос кончился бы отказом, а «нет» было бы неправдой — списки целы."""
+    async with _stand(sockdir, replace(ORION, lan_subnets=["192.0.2.0/24"])) as h:
+        if silent:
+            h.modules["gw.own"].reset("state").refuse("state", *AWAY)
+        await h.press(OPEN)
+        assert h.modules["gw.own"].calls_of("items") == []
+        assert dw.WHEN_OFF in h.shown and dw.ITEMS_UNREAD not in h.shown and dw.row("ru", "z.example.org") not in h.shown
+        assert not any(f":{a}:" in d for d in _card.datas(h.shown) for a in (owned.DEL, kb.IN_TUNNEL, kb.IN_DIRECT))
+
+
 # ── состояние ────────────────────────────────────────────────────────────────
 async def test_the_state_is_green_only_when_every_check_passed(sockdir):
     async with _stand(sockdir) as h:

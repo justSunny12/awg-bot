@@ -22,6 +22,7 @@ ADD_TUNNEL: Final = "➕ 🌍 В туннель"
 ADD_DIRECT: Final = "➕ 🇷🇺 Напрямую"
 NONE: Final = "нет"
 COUNTS_UNREAD: Final = "не прочитаны"       # файлы списков служба хоста шлюза не отдала
+WHEN_OFF: Final = "покажу, когда включишь"  # VPN за шлюзом выключен: скрипта списков на шлюзе нет, сами списки целы
 ITEMS_UNREAD: Final = "Список своих доменов не прочитан"
 
 # ── ввод ─────────────────────────────────────────────────────────────────────
@@ -152,6 +153,6 @@ def sync(state: str, pending: int, broken: str, detail: str, rejected: Sequence[
 
 __all__ = ["ADD_DIRECT", "ADD_TUNNEL", "BROKEN", "BUSY", "COUNTS_UNREAD", "DIRECT", "EMPTY", "FLAG", "ITEMS_UNREAD",
            "NONE", "NOT_TAKEN", "NOT_WRITTEN", "NO_HELPER", "NO_SPACE", "OLD_SCRIPT", "OUTCOME", "OWN", "REJECTED",
-           "TUNNEL", "UNFILLED", "UNREAD", "WHERE", "ask", "counts", "not_added", "not_removed", "partly", "reason",
+           "TUNNEL", "UNFILLED", "UNREAD", "WHEN_OFF", "WHERE", "ask", "counts", "not_added", "not_removed", "partly", "reason",
            "removed", "removed_unfilled", "removed_unread", "result", "row", "snap_title", "sync", "too_long",
            "too_many", "where"]

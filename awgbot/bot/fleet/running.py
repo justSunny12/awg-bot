@@ -140,14 +140,16 @@ def _failed_back(v: _Shown) -> str:
         out.append(int(n))
         stayed.append(page.Stay(v.door(int(n)), str(st.target or run.tag), _why(st.error),
                                 str(st.error.detail) if st.error is not None else ""))
+    # сервер вернул сторож — отдельного сообщения об этом нет, а строк хостов в этом итоге нет тоже
+    began = _why(run.reason) if hosts.guarded(run) else ""
     absent = [int(r.id) for r in v.rows if v.state(r).state == "absent"]
     left = [*out, *hosts.gone(run, v.fleet.values())]
     main, many = hosts.touched(run, left, main=not run.revert_failed_main)
     if run.revert_failed_main:                                 # откат кончился на сервере: шлюзы остались с ним
-        return page.failed_back(stayed, "", "", [], str(run.tag), with_server=many)
+        return page.failed_back(stayed, "", "", [], str(run.tag), with_server=many, began=began)
     back = words.who(main, many)[0] if main or many else ""
     return page.failed_back(stayed, back, v.prior(main and many > 0 or many > 1), [v.door(n) for n in absent], str(run.tag),
-                            lost=bool(run.restored) and hosts.moved(run, v.fleet.values(), left))
+                            lost=bool(run.restored) and hosts.moved(run, v.fleet.values(), left), began=began)
 
 
 def _text(v: _Shown, body: str, repo: str) -> str:

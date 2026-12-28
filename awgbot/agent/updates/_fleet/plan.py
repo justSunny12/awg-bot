@@ -17,7 +17,8 @@ from awgbot.agent.updates import _cache as cache
 from awgbot.agent.updates import store as st
 from awgbot.agent.updates._aim import release_of, releases
 from awgbot.agent.updates._ctx import Ctx
-from awgbot.agent.updates._fleet.common import Rec
+from awgbot.agent.updates._fleet.common import IN_FLIGHT, Rec
+from awgbot.agent.updates._fleet.state import gw
 from awgbot.agent.updates.github import pick as pk
 from awgbot.agent.updates.github.release import Release, parse_version
 from awgbot.agent.updates.store import ACTIVE_RUN
@@ -130,18 +131,25 @@ def behind(version: str, want: tuple[int, ...]) -> bool:
     return got is None or got < want
 
 
+def _stepping(c: Ctx, run: Rec, slot: int) -> bool:
+    st_ = gw(c, slot)
+    return st_.get("run") == run.get("id") and st_.get("state") in IN_FLIGHT
+
+
 def progress(c: Ctx, run: Rec, rows: Rows) -> tuple[int, int]:
     """(шаг, всего) хода — строке главной и слову хода; строки — сборщика такта. Счёт — из знания агента: запись
     хода (цель, выбранная при старте) и сохранённый список, без потолка поколения — он чтение службы хоста, а
     главная и слово хода от её молчания при идущем переезде не падают. Ступень сервера, которую держит потолок,
-    в счёте остаётся: «шаг N из M» — оценка, ступень под потолком выбирает такт."""
+    в счёте остаётся: «шаг N из M» — оценка, ступень под потолком выбирает такт. Шлюз посреди своего шага — ещё не
+    сделанный: новой версией он выходит на связь раньше, чем отвечает «готово», и без него счёт терял бы хост."""
     tgt = release_of(c, str(run.get("tag") or ""))
     steps = run.get("steps") or []
     gw_done = {int(s[1]) for s in steps if s[0] == "gw"}
     main = any(s[0] == "main" for s in steps)
     left = 0
     if tgt is not None:
-        left = sum(1 for g in rows() if g["slot"] not in gw_done and behind(g["version"], tgt.version))
+        left = sum(1 for g in rows() if g["slot"] not in gw_done
+                   and (behind(g["version"], tgt.version) or _stepping(c, run, int(g["slot"]))))
     server_left = 1 if not main and server_step(c, tgt, None) is not None else 0
     done = len(gw_done) + (1 if main else 0)
     total = max(1, done + left + server_left)

@@ -203,10 +203,11 @@ def _two_server_steps(make):
 
 
 def test_the_start_step_only_records_the_rollback(make):
-    """Откат набора доходит до первой ступени сервера — её откатывает такт, а не шаг старта; событие об откате
-    сторожем — сразу на старте."""
+    """Откат набора доходит до первой ступени сервера — её откатывает такт, а не шаг старта; на старте сказано слово хода,
+    а об откате сторожем скажет его итог."""
     u = _two_server_steps(make)
-    assert u.st.events.of("evt_softwareUpdate_rolled_back"), "об откате сторожем не сказано на старте"
+    assert [e.variant for e in u.st.events.of("evt_softwareUpdate_fleet_progress")] == ["rolling_back"]
+    assert u.st.events.of("evt_softwareUpdate_rolled_back") == [], "откат сторожем внутри хода сказан и событием"
     assert _calls(u, "update.revert_ready") == 0 and _calls(u, "update.revert") == 0, "шаг старта менял хост"
     r = Store(u.st.kernel).get_dict(RUN)
     assert r["state"] == "rolling_back"

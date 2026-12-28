@@ -292,6 +292,18 @@ async def test_the_server_that_did_not_return_is_named_and_the_gateways_are_said
         assert bodies(h.s)[-1] == page.failed_back([stay], "", "", [], NEW, with_server=count)
 
 
+@pytest.mark.parametrize("why, said", [("server_silent", True), ("server_step_late", False)])
+async def test_a_failed_return_begun_by_the_guard_says_what_it_began_with(sockdir, world, why, said):
+    """Отдельного сообщения сторожа внутри хода нет, а строк хостов в этом итоге нет: причина — здесь."""
+    world["run"] = run("rollback_failed", (1,), undo=0, failed_main=True, reason=Reason(why=why), revert_failed=[1], restored=True)
+    world["gws"] = [gw(step("revert_failed", error=Reason(why="gw_revert_no_answer")), slot=1, version=NEW), gw(slot=2)]
+    async with stand(sockdir, served=SERVED) as h:
+        _wire(h, world)
+        await _deliver(h, "rollback_failed")
+        shown = bodies(h.s)[-1]
+        assert (page.BEGAN + why_words(why) in shown) is said and (LOST in shown) is said
+
+
 async def test_rollback_failed_with_nobody_back_has_no_such_part(sockdir, world):
     world["run"] = run("rollback_failed", (None,), undo=0, revert_failed_main=True, reason_main=None)
     world["gws"] = [gw(slot=1), gw(slot=2)]

@@ -158,6 +158,14 @@ async def _pull(link: Link, db: Db, own: int | None) -> None:
         await uipart.pull(link, db, own)
 
 
+async def _leftover(link: Link, db: Db) -> None:
+    from awgbot.bot.fleet import leftover
+    try:
+        await leftover.close(link, db)
+    except Exception as e:                                       # noqa: BLE001 — не узнать: записи целы, спросит следующий привет
+        log.warning("записи прежних ходов обновления не сверены (%s)", _why(e))
+
+
 def _panel(dp: Any, db: Db, show_main: ShowMain | None) -> Any:
     """Главная роли новым сообщением в чат вне обновления — для обещания перезапуска и ночной уборки выданного: роль и данные —
     как у входа (`whoami` от имени человека чата, пояс показа и отметки показа из хранилища). Незнакомцу главной нет."""
@@ -382,8 +390,10 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
                 queue.connected()
             aside(_pull(link, db, own))
             aside(renewed())
+            aside(_leftover(link, db))
 
         link.on_connect(greeted)
+        aside(_leftover(link, db))
         aside(_pull(link, db, own))                              # первый привет крюков не видел
         if bot is not None and panel is not None:
             aside(_fulfil(bot, db, panel))

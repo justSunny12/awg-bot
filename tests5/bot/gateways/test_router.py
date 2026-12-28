@@ -22,7 +22,7 @@ from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.lan import api as lan_api
 from awgbot.agent.gw.lan.model import Router
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import NO_SLOT, Channel, Delivery, Lan, Peer, Peers, Space
+from awgbot.agent.slots.model import NO_SLOT, Cfg, CfgFailed, Channel, Delivery, GwReason, Lan, Peer, Peers, Space
 from awgbot.bot import screens
 from awgbot.bot.callbacks import CancelCB, GwSlotCB, PageCB, SetCB
 from awgbot.bot.handlers.admin.gateways import transit
@@ -55,7 +55,7 @@ LIVE = Channel(slot=1, online=True, link_fresh=True, since=None, seen_at=None, e
 ALONE = Peers(off="transit", peers=[])
 SERVER = Server(role="active", standby=False, slot_name="Орион", version=None, lan_virtual=("10.240.1.0/24",))
 SERVED = {
-    "slots": (slots_api.Api, ("peers", "channel", "lan", "lan_mode")),
+    "slots": (slots_api.Api, ("peers", "channel", "lan", "lan_mode", "cfg")),
     "gw.lan": (lan_api.Api, ("router",)),
     "gw.channel": (channel_api.Api, ("server",)),
 }
@@ -306,6 +306,26 @@ async def test_an_unknown_address_or_no_link_is_a_placeholder_with_its_reason(so
         await h.press(ow)
         assert rw.stub(words.NO_LINK) in _page(h) and h.shown == rw.openwrt(NET, rw.PLACEHOLDER)
         assert len(relayed(h)) == 2
+
+
+DOC = Cfg(slot=1, gen=5, gen_gateway=5, due=[], failed=[], applied_at=None, retry=False, env_err=None, link_err=None, uplink_err=None)
+REFUSED = CfgFailed(section="env", why=GwReason(family="cfg", code="unknown", key="", n=0, detail=""))
+
+
+@pytest.mark.parametrize("doc, said", [
+    (replace(DOC, gen_gateway=4), words.APPLYING), (replace(DOC, due=["env"]), words.APPLYING), (DOC, words.NO_LINK),
+    (replace(DOC, gen_gateway=None), words.NO_LINK), (replace(DOC, due=["env"], failed=[REFUSED]), words.NO_LINK),
+    (None, words.NO_LINK)], ids=["older", "due", "applied", "not-named", "refused", "unread"])
+async def test_a_gateway_late_with_its_answer_is_applying_only_when_its_document_is_not_the_last(sockdir, doc, said):
+    """Сразу после включения шлюз на связи, но занят документом: «нет связи» о нём — неправда."""
+    async with _stand(sockdir, ON) as h:
+        h.modules["gw.lan"].reset("router").refuse("router", "timeout", {})
+        if doc is None:
+            h.modules["slots"].refuse("cfg", "timeout", {})
+        else:
+            h.modules["slots"].answer("cfg", doc)
+        await h.press(ROUTER)
+        assert rw.stub(said) in _page(h) and h.shown == rw.mikrotik(NET, rw.PLACEHOLDER)
 
 
 async def test_several_subnets_say_only_the_first_works_and_none_is_a_placeholder(sockdir):

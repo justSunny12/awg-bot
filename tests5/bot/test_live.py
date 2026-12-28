@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import pytest
 
@@ -16,11 +17,14 @@ from aiogram.methods import EditMessageText, SendMessage
 
 from awgbot.bot import live
 from awgbot.bot.events.compose import Note
+from awgbot.bot.events.actions import hide_only
 from awgbot.bot.events.reads import Denied
+from awgbot.bot.lists import msgs
 from awgbot.bot.place import Place
 from awgbot.bot.store import live as records
 from awgbot.bot.store import open_store
 from awgbot.bot.tg.send import Sent
+from awgbot.render.textfmt import rich
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._live import Rig, bot, db, line, msg, pace, who  # noqa: F401 — фикстура db
 from tests5.kit.tg import Tg, bad, ok
@@ -328,3 +332,58 @@ async def test_the_end_of_a_run_comes_anew_when_its_message_is_gone(db):
     assert tg.names() == ["sendMessage", "editMessageText", "sendMessage"]
     assert isinstance(sent, Sent) and sent.done and sent.message == 501
     assert records.of(db, "fleet:5", 77) is None
+
+
+# ── та же правка второй раз ──────────────────────────────────────────────────
+NOW = datetime(2026, 11, 5, 11, 5, tzinfo=timezone.utc)
+DOOR = rich.go("gw-1", "gw1")                 # строка хоста хода несёт дверь: по ней текст и лежит в записи сообщения
+SHOWN = Note(rich.para(f"шаг {DOOR}"), hide_only(), False)
+NEXT = replace(SHOWN, text=rich.para(f"шаг 2 {DOOR}"))
+
+
+def _counted(tg, db):
+    """Бот с учётом сообщений, как у процесса: что в сообщении стоит, помнит запись."""
+    made = bot(tg)
+    msgs.attach(made, db, spawn=lambda job: job.close(), now=lambda: NOW)
+    return made
+
+
+def _fresh(mid: int = 500):
+    return {**msg(mid), "date": int(NOW.timestamp())}
+
+
+async def test_an_edit_that_changes_nothing_is_not_sent(db):
+    """Строк у шага больше, чем видимых перемен: сообщение правится, когда меняются текст или кнопки."""
+    tg = Tg().on("sendRichMessage", ok(_fresh())).on("editMessageText", ok(_fresh()))
+    made = _counted(tg, db)
+
+    async def go(seq, note, end=False):
+        return await live.deliver(None, made, db, Place(77), line("fleet:5", seq, end=end), note, pace=pace())
+    await go(1, SHOWN)
+    again = await go(2, SHOWN)
+    assert again.done and again.message == 500 and tg.names() == ["sendRichMessage"], "та же правка ушла второй раз"
+    await go(3, NEXT)
+    await go(4, NEXT)
+    assert tg.names() == ["sendRichMessage", "editMessageText"]
+    await go(5, replace(NEXT, markup=None))
+    assert tg.names().count("editMessageText") == 2, "сменились одни кнопки — правка нужна"
+    assert records.of(db, "fleet:5", 77) == 500
+
+
+async def test_a_message_edited_by_someone_else_gets_the_same_line_again(db):
+    tg = Tg().on("sendRichMessage", ok(_fresh())).on("editMessageText", ok(_fresh()))
+    made = _counted(tg, db)
+    await live.deliver(None, made, db, Place(77), line("fleet:5", 1), SHOWN, pace=pace())
+    await made.edit_message_text(text="другое", chat_id=77, message_id=500, reply_markup=hide_only())
+    await live.deliver(None, made, db, Place(77), line("fleet:5", 2), SHOWN, pace=pace())
+    assert tg.sent[-1].rich_message.html == SHOWN.text, "сообщение осталось чужим"
+
+
+async def test_the_result_is_sent_even_when_it_looks_the_same(db):
+    """Удалённое человеком сообщение узнаётся только отказом правки: итог, который не послали, не увидел бы никто."""
+    tg = Tg().on("sendRichMessage", ok(_fresh()), ok(_fresh(501))) \
+        .on("editMessageText", bad("Bad Request: message to edit not found"))
+    made = _counted(tg, db)
+    await live.deliver(None, made, db, Place(77), line("fleet:5", 1), SHOWN, pace=pace())
+    sent = await live.deliver(None, made, db, Place(77), line("fleet:5", 2, end=True), SHOWN, pace=pace())
+    assert sent.message == 501 and tg.names() == ["sendRichMessage", "editMessageText", "sendRichMessage"]

@@ -24,6 +24,7 @@ from awgbot.render.words import OS_SHOWN, esc_q, ver
 
 GATEWAY: Final = "🛰"
 CHANGES: Final = "📋 Что нового"
+BEGAN: Final = "Причина отката — "
 # видимого текста на сообщение: запас до 4096 — на расхождение счёта (эмодзи вне BMP — две единицы) и на кнопки итога
 BUDGET: Final = 3500
 _TAGS: Final = re.compile(r"<[^>]+>")
@@ -145,10 +146,11 @@ def _stay(s: Stay, details: bool, *, inner: bool) -> list[str]:
 
 
 def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[str], tag: str,
-                *, with_server: int = 0, lost: bool = False) -> str:
+                *, with_server: int = 0, lost: bool = False, began: str = "") -> str:
     """Итог: откат не удался. `stayed` — кто не вернулся, сервер AWG первым; `back` — кто вернулся (в середине фразы,
     пусто — никто), `prev` — на что (готовый HTML); `absent` — двери шлюзов, пропустивших откат без связи: остались на `tag`; `with_server` — сколько
-    шлюзов осталось на `tag` вместе с сервером AWG; `lost` — сделанное за время обновления могло пропасть. Журнал — у сервера AWG,
+    шлюзов осталось на `tag` вместе с сервером AWG; `lost` — сделанное за время обновления могло пропасть; `began` — из-за чего начат откат (готовый HTML), когда это не
+    сказано больше нигде. Журнал — у сервера AWG,
     когда остался он, иначе — у шлюза."""
     head = "⚠️ <b>Откат не удался</b>"
     where = "хоста" if any(not s.who for s in stayed) else "шлюза"
@@ -169,9 +171,9 @@ def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[s
             lines = [f"{head}:" if stayed else head, *(x for s in kept for x in _stay(s, details, inner=False))]
         lines += gone[:max(0, k - len(stayed))]
         left = len(stayed) + len(gone) - k
-        return rich.para(*lines, *([more(left)] if left > 0 else []), *([LOST] if lost else []), tail)
+        return rich.para(*lines, *([more(left)] if left > 0 else []), *([f"{BEGAN}{began}"] if began else []), *([LOST] if lost else []), tail)
     return _fit(make, len(stayed) + len(gone))
 
 
-__all__ = ["BUDGET", "CHANGES", "GATEWAY", "Host", "Stay", "cancelled", "done", "door", "failed_back", "going",
+__all__ = ["BEGAN", "BUDGET", "CHANGES", "GATEWAY", "Host", "Stay", "cancelled", "done", "door", "failed_back", "going",
            "gw_label", "more", "seen", "undoing"]

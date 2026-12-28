@@ -45,15 +45,12 @@ GOING: Final = "Перезапуск обвязки начат и ещё идё�
 UNSURE: Final = "Начат ли перезапуск обвязки, не узнать — загляни в «🩺 Здоровье» через пару минут"
 EARLY: Final = "обвязку перевыставляли меньше 10 минут назад"
 FAILED: Final = "обвязка не применилась"
-APPLYING: Final = "шлюз сейчас применяет настройки"
-
-
-
 # занятая обвязка шлюза (`busy{why}`): ничего не тронуто
 BUSY: Final[Mapping[str, str]] = {
-    "applying": APPLYING,
+    "applying": terms.APPLYING,
     **{code: why.APPLY[code][1](code, 0) for code in ("activating", "retrying", "unit_unread")},
 }
+
 
 def lines(mark: str, rows: Iterable[tuple[str, Note | None]], clock: Clock) -> str:
     """Строки проверок одного знака таблицей: имя слева, пояснение справа."""
@@ -114,7 +111,7 @@ def failed_why(code: str, detail: str) -> str:
     return detail.strip() or why.cfg_why(code) or FAILED
 
 
-__all__ = ["APPLYING", "BUSY", "CHECK_POWER", "DISK", "EARLY", "FAILED", "GOING", "MODULE", "NONE",
+__all__ = ["BUSY", "CHECK_POWER", "DISK", "EARLY", "FAILED", "GOING", "MODULE", "NONE",
            "NOTES", "NOT_MEASURED", "POWER", "POWER_OK", "RAM", "REFRESH", "REPAIR", "REPAIRED", "REPLACE_DISK",
            "SMART_FAIL", "SMART_OK", "TITLE", "UNANSWERED", "UNSURE", "ask", "disk_free",
            "failed_why", "foot", "head", "lines", "module", "not_repaired", "note", "power_bad", "power_was",

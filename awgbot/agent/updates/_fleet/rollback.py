@@ -17,18 +17,21 @@
 перезапуск и судилась бы как «сервер не вернулся».
 
 Откат сервера сторожем: метку пишет установщик, процесс на старте и такт разбирают по ней ход один раз (в метку
-дописываются `taken` и версия) и говорят событием; метка уходит, когда о нём сказано (действие «после доставки»
-`updates.rolled_told`), — не сказано (недоступный Telegram и есть частая причина такого отката) — повторяет такт,
-без второго разбора хода (одна метка — одно событие: ключ `dedup` каталога).
+дописываются `taken`, версия и номер хода `run`). В ходе о нём говорит итог хода — с той же причиной и строкой о потере, —
+и метка уходит вслед за итогом (`told`). Итога нет (хода не стало, перезапуск между записью итога и его словом, откат
+стоит дольше всех своих сроков) — и вне хода говорит событие; метка тогда уходит, когда о нём сказано (действие «после
+доставки» `updates.rolled_told`), — не сказано (недоступный Telegram и есть частая причина такого отката) — повторяет
+такт, без второго разбора хода (одна метка — одно событие: ключ `dedup` каталога).
 """
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from awgbot.agent.updates._ctx import Ctx
 from awgbot.agent.updates._fleet import plan
-from awgbot.agent.updates._fleet.common import (IN_FLIGHT, LOST_AFTER_S, REVERT_NO_ANSWER, Emit, Out, Rec, now_iso,
-                                                rec_reason, silent, since, unhold, why_rec)
+from awgbot.agent.updates._fleet.common import (BACK_GRACE_S, GW_STEP_MAX_S, IN_FLIGHT, LOST_AFTER_S, REVERT_NO_ANSWER,
+                                                Emit, Out, Rec, now_iso, rec_reason, silent, since, started, unhold, why_rec)
 from awgbot.agent.updates._fleet.state import gw, gw_set, run, run_set
 from awgbot.agent.updates.github.release import plain
 from awgbot.agent.updates.model import Reason
@@ -205,9 +208,28 @@ def retry_reset(c: Ctx) -> Rec:
     return run(c)
 
 
+def _run_tells(c: Ctx, mark: dict[str, Any]) -> bool:
+    """Скажет ли об откате сторожем итог хода, который им прерван: этот ход ещё откатывается. Каждый шаг отката и ожидание
+    переподключения перед ним конечны: стоит дольше всех сроков вместе — такт хода не ведёт, итога ждать нечего. Срок — не
+    раньше запуска процесса: выключенный хост ход не вёл."""
+    r = run(c)
+    if not mark.get("run") or r.get("id") != mark["run"] or r.get("state") != ROLLING_BACK:
+        return False
+    waited = min(since(c, str(mark.get("at") or "")), since(c, c.clock.moment(started(c))))
+    return waited < (GW_STEP_MAX_S + BACK_GRACE_S) * (1 + len(r.get("steps") or []))
+
+
+def told(c: Ctx) -> None:
+    """Итог хода сказан: метка отката сторожем, прервавшего этот ход, — прочь, отдельного события о ней не будет."""
+    mark = c.host.rolled()
+    if mark.get("run") and mark["run"] == run(c).get("id"):
+        c.host.rolled_drop(str(mark.get("at") or ""))
+
+
 def rolled(c: Ctx) -> Out:
-    """Сторож вернул прежнюю версию сервера: событие; в ходе — снимается только последний шаг сервера (сторож
-    вернул одну ступень), ход переходит в откат, остальное откатывает такт. Ход разбирается один раз (`taken`)."""
+    """Сторож вернул прежнюю версию сервера: в ходе — снимается только последний шаг сервера (сторож вернул одну ступень),
+    ход переходит в откат, остальное откатывает такт, а говорит итог хода; вне хода и когда итога не дождаться — событие.
+    Ход разбирается один раз (`taken`)."""
     with c.mem.lock:
         out = Out()
         mark = c.host.rolled()
@@ -221,10 +243,14 @@ def rolled(c: Ctx) -> Out:
             tag = str(mark.get("tag") or "") or ver
         else:
             r = run(c)
-            tag = (str(r.get("tag") or "") if r.get("state") == RUNNING else ver) or ver
-            if not c.host.rolled_put({**mark, "taken": True, "tag": tag}):
+            mine = r.get("state") == RUNNING
+            tag = (str(r.get("tag") or "") if mine else ver) or ver
+            seen = {**mark, "taken": True, "tag": tag, **({"run": str(r.get("id") or "")} if mine else {})}
+            if c.host.rolled_put(seen):
+                mark = seen
+            else:
                 c.host.rolled_drop(str(mark.get("at") or ""))    # сказать — одна попытка: второй разбор хуже
-            if r.get("state") == RUNNING:
+            if mine:
                 server.drop_step(r)
                 r.pop("server", None)
                 out.merge(begin(c, r, Out(), "main", Reason(why="server_silent", minutes=minutes)))
@@ -232,10 +258,12 @@ def rolled(c: Ctx) -> Out:
         if got.at is None:
             c.host.rolled_drop(str(mark.get("at") or ""))        # метку без момента сказать нечем
             return out
+        if _run_tells(c, mark):
+            return out
         out.emits.insert(0, Emit(ev.evt_softwareUpdate_rolled_back, "",
                                  {"version": plain(tag or ver), "prev": got.prev or plain(own_release.VERSION),
                                   "window": minutes * 60, "mark": got.at}))
         return out
 
 
-__all__ = ["absent", "backward", "begin", "gw_retry", "retry_reset", "revert_answered", "rolled", "stayed"]
+__all__ = ["absent", "backward", "begin", "gw_retry", "retry_reset", "revert_answered", "rolled", "stayed", "told"]

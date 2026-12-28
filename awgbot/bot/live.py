@@ -6,6 +6,9 @@
 (`store.live`): новый процесс правит то же сообщение. Правка «без изменений» — успех; сообщения больше нет —
 строка журнала, строка доставлена, запись остаётся до закрытия ключа (перерисовывать новым сообщением посреди
 хода — второе живое сообщение того же хода). Telegram не разобрал разметку — та же правка запасной строкой.
+Строк у шага больше, чем видимых перемен (шлюз принял команду, назвал ступень установки), а показ рисует прочитанное
+сейчас: правка, которая ничего не меняет, не уходит — что в сообщении стоит, помнит его запись (`store.msgs`). Итог
+уходит всегда: удалённое сообщение иначе не узнать.
 
 Текст по виду ключа строит построитель раздела (`register`); его чтения идут **от имени человека этого чата**
 (`telegram:<чат>`): содержимое показа читается от того, кому показ. Отказ `denied` — этому чату строка не
@@ -38,9 +41,11 @@ from awgbot.bot.agent import Link, acting
 from awgbot.bot.events import compose
 from awgbot.bot.events.compose import Note
 from awgbot.bot.events.reads import Denied
+from awgbot.bot.lists.msgs import scan
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.bot.store import live as records
+from awgbot.bot.store import msgs
 from awgbot.bot.store import report as windows
 from awgbot.bot.tg import send as tg
 from awgbot.bot.tg.pace import Pace
@@ -153,6 +158,13 @@ async def _put(bot: Bot, place: Place, message: int | None, note: Note, silent: 
     return await tg.edit(bot, place.chat, message, note.text, note.markup, pace=pace)
 
 
+async def _stands(db: Db, chat: int, message: int, note: Note) -> bool:
+    """В сообщении уже стоит ровно это. Записи нет или текста в ней нет (нажимать в нём нечего) — не узнать: правка
+    уходит."""
+    rec = await db.run(msgs.get, chat, message)
+    return rec is not None and not rec.cap and rec.html == note.text and rec.kb == scan.kb_json(note.markup)
+
+
 async def deliver(link: Link, bot: Bot, db: Db, place: Place, event: Event, note: Note, *,
                   pace: Pace) -> Sent | Denied:
     """Строка с ключом `live` одному чату: новое сообщение на место `place` или правка сообщения по записи (запись и
@@ -180,7 +192,10 @@ async def deliver(link: Link, bot: Bot, db: Db, place: Place, event: Event, note
     if held is None and mem.claimed.get(key, chat) == chat:
         held = _taken(mem, chat, prefix)
         waited = held is not None
-    sent = await _put(bot, place, held, shown, note.silent, pace)
+    if held is not None and not event.live_end and await _stands(db, chat, held, shown):
+        sent = Sent("same")
+    else:
+        sent = await _put(bot, place, held, shown, note.silent, pace)
     if sent.outcome == "markup":
         log.warning("live: %s — Telegram не разобрал разметку, запасная строка", prefix)
         sent = await _put(bot, place, held, compose.fallback(event), note.silent, pace)

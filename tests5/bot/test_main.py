@@ -41,6 +41,7 @@ from awgbot.bot.lists import msgs as lists_msgs
 from awgbot.bot.lists.msgs import heal
 from awgbot.bot.lists.msgs.watch import Watch
 from awgbot.bot.place import Place
+from awgbot.bot.store import live as live_records
 from awgbot.bot.store import meta, open_store
 from awgbot.proto.fdio import read_fd as read
 from awgbot.proto.errors import RemoteError
@@ -570,6 +571,33 @@ async def test_each_hello_checks_the_journal_takes_the_ui_part_and_fulfils_the_r
         assert zones == [1, 2], "главная на привете — после пояса"
         assert [a for o, a in s.agent.actors if o == "access.whoami"][-2:] == ["telegram:77"] * 2, \
             "главная обещания — от имени человека чата"
+    finally:
+        await _down(s)
+
+
+async def test_a_record_of_a_run_the_agent_does_not_know_is_closed_on_the_start_or_the_next_hello(sockdir):
+    """База бота вернулась снимком посреди хода. Агент на старте не ответил — запись цела и снимается следующим приветом."""
+    def held() -> int | None:
+        db = open_store(s.store)
+        try:
+            return live_records.of(db, "fleet:dead", 77)
+        finally:
+            db.close()
+    s = Stand(sockdir, _sending())
+    _queue(s)
+    s.updates.refuse("run", "unavailable", {})
+    db = open_store(s.store)
+    live_records.bind(db, "fleet:dead", 77, 555, "2026-11-05T14:05:00+03:00")
+    db.close()
+    await s.agent.start()
+    try:
+        s.run()
+        await until(lambda: len(s.updates.calls_of("run")) == 1 and s.polls() >= 1)
+        assert held() == 555, "не узнать — не закрывать"
+        s.updates.reset("run").answer("run", None)
+        await s.agent.stop()
+        await s.agent.start()
+        await until(lambda: held() is None)
     finally:
         await _down(s)
 

@@ -6,7 +6,8 @@
 
 Подсеть знает сервер — она есть и без связи; в командах — первая, и при нескольких так и сказано. Адрес шлюза в
 локальной сети знает только шлюз: спрашивается рядом с чтением сервера и с пределом — зависший шлюз экран не держит. Не
-узнан — в командах заглушка, а строка говорит, что адрес неизвестен или что связи нет. Шлюз другой линии выпусков не
+узнан — в командах заглушка, а строка говорит, что адрес неизвестен, что шлюз ещё применяет настройки (не ответил в срок,
+а документ у него не последний: так сразу после включения) или что связи нет. Шлюз другой линии выпусков не
 спрашивается: команды с заглушкой и слова «сначала обнови». Кнопка без вкладки (с экрана VPN за шлюзом, с прежнего
 выпуска) открывает MikroTik.
 """
@@ -25,7 +26,7 @@ from aiogram.types import CallbackQuery
 from awgbot.agent.gw.lan import api as lan_api
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import NO_SLOT, Slot
-from awgbot.bot import outcome, reads, screens, show
+from awgbot.bot import errors, outcome, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers.admin.gateways import common
@@ -39,11 +40,21 @@ from awgbot.render.gateways import terms
 
 @dataclass(frozen=True)
 class Seen:
-    """`addr` — адрес шлюза (`None` — не узнан); `linked` — шлюз ответил или адрес пришёл с вкладкой."""
+    """`addr` — адрес шлюза (`None` — не узнан); `linked` — шлюз ответил или адрес пришёл с вкладкой;
+    `applying` — не ответил, потому что применяет настройки."""
     slot: Slot
     nets: Sequence[str]
     addr: str | None
     linked: bool
+    applying: bool = False
+
+
+async def _applying(link: Link, slot: int, got: Any) -> bool:
+    """Шлюз на связи, но в срок не ответил, и нынешний документ ещё не применил; не узнать — «нет»."""
+    if not isinstance(got, RemoteError) or errors.kind_of(got) != "timeout":
+        return False
+    cfg = common.far(await reads.tried(link.of(slots_api.Api, "slots").cfg(slot), limit=common.SLOW_READ))
+    return cfg is not None and not cfg.failed and (bool(cfg.due) or cfg.gen_gateway not in (None, cfg.gen))
 
 
 async def _seen(link: Link, slot: int, addr: str | None) -> Seen:
@@ -56,7 +67,9 @@ async def _seen(link: Link, slot: int, addr: str | None) -> Seen:
                                                         limit=common.SLOW_READ))
     row, lan = reads.batch_ok(got, NO_SLOT)
     far = common.far(there) if row.usable else None
-    return Seen(row, [str(n) for n in lan.nets], None if far is None or far.addr is None else str(far.addr), far is not None)
+    applying = row.usable and far is None and await _applying(link, slot, there)
+    return Seen(row, [str(n) for n in lan.nets], None if far is None or far.addr is None else str(far.addr), far is not None,
+                applying)
 
 
 def _shown(s: Seen, tab: str) -> tuple[screens.Parts, str]:
@@ -65,7 +78,7 @@ def _shown(s: Seen, tab: str) -> tuple[screens.Parts, str]:
     if addr:
         known = words.code(addr)
     else:
-        known = words.stub(words.UNKNOWN if s.linked or not s.slot.usable else terms.NO_LINK)
+        known = words.stub(words.UNKNOWN if s.linked or not s.slot.usable else terms.APPLYING if s.applying else terms.NO_LINK)
     rows = [(words.LAN, words.code(net) if net else words.stub(words.NO_NETS, words.NET_PLACEHOLDER)), (words.ADDR, known)]
     notes = [words.FIRST_ONLY] if len(s.nets) > 1 else []
     if not s.slot.usable:

@@ -147,7 +147,7 @@ def server(run: Run, plan: Plan) -> Server:
     if run.revert_failed_main:
         return Server("rfailed", run.reason_main)
     if run.failed_main:
-        return Server("failed" if _guarded(run) or steps else "kept", run.reason)
+        return Server("failed" if guarded(run) or steps else "kept", run.reason)
     return Server("reverted" if steps else "old")
 
 
@@ -162,7 +162,7 @@ def _turn(run: Run) -> ServerState:
     return "turn" if any(s.slot is not None for s in left[:mine[-1]]) else "last"
 
 
-def _guarded(run: Run) -> bool:
+def guarded(run: Run) -> bool:
     """Новую версию сервера вернул сторож: шага сервера в ходе уже нет, а версия менялась."""
     return run.failed_main and run.reason is not None and run.reason.why == "server_silent"
 
@@ -175,7 +175,7 @@ def touched(run: Run, without: Container[int] = (), *, main: bool = True) -> tup
         tried.add(int(run.failed_slot))
     slots = {n for n in tried if n not in without}
     # ступень не запустилась или не применилась — сервер не менялся, и возвращаться ему неоткуда
-    server_too = main and (_guarded(run) or any(s.slot is None for s in run.steps))
+    server_too = main and (guarded(run) or any(s.slot is None for s in run.steps))
     return server_too, len(slots)
 
 
@@ -209,4 +209,4 @@ def back_to(run: Run, fleet: Iterable[FleetGw]) -> str:
     return was[0] if all(same(v, was[0]) for v in was) else ""
 
 
-__all__ = ["Gw", "GwState", "Server", "ServerState", "active", "back_to", "behind", "gateway", "gone", "moved", "same", "server", "touched"]
+__all__ = ["Gw", "GwState", "Server", "ServerState", "active", "back_to", "behind", "gateway", "gone", "guarded", "moved", "same", "server", "touched"]

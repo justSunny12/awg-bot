@@ -49,6 +49,17 @@ def test_records_are_capped_oldest_first_and_a_rebind_is_fresh(db):
     assert live.of(db, "fleet:1", 77) is None
 
 
+def test_records_of_a_kind_are_listed_and_only_unchanged_ones_are_dropped(db):
+    for key, chat, message in (("fleet:5", 77, 500), ("fleet:5", 78, 600), ("fleetx:1", 77, 1), ("join:2:9", 77, 2)):
+        live.bind(db, key, chat, message, AT)
+    rows = live.held(db, "fleet")
+    assert rows == [("fleet:5", 77, 500), ("fleet:5", 78, 600)]
+    live.bind(db, "fleet:5", 78, 601, AT)
+    live.drop(db, rows)
+    assert live.of(db, "fleet:5", 77) is None and live.of(db, "fleet:5", 78) == 601, "перепривязанная запись снята"
+    assert live.count(db) == 3
+
+
 def test_the_restart_promise_is_one_shot_and_the_last_wins(db):
     assert meta.pop_restart(db) is None
     meta.set_restart(db, 77, 41)

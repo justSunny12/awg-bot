@@ -142,6 +142,8 @@ def process(c: Ctx, out: Out, rows: plan.Rows) -> None:
     for _ in range(_LOOPS):
         for e in out.emits + _progress_of(c, out, rows):
             c.events.emit(e.kind, e.variant, e.fields)
+        if out.final:
+            rollback.told(c)                            # после итога: оборвись процесс между ними, скажет событие
         for slot, kind, body in out.send:
             if not _say(c, slot, kind, body):
                 log.info("набор: слоту %s «%s» не ушло — повторю на связи", slot, kind)
@@ -193,14 +195,15 @@ def run_job(c: Ctx) -> Moment | None:
         kicked, c.mem.kick = c.mem.kick, False
     out = Out()
     if c.host.rolled():
-        out.merge(rollback.rolled(c))
+        got = rollback.rolled(c)
+        decided(c, got.emits, got.live)                 # сразу: сбой разбора хода ниже унёс бы и событие об откате
     if kicked or outside.needs_tick(c):
         from awgbot.agent.updates._fleet.order import tick
-        got = read(c)                                   # одно чтение на такт: и для команд, и для ступени сервера
-        if kicked and installing(got):
+        now = read(c)                                   # одно чтение на такт: и для команд, и для ступени сервера
+        if kicked and installing(now):
             with c.mem.lock:
                 c.mem.kick = True                       # новых команд посреди установки нет — дело ждёт её конца
-        out.merge(tick(c, installing(got), occupied(got), rows))
+        out.merge(tick(c, installing(now), occupied(now), rows))
     with c.mem.lock:
         live, c.mem.live = c.mem.live, False            # после разбора такта: сбой разбора пометку не теряет
     out.live = out.live or live

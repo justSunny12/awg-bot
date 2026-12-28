@@ -2,7 +2,8 @@
 
 Режим, подсети и службы знает сервер — они на экране всегда. Остальное говорит сам шлюз одной пачкой; не ответил —
 экран открывается и говорит, что связи нет: «не узнать» не выглядит ни «работает», ни нулём. Свои домены и проверки
-шлюз читает у своей службы хоста — рядом с пачкой и с пределом: зависший шлюз не держит экран. Шлюз на другой версии
+шлюз читает у своей службы хоста — рядом с пачкой и с пределом: зависший шлюз не держит экран. У выключенного своих
+доменов не спрашивают: их скрипта на шлюзе нет, и ни «не прочитан», ни «нет» о них не правда. Шлюз на другой версии
 команд сервера не принимает: действий ему экран не предлагает и говорит, что его сначала обновить.
 
 «включить» без подсетей — окно, а не вопрос: без них VPN за шлюзом некуда пускать. Свои домены правят ввод и
@@ -51,7 +52,8 @@ TUNNEL_SHOWN: Final = 2                  # адресов в туннеле по
 
 @dataclass(frozen=True)
 class Far:
-    """Ответ шлюза; `items`, `health` — со слов его службы хоста: `None` — не прочитаны."""
+    """Ответ шлюза; `items`, `health` — со слов его службы хоста: `None` — не прочитаны (у выключенного `items` не
+    спрашивали)."""
     transit: Transit | None
     own: Own
     server: Server
@@ -69,17 +71,21 @@ class Seen:
     blocked: str = ""
 
 
+async def _nothing() -> None:
+    return None
+
+
 async def _seen(link: Link, slot: int) -> Seen:
     slots = link.of(slots_api.Api, "slots")
     own = link.of(own_api.Api, "gw.own", to=slot)
-    here, there, items, health, tunnel = await asyncio.gather(
-        link.batch(slots.get.call(slot), slots.lan.call(slot), slots.smb.call(slot)),
+    here = await link.batch(slots.get.call(slot), slots.lan.call(slot), slots.smb.call(slot))
+    row, lan, smb = reads.batch_ok(here, NO_SLOT)
+    there, items, health, tunnel = await asyncio.gather(
         link.batch(link.of(lan_api.Api, "gw.lan", to=slot).state.call(), own.state.call(),
                    link.of(channel_api.Api, "gw.channel", to=slot).server.call(), to=slot),
-        reads.tried(own.items(), limit=common.SLOW_READ),
+        reads.tried(own.items(), limit=common.SLOW_READ) if row.lan_mode else _nothing(),
         reads.tried(link.of(mon_api.Api, "gw.mon", to=slot).state(), limit=common.SLOW_READ),
         reads.tried(slots.smb_tunnel(), limit=common.SLOW_READ))
-    row, lan, smb = reads.batch_ok(here, NO_SLOT)
     got = [common.far(one) for one in there]
     far = None if any(one is None for one in got[1:]) else Far(got[0], got[1], got[2], common.far(items), common.far(health))
     block = common.far(tunnel)
@@ -115,11 +121,12 @@ def _rows(s: Seen, clock: Clock) -> list[tuple[str, str]]:
     rows = [(vw.MODE, _mode(s))]
     if s.slot.lan_mode:
         rows += [(vw.STATE, _state(f)), (vw.ROUTER, f"{vw.COMMANDS} · {vkb.router(slot)}")]
+    off = "" if s.slot.lan_mode else dw.WHEN_OFF
     if f is None:
-        return [*rows, (vw.SHARED, words.NO_LINK), (dw.OWN, words.NO_LINK)]
+        return [*rows, (vw.SHARED, words.NO_LINK), (dw.OWN, off or words.NO_LINK)]
     if f.transit is not None:
         rows.append((vw.SHARED, _shared(f.transit, clock)))
-    return [*rows, (dw.OWN, dw.counts(f.own.vpn, f.own.ru))]
+    return [*rows, (dw.OWN, off or dw.counts(f.own.vpn, f.own.ru))]
 
 
 def _listing(slot: int, f: Far, page: int) -> str:
@@ -166,7 +173,8 @@ def _parts(s: Seen, page: int, clock: Clock) -> screens.Parts:
         if o.active:
             blocks.append(dw.sync(o.sync, int(o.pending), o.broken, o.detail,
                                   [(str(r.domain), str(r.why)) for r in o.rejected]))
-        blocks.append(_listing(slot, f, page))
+        if s.slot.lan_mode:
+            blocks.append(_listing(slot, f, page))
     shared_on = f is not None and f.own.active
     blocks += [_details(s), rich.quote(*vw.note(shared_on), more=True)]
     return "".join(blocks), common.under()
