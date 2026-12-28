@@ -20,6 +20,7 @@ WANT = {
     "alerts_on": Want("read"),
     "taken": Want("read"),
     "observed": Want("act"),
+    "remarks_mute": Want("act", ADMINS, ON_HOST),
 }
 
 

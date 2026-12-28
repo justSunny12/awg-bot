@@ -65,10 +65,12 @@ def remarks(c: Core) -> tuple[Remark, ...]:
         for g, verdict in dead:
             if act is not None and act.slot == g.slot:
                 out.append(Remark("active_down", RANKS["active_down"],
-                                  {"slot": int(g.slot), "name": _name(g), "verdict": verdict}))
+                                  {"slot": int(g.slot), "name": _name(g), "verdict": verdict},
+                                  about=str(int(g.slot))))
             else:
                 out.append(Remark("standby_down", RANKS["standby_down"],
-                                  {"slot": int(g.slot), "name": _name(g), "active": _name(act) if act else ""}))
+                                  {"slot": int(g.slot), "name": _name(g), "active": _name(act) if act else ""},
+                                  about=str(int(g.slot))))
         return tuple(out)
     except (HostRefused, ApiError) as e:
         log.warning("замечания при запуске: доступ через шлюзы не проверен: %s", e)

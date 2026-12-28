@@ -45,11 +45,11 @@ def remarks(*, lanes: Lanes, host: Host, liveness: Liveness) -> tuple[Remark, ..
         unit = host.iface_state(name)
         if unit.active and unit.file_state != "enabled":
             out.append(Remark(AUTOSTART_OFF, AUTOSTART_OFF_RANK,
-                              {"iface": name, "state": unit.file_state or "not-found"}))
+                              {"iface": name, "state": unit.file_state or "not-found"}, about=name))
     except HostRefused as e:
         log.warning("замечания при запуске: автозагрузка интерфейса %s не прочитана: %s", name, e)
     if liveness.measure() is False:
-        out.append(Remark(SILENT, SILENT_RANK, {"iface": name}))
+        out.append(Remark(SILENT, SILENT_RANK, {"iface": name}, about=name))
     try:
         host.conf_peers(name)
     except HostRefused as e:
@@ -62,7 +62,7 @@ def remarks(*, lanes: Lanes, host: Host, liveness: Liveness) -> tuple[Remark, ..
                 data["path"] = r.path
             if r.detail and data["why"] != ABSENT:
                 data["detail"] = r.detail[:DETAIL_MAX]
-            out.append(Remark(CONF_UNREADABLE, CONF_UNREADABLE_RANK, data))
+            out.append(Remark(CONF_UNREADABLE, CONF_UNREADABLE_RANK, data, about=name))
     return tuple(out)
 
 

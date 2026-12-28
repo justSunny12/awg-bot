@@ -150,7 +150,7 @@ def test_the_server_queue_takes_the_records_of_the_gateway_modules_with_events_a
     assert voiced < {d.name for d in roles.defs("gateway")}, "у всех модулей шлюза есть события — проверка пуста"
     foreign = rig.calls["notify.eventq"]["foreign"]
     assert set(foreign) == voiced | {KERNEL}
-    remarks = {"remarks": [{"code": "gateway_autostart", "rank": 1, "data": "{}"}]}
+    remarks = {"remarks": [{"code": "gateway_autostart", "rank": 1, "data": "{}"}], "mark": "a1"}
     got, flaw, why = adopt.fit(events_load.catalog(), ev.evt_health_startup_remarks, "", remarks, foreign)
     assert got is not None and not flaw, f"замечания шлюза при запуске легли бы запасным шаблоном: {why}"
     api = {m.name: m.api for m in rig.assembled.modules}

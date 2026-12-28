@@ -49,6 +49,7 @@ SCHEMA: dict[str, tuple[str, str, tuple[str, ...]]] = {
 # классы, которых в выпущенном боте не было: на его эталонах их кнопок нет
 ADDED: dict[str, tuple[str, str, tuple[str, ...]]] = {"HideKeepCB": ("hdk", ":", ()),
                                                      "GoCB": ("go", ":", ("to",)),
+                                                     "RemarksCB": ("rmk", ":", ("slot", "mark")),
                                                      "GwFormerCB": ("gwf", ":", ("action", "device", "slot", "sign"))}
 
 

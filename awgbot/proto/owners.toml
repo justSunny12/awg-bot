@@ -521,11 +521,11 @@ backup = "out"
 
 # ── таблицы состояния ───────────────────────────────────────────────────────
 
-# загрузка, о которой уже сказано, и замер ресурсов; на шлюзе — серии ресурсов того же вида
+# загрузка, о которой уже сказано, замер ресурсов, сказанные и заглушённые замечания при запуске (о самом хосте); на шлюзе — серии ресурсов того же вида
 [state.st_health]
 owner = "agent.health"
-keys = ["host_boot_id", "host_metrics", "res_hi_*", "res_lo_*", "res_alert_*"]
-backup = { host_boot_id = "current", host_metrics = "current" }
+keys = ["host_boot_id", "host_metrics", "res_hi_*", "res_lo_*", "res_alert_*", "remarks_told", "remarks_muted"]
+backup = { host_boot_id = "current", host_metrics = "current", remarks_told = "current", remarks_muted = "current" }
 data = []
 
 # живость службы AWG; `alive_at` — момент последнего замера; замеры — о службе этого хоста

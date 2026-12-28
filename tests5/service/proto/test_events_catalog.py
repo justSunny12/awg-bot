@@ -79,7 +79,7 @@ def test_the_kernel_owns_exactly_its_one_place_of_emission():
     сообщается — события у неё нет."""
     kernel = sorted(n for n, r in SHIPPED.items() if r.get("owner") == "agent.kernel")
     assert kernel == ["evt_health_startup_remarks"]
-    assert SHIPPED["evt_health_startup_remarks"]["fields"] == {"remarks": "list<remark>"}
+    assert SHIPPED["evt_health_startup_remarks"]["fields"] == {"remarks": "list<remark>", "mark": "reason_code"}
 
 
 def test_every_event_names_its_audience_and_every_field_kind_is_known():

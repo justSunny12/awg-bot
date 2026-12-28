@@ -60,7 +60,7 @@ def test_wait_gives_waiting_rows_in_issue_order_and_does_not_write(st):
 
 def test_the_remarks_of_the_last_start_replace_the_ones_nobody_took(st):
     """Агент перезапустился раньше, чем бот забрал замечания прежнего запуска: одинаковых сообщений подряд — одно."""
-    remarks = {"remarks": [{"code": "gateway_autostart", "rank": 1, "data": "{}"}]}
+    remarks = {"remarks": [{"code": "gateway_autostart", "rank": 1, "data": "{}"}], "mark": "a1"}
     st.emit("evt_health_startup_remarks", fields=remarks)
     last, = st.emit("evt_health_startup_remarks", fields=remarks)
     assert [e.seq for e in st.api.wait("telegram", timeout_s=0).events] == [last]

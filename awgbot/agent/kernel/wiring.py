@@ -155,11 +155,33 @@ class Remark:
     """Замечание при запуске: код и данные к словам (числа, имена, адреса). Слова —
     `render/remarks.py` по коду. `rank` — место строки в перечне замечаний: числа розданы один
     раз одной таблицей по порядку замечаний выпуска 4.2 (у шлюза и у сервера свой) — ядро строки
-    только сортирует, порядок для человека тот же."""
+    только сортирует, порядок для человека тот же. `about` — о чём строка (интерфейс, номер слота), когда один код
+    говорят о разных: `key` различает замечания для «больше не показывать»; числам и текстам ошибок, которые меняются
+    от старта к старту, в нём не место."""
 
     code: str
     rank: int
     data: Mapping[str, int | str] = field(default_factory=dict)
+    about: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.code}:{self.about}" if self.about else self.code
+
+
+@dataclass(frozen=True)
+class Sifted:
+    """Какие замечания сказать: `told` — ключи (`Remark.key`), `mark` — отметка этого набора для «больше не показывать»."""
+
+    told: frozenset[str]
+    mark: str = "0"
+
+
+class Sift(Protocol):
+    def __call__(self, keys: tuple[str, ...], whole: bool) -> Sifted:
+        """Отсеять заглушённые человеком; `whole` — собраны все модули: заглушённое, которого среди `keys` нет,
+        исправлено — и появится снова как новое."""
+        ...
 
 
 class Remarks(Protocol):
@@ -192,7 +214,7 @@ class Built(Generic[A]):
     исполнитель: у него нет публичных методов вне `Api`. Остальное — что модуль объявляет ядру:
     `jobs` — такты (в каждом — после коммита каких нижних модулей он будится); `tasks` — долгие
     задачи (слушатель канала, сессия линка); `starts` — шаги старта; `remarks` — замечания при
-    запуске; `acks` — действия «после доставки» своих событий («<модуль>.<действие>» → действие;
+    запуске; `sift` — отсев заглушённых человеком замечаний всех модулей (объявляет один); `acks` — действия «после доставки» своих событий («<модуль>.<действие>» → действие;
     имена называет каталог в `after_ack`/`after_fail`); `once` — логические имена отметок «уже
     сказано» своих событий («<модуль>.<имя>», их называет каталог в `once`); `setting_checks` —
     проверки своих ключей настроек сверх объявленных пределов (ключ → чистая функция «слово →
@@ -210,6 +232,7 @@ class Built(Generic[A]):
     tasks: tuple[Task, ...] = ()
     starts: tuple[Start, ...] = ()
     remarks: Remarks | None = None
+    sift: Sift | None = None
     acks: Mapping[str, Ack] = field(default_factory=dict)
     once: frozenset[str] = frozenset()
     setting_checks: Mapping[str, Callable[[str], object]] = field(default_factory=dict)
@@ -269,5 +292,5 @@ class Solo:
         raise AssemblyError("сторож записи не поставлен")
 
 
-__all__ = ["A", "AssemblyError", "Base", "Bind", "Built", "Halt", "ModuleDef", "P", "Plug", "Remark", "Remarks", "Role", "Solo",
-           "Start", "Writes"]
+__all__ = ["A", "AssemblyError", "Base", "Bind", "Built", "Halt", "ModuleDef", "P", "Plug", "Remark", "Remarks", "Role", "Sift",
+           "Sifted", "Solo", "Start", "Writes"]

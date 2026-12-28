@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 import pytest
 
-from awgbot.bot.callbacks import DeviceCB, GraceCB, GuideCB, HideCB, NoteCB, SetCB, UpdateCB
-from awgbot.bot.events import actions
+from awgbot.bot.callbacks import DeviceCB, GraceCB, GuideCB, HideCB, NoteCB, RemarksCB, SetCB, UpdateCB
+from awgbot.bot.events import actions, compose
 from awgbot.proto import events_load as el
 from awgbot.render import chat, notice
 from tests5.bot.events._kit import event, sample_fields
@@ -52,6 +53,14 @@ def test_update_and_mute_stand_in_one_row_and_the_update_carries_the_announced_t
     assert _layout(m) == [[notice.UPDATE, notice.MUTE], [chat.HIDE]]
     assert UpdateCB.unpack(_data(m)[0][0]) == UpdateCB(action="install", tag="v5.0.1")
     assert _data(m)[0][1] == "upd:mute"
+
+
+@pytest.mark.parametrize("slot", [None, 3], ids=["server", "gateway"])
+def test_the_startup_remarks_button_names_who_said_them_and_which(slot):
+    row = replace(event("evt_health_startup_remarks"), slot=slot)
+    m = compose.keyboard(row, {"remarks": [], "mark": "0123456789ab"})
+    assert _layout(m) == [[notice.REMARKS_MUTE], [chat.HIDE]]
+    assert RemarksCB.unpack(_data(m)[0][0]) == RemarksCB(slot=slot or 0, mark="0123456789ab")
 
 
 def test_grace_shows_the_days_of_the_event():

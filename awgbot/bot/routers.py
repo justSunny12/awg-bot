@@ -30,7 +30,7 @@ from awgbot.agent.channels.telegram import api as telegram_api
 from awgbot.bot import errors, paging, roles
 from awgbot.bot.agent import Link
 from awgbot.bot.handlers import cancel, door, guide, hide, home, lost_input, rfaccess, stale
-from awgbot.bot.handlers.admin import broadcast, devices, gateways, overview, profiles, settings
+from awgbot.bot.handlers.admin import broadcast, devices, gateways, overview, profiles, remarks, settings
 from awgbot.bot.handlers.admin.gateways import joincode
 from awgbot.bot.handlers.client import devices as own_devices
 from awgbot.bot.handlers.client import subscriptions
@@ -42,7 +42,7 @@ from awgbot.bot.store import Db
 def _sections() -> list[Router]:
     """Маршруты разделов роли в порядке включения: вход в меню — первым."""
     return [home.make_router(), profiles.make_router(), devices.make_router(), overview.make_router(),
-            broadcast.make_router(), settings.make_router(), gateways.make_router(),
+            broadcast.make_router(), settings.make_router(), gateways.make_router(), remarks.make_router(),
             subscriptions.make_router(), own_devices.make_router(), guide.make_router(), rfaccess.make_router()]
 
 

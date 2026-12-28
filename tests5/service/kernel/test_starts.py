@@ -11,7 +11,7 @@ import json
 import pytest
 
 from awgbot.agent.kernel import starts
-from awgbot.agent.kernel.wiring import Built, Remark, Start
+from awgbot.agent.kernel.wiring import Built, Remark, Sifted, Start
 from tests5.kit import EventLog
 
 trace: list[str] = []
@@ -74,6 +74,35 @@ def test_no_remarks_no_event():
     log = EventLog("kernel")
     assert starts.remarks([mod("health", remarks=()), mod("settings")], log) == 0
     assert log.emitted == [], "пустое сообщение о замечаниях"
+
+
+def test_muted_remarks_are_left_out_and_nothing_left_is_no_event():
+    seen: list[tuple[tuple[str, ...], bool]] = []
+
+    def sift(keys, whole):
+        seen.append((keys, whole))
+        return Sifted(frozenset({"silent:awg1"}), "m2")
+    log = EventLog("kernel")
+    modules = [mod("peers", remarks=(Remark("silent", 1, {}, "awg0"), Remark("silent", 1, {}, "awg1"), Remark("filter_off", 2))),
+               Built(name="health", contract=object, api=object(), sift=sift)]
+    assert starts.remarks(modules, log) == 1 and log.emitted[0].fields["mark"] == "m2" and len(log.emitted[0].fields["remarks"]) == 1
+    assert seen == [(("silent:awg0", "silent:awg1", "filter_off"), True)], "один код о разных — разные ключи"
+    quiet = Built(name="health", contract=object, api=object(), sift=lambda keys, whole: Sifted(frozenset()))
+    assert starts.remarks([modules[0], quiet], log) == 0 and len(log.emitted) == 1
+
+
+def test_a_failed_collection_is_not_a_whole_one():
+    """Модуль не собрал замечаний — заглушённые его забыть нельзя: они не исправлены, а не прочитаны."""
+    def broken():
+        raise RuntimeError("DUMMY")
+    seen: list[bool] = []
+
+    def sift(keys, whole):
+        seen.append(whole)
+        return Sifted(frozenset(keys))
+    starts.remarks([Built(name="a", contract=object, api=object(), remarks=broken), mod("b", remarks=(Remark("x", 1),)),
+                    Built(name="health", contract=object, api=object(), sift=sift)], EventLog("kernel"))
+    assert seen == [False]
 
 
 def test_the_run_names_the_steps_that_failed():

@@ -32,8 +32,8 @@ RANKS: Final = {"filter_off": 20, "open_unresolved": 30, "open_empty": 40, "unre
                 "rival_ufw": 70, "rival_firewalld": 80, "nftables_on": 90}
 
 
-def _r(code: str, **data: int | str) -> Remark:
-    return Remark(code, RANKS[code], data)
+def _r(code: str, about: str = "", **data: int | str) -> Remark:
+    return Remark(code, RANKS[code], data, about)
 
 
 def remarks(c: Core) -> tuple[Remark, ...]:
@@ -48,7 +48,8 @@ def remarks(c: Core) -> tuple[Remark, ...]:
         elif host.ssh_open:
             out.append(_r("open_empty"))
         if a.bad:
-            out.append(_r("unresolved", names=", ".join(a.bad)))
+            names = ", ".join(a.bad)
+            out.append(_r("unresolved", names, names=names))
         if not host.udp_ports:
             out.append(_r("no_listen_port"))
     except HostRefused as e:

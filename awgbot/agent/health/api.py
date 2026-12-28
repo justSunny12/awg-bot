@@ -17,16 +17,18 @@
 узнать» отрицательным фактом не становится: поле `None` либо отказ операции.
 
 Модуль объявляет ядру (`health/build.py` → `Built`): такт `health.measure` (период `monitor`, только сервер), шаг старта
-`health.boot_seen` (слово «хост перезагружался»), замечание при запуске `disk_low`, действия «после доставки»
+`health.boot_seen` (слово «хост перезагружался»), замечание при запуске `disk_low`, отсев
+заглушённых замечаний всех модулей (`Built.sift`; глушит `remarks_mute`), действия «после доставки»
 `health.resource_armed` / `health.resource_disarmed` — тревога ресурса считается сказанной по исходу доставки.
 """
 from __future__ import annotations
 
-from typing import Final, Protocol
+from typing import Annotated, Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
 from awgbot.agent.health.model import AwgModule, Boot, Hardware, Resources, Taken
 from awgbot.proto.ops import act, read
+from awgbot.proto.types import Max
 
 
 class Api(Protocol):
@@ -83,6 +85,12 @@ class Api(Protocol):
         температуру и питание — каждым тактом. `taken` — чтение этого же такта: `host.metrics` второй раз не
         спрашивается."""
 
+    @act
+    @rule(ADMINS, via=ON_HOST)
+    def remarks_mute(self, mark: Annotated[str, Max(16)]) -> bool:
+        """Больше не говорить замечания набора `mark` (поле события): до тех пор, пока каждое держится. Ложь — с тех пор
+        сказаны другие, заглушать по этой отметке нечего."""
+
     @read
     @internal
     def alert_streak(self) -> int:
@@ -99,5 +107,5 @@ class Api(Protocol):
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`): на шлюзе ресурсы ведёт этот же модуль
 _ALL: Final = frozenset({"boot", "resources", "measure", "awg_module", "hardware", "alert_streak", "alerts_on",
-                         "taken", "observed"})
+                         "taken", "observed", "remarks_mute"})
 SERVED: Final = {"server": _ALL - {"hardware", "alert_streak", "alerts_on", "taken", "observed"}, "gateway": _ALL}

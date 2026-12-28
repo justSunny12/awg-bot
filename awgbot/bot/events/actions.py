@@ -20,7 +20,7 @@ from typing import Any, Callable, Final, Mapping, Sequence
 from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import GraceCB, HideCB, NoteCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import GraceCB, HideCB, NoteCB, RemarksCB, SetCB, UpdateCB
 from awgbot.bot.keyboards import issue
 from awgbot.bot.keyboards.guide import route
 from awgbot.bot.keyboards.settings import resolver
@@ -31,6 +31,7 @@ log = logging.getLogger("awgbot.bot.events")
 
 Row = list[ui.Button]
 MENU: Final = "open:menu"
+BY: Final = "said_by"                    # к полям строки: номер шлюза, который её сказал (сервер — 0)
 # действия, при которых «Скрыть» не ставится
 NO_HIDE: Final = frozenset({MENU, "do:private_dns"})
 
@@ -75,6 +76,8 @@ TABLE: Final[Mapping[str, Callable[[Mapping[str, Any]], list[Row]]]] = {
     "do:private_dns": _private_dns,
     "do:update": _one(notice.UPDATE, lambda f: UpdateCB(action="install", tag=str(f.get("version") or ""))),
     "do:update_mute": _one(notice.MUTE, lambda f: UpdateCB(action="mute")),
+    "do:remarks_mute": _one(notice.REMARKS_MUTE,
+                            lambda f: RemarksCB(slot=ident(f, BY), mark=str(f.get("mark") or ""))),
     "do:fleet_retry": _one(notice.RETRY, lambda f: UpdateCB(action="retry")),
     "do:fleet_start": _one(notice.UPDATE_ALL, lambda f: UpdateCB(action="go", tag=str(f.get("version") or ""))),
     MENU: _one(chat.TO_MENU, lambda f: UpdateCB(action="menu")),
@@ -123,4 +126,4 @@ def hide_only() -> InlineKeyboardMarkup:
     return ui.rows((chat.HIDE, HideCB()))
 
 
-__all__ = ["MENU", "NO_HIDE", "PAIRS", "TABLE", "hide_only", "ident", "markup", "rows"]
+__all__ = ["BY", "MENU", "NO_HIDE", "PAIRS", "TABLE", "hide_only", "ident", "markup", "rows"]

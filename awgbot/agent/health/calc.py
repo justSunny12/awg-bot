@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Iterable
 from typing import Final
 
 from awgbot.agent.health.model import Disk, HostName, Load, Percent, Resources
@@ -118,4 +120,9 @@ def decode(raw: str | None) -> Resources | None:
                      hostname=_name_in(got.get("hostname")), at=Moment(got["at"]), fresh=False)
 
 
-__all__ = ["cpu", "decode", "disk", "encode", "free_mb", "load", "ram", "resources"]
+def mark(keys: Iterable[str]) -> str:
+    """Отметка набора замечаний: тот же набор — та же отметка, порядок не важен."""
+    return hashlib.sha256(json.dumps(sorted(keys), ensure_ascii=False).encode()).hexdigest()[:12]
+
+
+__all__ = ["cpu", "decode", "disk", "encode", "free_mb", "load", "mark", "ram", "resources"]

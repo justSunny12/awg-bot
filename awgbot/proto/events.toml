@@ -1742,14 +1742,17 @@ value = 41
 threshold = 80
 
 # выпуск — сбор замечаний ядра `kernel/starts.remarks` (закрытое исключение сторожа), порядок строк — `rank`; новое
-# вытесняет ждущее (нить): агент перезапустился раньше, чем бот забрал прежнее, — говорится только последний запуск
+# вытесняет ждущее (нить): агент перезапустился раньше, чем бот забрал прежнее, — говорится только последний запуск;
+# `mark` — код набора сказанного: им «больше не показывать» называет, что заглушить (`health.remarks_mute`)
 [evt_health_startup_remarks]
 owner = "agent.kernel"
 audience = ["admin"]
 ttl = "24h"
 thread = "startup_remarks"
+actions = ["do:remarks_mute"]
 [evt_health_startup_remarks.fields]
 remarks = "list<remark>"
+mark = "reason_code"
 
 # письмо о смене доступа — `mail_always` вариантов `added`, `replaced` (одно письмо на выпуск; ящика нет — письма нет);
 # адресат — администратор целиком, предъявившего интерфейс пропускает по `account` (ему — ответ `identity.claim`);

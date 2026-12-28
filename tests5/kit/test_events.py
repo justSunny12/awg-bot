@@ -142,5 +142,5 @@ def test_the_shipped_catalog_is_read_and_its_kernel_records_are_the_kernels():
     """Каталог поставки читается обвязкой; место выпуска ядра — за `agent.kernel`."""
     cat = shipped()
     assert cat.owner("evt_health_startup_remarks") == "agent.kernel"
-    assert cat.fields("evt_health_startup_remarks") == {"remarks": "list<remark>"}
+    assert cat.fields("evt_health_startup_remarks") == {"remarks": "list<remark>", "mark": "reason_code"}
     assert cat.owner("sig_settings_changed") == "agent.settings"

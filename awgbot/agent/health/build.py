@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import socket
 import time
+from functools import partial
 from typing import Callable
 
 from awgbot.agent.health import events as health_events
@@ -59,7 +60,7 @@ def build(base: Base, *, host: Host, sleep: Callable[[float], None] = time.sleep
 
     return Built[Api](NAME, Api, ops, jobs=jobs(meter),
                       starts=(Start("health.boot_seen", boot_seen, after_listen=True),),
-                      remarks=remarks, acks=health_events.acks(store))
+                      remarks=remarks, sift=partial(starts.sift, store), acks=health_events.acks(store))
 
 
 __all__ = ["NAME", "build"]

@@ -121,7 +121,7 @@ def keyboard(event: Event, fields: Mapping[str, Any] | None) -> InlineKeyboardMa
     """Клавиатура строки; живое сообщение хода без действий — без клавиатуры."""
     if event.live and not event.live_end and not event.actions:
         return None
-    return actions.markup(event.actions, fields or {})
+    return actions.markup(event.actions, {**(fields or {}), actions.BY: int(event.slot or 0)})
 
 
 def note(event: Event, *, tz: tzinfo, href: Href, extras: Extras, more: str = "") -> Note | Lost:

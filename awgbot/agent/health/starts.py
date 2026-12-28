@@ -28,7 +28,7 @@ from awgbot.agent.health.model import DISK_LOW_MB, Boot
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.events import Emitter
 from awgbot.agent.kernel.host import HostRefused
-from awgbot.agent.kernel.wiring import Remark, Role
+from awgbot.agent.kernel.wiring import Remark, Role, Sifted
 from awgbot.core.unit.model import ENABLED, UnitName
 from awgbot.proto import events as ev
 
@@ -60,6 +60,20 @@ def boot_seen(boot: Boot, store: Store, events: Emitter, role: Role) -> None:
                 events.emit(ev.evt_health_host_rebooted, "gateway", {"host": socket.gethostname()})
             else:
                 events.emit(ev.evt_health_host_rebooted, "server", {"host": socket.gethostname()})
+
+
+def sift(store: Store, keys: tuple[str, ...], whole: bool) -> Sifted:
+    """Отсев замечаний всех модулей (`wiring.Sift`): без заглушённых `health.remarks_mute`. Сказанный набор помнится —
+    глушат его; заглушённое, которого больше нет, забывается."""
+    with store.tx():
+        muted = store.remarks_muted()
+        if whole:
+            muted &= frozenset(keys)
+            store.remarks_muted_put(muted)
+        told = frozenset(keys) - muted
+        if told:                           # всё заглушено — сказанное помнится прежнее: его кнопки ещё в чате
+            store.remarks_told_put(told)
+    return Sifted(told, calc.mark(told))
 
 
 def disk_low(host: Host) -> tuple[Remark, ...]:
@@ -95,4 +109,4 @@ def parts_autostart(host: Host, role: Role) -> tuple[Remark, ...]:
 
 
 __all__ = ["DISK_LOW", "DISK_LOW_RANK", "PARTS", "PARTS_AUTOSTART", "PARTS_AUTOSTART_RANK", "boot_seen", "disk_low",
-           "parts_autostart"]
+           "parts_autostart", "sift"]

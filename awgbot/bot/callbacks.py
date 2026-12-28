@@ -116,6 +116,13 @@ class HideKeepCB(CallbackData, prefix="hdk"):
     переживает перезапуск вместе с сообщением и его записью."""
 
 
+class RemarksCB(CallbackData, prefix="rmk"):
+    """«🔕 Больше не показывать» под замечаниями при запуске: `slot` — шлюз, который их сказал (0 — сервер), `mark` —
+    какие именно."""
+    slot: int = 0
+    mark: str = ""
+
+
 class UpdateCB(CallbackData, prefix="upd"):
     """Обновления (набор: сервер AWG и шлюзы). action:
       install — открыть «⬆️ Обновления»: порядок хода и кнопка — там;

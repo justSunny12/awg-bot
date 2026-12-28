@@ -63,6 +63,14 @@ class Health:
             age = None
         return replace(got, fresh=fresh_age(age, int(self._period())))
 
+    def remarks_mute(self, mark: str) -> bool:
+        with self._store.tx():
+            told = self._store.remarks_told()
+            if not told or calc.mark(told) != mark:
+                return False
+            self._store.remarks_muted_put(self._store.remarks_muted() | told)
+        return True
+
     def measure(self) -> Resources:
         return self._meter.measure()
 

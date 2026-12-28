@@ -58,4 +58,4 @@ def test_in_the_strict_assembly_a_module_cannot_emit_a_record_of_another(tmp_pat
     bases = _watch_bases(role, monkeypatch)
     assemble(tmp_path, monkeypatch, role)
     with pytest.raises(EmitError, match="kernel"):
-        bases["updates"].events.emit("evt_health_startup_remarks", "", {"remarks": []})
+        bases["updates"].events.emit("evt_health_startup_remarks", "", {"remarks": [], "mark": "0"})
