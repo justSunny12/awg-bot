@@ -21,6 +21,8 @@
 """
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 from tests5.kit.arch import ROOT, module_name, sqlite_allowed, sqlite_use
@@ -34,9 +36,14 @@ def _files() -> list[str]:
     return sorted(p.relative_to(ROOT).as_posix() for p in files if "__pycache__" not in p.parts)
 
 
+@functools.cache
 def _scan() -> dict[str, tuple[list[int], list[int]]]:
+    """Кто берёт `sqlite3` и кто открывает базу — один обход на процесс прогона (спрашивают четыре проверки, ответ
+    только читают). Пустой обход — провал здесь."""
     out: dict[str, tuple[list[int], list[int]]] = {}
-    for f in _files():
+    files = _files()
+    assert files, "обход не видит ни одного файла — сторож смотрит не туда"
+    for f in files:
         takes, opens = sqlite_use((ROOT / f).read_text(encoding="utf-8"))
         if takes or opens:
             out[f] = (takes, opens)

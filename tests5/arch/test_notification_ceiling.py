@@ -13,12 +13,12 @@ import ast
 from pathlib import Path
 
 
-from tests5.kit.arch import PKG
+from tests5.kit.arch import PKG, parsed
 
 
 def calls(src: str) -> int:
     n = 0
-    for node in ast.walk(ast.parse(src)):
+    for node in ast.walk(parsed(src)):
         if isinstance(node, ast.Call):
             fn = node.func
             name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""

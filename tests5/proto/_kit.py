@@ -507,6 +507,10 @@ class RawServer:
             conn.close()
 
     def close(self):
+        # соединения не было — поток стоит в `accept`: на Linux закрытие сокета из другого потока его не будит, и
+        # ожидание потока шло бы до своего предела
+        with contextlib.suppress(OSError):                 # macOS: у слушающего сокета — ENOTCONN, там будит закрытие
+            self.sock.shutdown(socket.SHUT_RDWR)
         self.sock.close()
         self.thread.join(5)
 

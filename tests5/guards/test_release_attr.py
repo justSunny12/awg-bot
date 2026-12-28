@@ -19,6 +19,8 @@ import sys
 
 import pytest
 
+from tests5.kit.arch import parsed
+
 pytestmark = pytest.mark.unit
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -60,7 +62,7 @@ def _reads(value: ast.AST | None, aliases: set[str]) -> bool:
 
 def copies(root: pathlib.Path, path: pathlib.Path) -> list[str]:
     """Копии выпуска в файле `path` дерева `root`: строки «файл:строка: какая копия»."""
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    tree = parsed(path.read_text(encoding="utf-8"))
     here, package = _module_of(root, path), path.name == "__init__.py"
     if here == MODULE:
         return []

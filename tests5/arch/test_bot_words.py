@@ -12,7 +12,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from tests5.kit.arch import CYRILLIC, PKG, ROOT
+from tests5.kit.arch import CYRILLIC, PKG, ROOT, parsed
 
 LOG_NAMES = frozenset({"log", "_log", "logger", "_logger"})
 
@@ -41,7 +41,7 @@ def _log_args(tree: ast.AST) -> set[int]:
 
 def word_lines(src: str) -> list[int]:
     """Строки литералов с кириллицей вне докстрок и вызовов журнала."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     free = _docstrings(tree) | _log_args(tree)
     return sorted({n.lineno for n in ast.walk(tree)
                    if isinstance(n, ast.Constant) and isinstance(n.value, str)

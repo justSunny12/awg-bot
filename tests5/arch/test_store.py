@@ -22,7 +22,7 @@ import pytest
 from awgbot.agent.kernel import schema, storebase
 from awgbot.agent.kernel.db import Kernel
 from awgbot.proto import owners
-from tests5.kit.arch import PKG, ROOT, inherit_problems, module_name, sqlscan
+from tests5.kit.arch import PKG, ROOT, inherit_problems, module_name, parsed, sqlscan
 
 _SQL = sqlscan.SQL
 
@@ -71,7 +71,7 @@ def sql_problems(module: str, src: str, reg: owners.Registry) -> list[str]:
 
 def shape_problems(src: str) -> list[str]:
     """Форма хранилища: класс `Store` без предков, конструктор берёт ядро."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     stores = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Store"]
     if not stores:
         return ["нет класса Store"]
@@ -132,7 +132,7 @@ def test_the_base_holds_the_kernel_and_gives_its_transaction_and_connection(tmp_
 
 def test_the_base_has_no_logic_of_its_own():
     path = Path(storebase.__file__)
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tree = parsed(path.read_text(encoding="utf-8"))
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef))
     assert cls.name == "Store" and not cls.bases and inherit_problems(path) == []
     methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)}

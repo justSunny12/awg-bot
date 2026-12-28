@@ -41,10 +41,36 @@ def data_lines(path: Path) -> list[str]:
 
 CYRILLIC = re.compile("[А-Яа-яЁё]")
 
+PRODUCT_MIN = 1000                              # файлов продукта в обходе; меньше — обход смотрит не туда
+
+
+@functools.lru_cache(maxsize=1)
+def _product_texts() -> dict[str, ast.Module | None]:
+    """Текст каждого файла `awgbot/**` и `tools/**` → его дерево; `None` — ещё не разобран. Пустой или обрезанный
+    обход — провал здесь: иначе сторож над ним был бы зелёным, ничего не посмотрев."""
+    files = [p for top in (PKG, ROOT / "tools") for p in sorted(top.rglob("*.py"))]
+    assert len(files) >= PRODUCT_MIN, f"обход продукта видит {len(files)} файлов — сторожа смотрят не туда"
+    return {p.read_text(encoding="utf-8"): None for p in files}
+
+
+def parsed(src: str) -> ast.Module:
+    """Дерево текста файла. Файл продукта разбирается один раз на процесс прогона, и дерево у сторожей общее: оно
+    только для чтения (кто помечает узлы, разбирает своё — `reasons.bad_reasons`). Память — по тексту, а не по пути:
+    правленый или подложенный текст чужого дерева не получит. Прочие тексты — образцы самопроверок и файлы `tests5` —
+    разбираются каждый раз: деревья набора (сотни мегабайт) процессу держать незачем."""
+    known = _product_texts()
+    if src not in known:
+        return ast.parse(src)
+    tree = known[src]
+    if tree is None:
+        tree = known[src] = ast.parse(src)
+    return tree
+
+
 @functools.lru_cache(maxsize=1)
 def product_trees() -> dict[str, ast.Module]:
     """Разобранные файлы `awgbot/**` — один раз на процесс прогона: «путь от корня → дерево»."""
-    return {p.relative_to(ROOT).as_posix(): ast.parse(p.read_text(encoding="utf-8"))
+    return {p.relative_to(ROOT).as_posix(): parsed(p.read_text(encoding="utf-8"))
             for p in sorted(PKG.rglob("*.py"))}
 
 

@@ -1,6 +1,6 @@
 """Эталоны экранов: экраны 4.2.0 сервера без резерва (`ids-420.txt`) с объявленными разделами расхождениями,
-сравнение с диффом, перезапись только по `AWG_UPDATE_SCREENS=1` и только блоков со сценарием; блок под сценарием — в
-файле своего раздела, ждущий — отдельно.
+сравнение с диффом, перезапись только по `AWG_UPDATE_SCREENS=1` и только снятых блоков; блок — в файле своего раздела,
+у каждого — сценарий.
 
 Цена ошибки: разбор, который теряет пустую строку тела или порядок, переписывает чужие эталоны при первой
 перезаписи; сравнение, которое молча принимает расхождение, превращает эталон 4.2.0 в снимок нового поведения;
@@ -22,15 +22,11 @@ IDS_4_2 = catalog.HERE / "ids-420.txt"       # набор 4.2.0: не меняе
 def folder(tmp_path: pathlib.Path) -> pathlib.Path:
     for name in catalog.FILES:
         shutil.copytree(catalog.HERE / name, tmp_path / name)
-    waiting = tmp_path / catalog.WAITING / "admin/main.txt"      # свой ждущий блок: настоящих больше нет
-    waiting.parent.mkdir(parents=True)
-    waiting.write_text("### adm.main.zz-wait — ждущий\n> /start\n+ send #2\nx\n", encoding="utf-8")
     return tmp_path
 
 
 def _files() -> list[pathlib.Path]:
-    return sorted(p for name in catalog.FILES for top in (catalog.HERE, catalog.HERE / catalog.WAITING)
-                  for p in (top / name).glob("*.txt"))
+    return sorted(p for name in catalog.FILES for p in (catalog.HERE / name).glob("*.txt"))
 
 
 def test_the_reference_set_is_4_2_without_reserve_but_the_declared_difference():
@@ -43,10 +39,10 @@ def test_the_reference_set_is_4_2_without_reserve_but_the_declared_difference():
     assert added <= scenarios.covered(), "новый экран без сценария"
 
 
-def test_every_reference_stands_where_its_scenario_says():
+def test_every_reference_has_a_scenario_and_every_scenario_a_reference():
     covered = scenarios.covered()
     assert covered <= {sid for name in catalog.FILES for sid in catalog.load(name)}, "сценарий без эталона"
-    assert [p for name in catalog.FILES for p in catalog.misplaced(name, covered)] == []
+    assert [p for name in catalog.FILES for p in catalog.lost(name, covered)] == []
 
 
 def test_every_reference_file_belongs_to_a_section_and_is_well_formed():
@@ -125,16 +121,16 @@ def _all(folder: pathlib.Path) -> dict[str, bytes]:
     return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*.txt")}
 
 
-def _first(folder: pathlib.Path, name: str, *, waiting: bool = False) -> tuple[str, str]:
-    sid, (_, block) = next(iter(catalog.part(name, waiting=waiting, folder=folder).items()))
+def _first(folder: pathlib.Path, name: str) -> tuple[str, str]:
+    sid, (_, block) = next(iter(catalog.load(name, folder).items()))
     return sid, block
 
 
 def test_a_mismatch_fails_with_a_diff_and_leaves_the_files(folder, monkeypatch):
     monkeypatch.delenv(catalog.UPDATE_ENV, raising=False)
     before = _all(folder)
-    for name, waiting in (("client", False), ("admin", True)):
-        sid, block = _first(folder, name, waiting=waiting)
+    for name in ("client", "admin"):
+        sid, block = _first(folder, name)
         catalog.check(name, {sid: block}, folder)
         with pytest.raises(AssertionError, match=r"(?s)разошлись.*\+ПРАВКА"):
             catalog.check(name, {sid: block + "ПРАВКА\n"}, folder)
@@ -157,23 +153,6 @@ def test_update_rewrites_only_the_named_blocks_of_their_sections(folder, monkeyp
     assert {k: v for k, v in got.items() if k in want and k != sid} == {k: v for k, v in want.items() if k != sid}
 
 
-def test_update_moves_a_waiting_block_to_the_file_of_its_section(tmp_path, monkeypatch):
-    """На своих файлах, а не на настоящих: ждущих блоков со временем не останется."""
-    monkeypatch.setenv(catalog.UPDATE_ENV, "1")
-    (tmp_path / "client").mkdir()
-    before, after = tmp_path / catalog.WAITING / "client/guide.txt", tmp_path / "client/guide.txt"
-    before.parent.mkdir(parents=True)
-    blocks = {sid: f"### {sid} — x\n> /start\n+ send #2\n{sid}\n" for sid in ("cl.guide.a", "cl.help", "cl.guide.b")}
-    before.write_text("\n".join(blocks.values()), encoding="utf-8")
-    catalog.check("client", {"cl.help": blocks["cl.help"]}, tmp_path)
-    assert list(catalog.part("client", waiting=False, folder=tmp_path)) == ["cl.help"]
-    assert list(catalog.part("client", waiting=True, folder=tmp_path)) == ["cl.guide.a", "cl.guide.b"]
-    assert catalog.misplaced("client", {"cl.help"}, tmp_path) == []
-    catalog.check("client", {sid: blocks[sid] for sid in ("cl.guide.a", "cl.guide.b")}, tmp_path)
-    assert not before.exists(), "ждущих нет — файл остался пустым"
-    assert {sid: b for sid, (_, b) in catalog.parse(after.read_text(encoding="utf-8")).items()} == blocks
-
-
 def test_update_needs_exactly_one(folder, monkeypatch):
     monkeypatch.setenv(catalog.UPDATE_ENV, "yes")
     sid, block = _first(folder, "guest")
@@ -186,11 +165,8 @@ def test_an_id_of_another_role_is_refused(folder):
         catalog.check("guest", {"cl.x": "### cl.x — x\n> /start\n"}, folder)
 
 
-def test_a_lost_scenario_and_a_block_not_moved_are_both_seen(folder):
+def test_a_lost_scenario_is_seen(folder):
     covered = scenarios.covered()
-    live, _ = _first(folder, "client")
-    waiting, _ = _first(folder, "admin", waiting=True)
-    lost = catalog.misplaced("client", covered - {live}, folder)
-    late = catalog.misplaced("admin", covered | {waiting}, folder)
-    assert len(lost) == len(late) == 1
-    assert lost[0].startswith(f"{live}: ") and late[0].startswith(f"{waiting}: ") and lost[0].split(": ")[1] != late[0].split(": ")[1]
+    sid, _ = _first(folder, "client")
+    found = catalog.lost("client", covered - {sid}, folder)
+    assert len(found) == 1 and found[0].startswith(f"{sid}: ")

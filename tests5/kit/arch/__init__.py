@@ -23,7 +23,7 @@
 from __future__ import annotations
 
 from .paths import (CYRILLIC, PKG, ROOT, _is_module, _is_product, _relative, data_lines, group_of, module_name,
-                    module_of, package_of, planted, product_trees, suite_trees)
+                    module_of, package_of, parsed, planted, product_trees, suite_trees)
 from .syntax import _arg, _call_name, _import_time, _is_type_checking, _literal, last_name, module_level
 from .parts import (AGENT_FLAT, ASSEMBLY, ASSEMBLY_EXECUTORS, CLOSED, CONTRACT, CORE_SHARED_CONTRACT, HEAVY_COMMON,
                     MODULE_PARTS, NO_HEAVY_COMMON, NOT_MODULES, OWN_PACKAGES, RULES, STDLIB, THIRD_PARTY, _private, breaks, contract_problem, foreign_private,
@@ -41,7 +41,7 @@ from . import evcatalog, reasons, sqlscan, statekeys
 
 __all__ = [
     "CYRILLIC", "PKG", "ROOT", "_is_module", "_is_product", "_relative", "data_lines", "group_of", "module_name",
-    "module_of", "package_of", "planted", "product_trees", "suite_trees",
+    "module_of", "package_of", "parsed", "planted", "product_trees", "suite_trees",
     "_arg", "_call_name", "_import_time", "_is_type_checking", "_literal", "last_name", "module_level",
     "AGENT_FLAT", "ASSEMBLY", "ASSEMBLY_EXECUTORS", "CLOSED", "CONTRACT", "CORE_SHARED_CONTRACT", "HEAVY_COMMON",
     "MODULE_PARTS", "NO_HEAVY_COMMON", "NOT_MODULES",

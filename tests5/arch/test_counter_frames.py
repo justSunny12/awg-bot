@@ -15,6 +15,7 @@ import ast
 from pathlib import Path
 
 from awgbot.agent.kernel.db import Kernel
+from tests5.kit.arch import parsed
 
 ROOT = Path(__file__).resolve().parents[2] / "awgbot"
 # файл — почему он вправе назвать вид
@@ -56,7 +57,7 @@ def _kernel_note(call: ast.Call) -> bool:
 def _files(found) -> list[str]:
     out = []
     for p in sorted(ROOT.rglob("*.py")):
-        tree = ast.parse(p.read_text(encoding="utf-8"))
+        tree = parsed(p.read_text(encoding="utf-8"))
         if any(isinstance(n, ast.Call) and found(n) for n in ast.walk(tree)):
             out.append(p.relative_to(ROOT).as_posix())
     return out

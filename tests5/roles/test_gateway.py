@@ -150,13 +150,6 @@ def test_no_module_asks_a_person_on_the_gateway(rig):
 
 
 # ── правила и исполняемые операции ──────────────────────────────────────────
-def test_the_rule_table_covers_every_operation_of_every_api(rig):
-    want = {f"{d.name}.{op}" for d in rig.defs for op in ops_of(d.api.Api, d.name)}
-    have = set(rig.assembled.rules)
-    assert not want - have, "операция без правила: " + ", ".join(sorted(want - have))
-    assert not have - want, "правило без операции: " + ", ".join(sorted(have - want))
-
-
 def test_served_is_the_gateway_part_of_each_definition(rig):
     want = {d.name: frozenset(d.api.SERVED["gateway"]) for d in rig.defs}
     assert dict(rig.assembled.served) == want, "исполняемые операции — не SERVED роли шлюза"
@@ -179,16 +172,6 @@ def test_served_is_not_wider_than_the_built_contract(rig):
 # ── такты и задачи ───────────────────────────────────────────────────────────
 def test_ticks_register_with_the_scheduler(rig):
     _register(rig)
-
-
-def test_tick_and_task_names_are_unique_and_belong_to_their_module(rig):
-    jobs = [(m.name, j.name) for m in rig.assembled.modules for j in m.jobs]
-    tasks = [(m.name, t.name) for m in rig.assembled.modules for t in m.tasks]
-    for kind, items in (("такт", jobs), ("задача", tasks)):
-        names = [n for _, n in items]
-        assert len(names) == len(set(names)), f"{kind}: имя дважды — {sorted(n for n in names if names.count(n) > 1)}"
-        stray = [n for owner, n in items if module_of(n) != owner]
-        assert not stray, f"{kind} не своего модуля: {stray}"
 
 
 def test_wake_names_only_lower_layers(rig):

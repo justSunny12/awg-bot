@@ -26,7 +26,7 @@ import pytest
 
 from awgbot.agent.kernel import schema, state
 from awgbot.proto import owners
-from tests5.kit.arch import ROOT, data_lines
+from tests5.kit.arch import ROOT, data_lines, parsed
 
 SEAM = "awgbot/agent/kernel/state.py"
 FORMER = "server_state"                 # общая таблица состояния прежних выпусков: в базе её нет
@@ -40,7 +40,7 @@ _OWNER_TABLE = re.compile(r"\b(" + "|".join(sorted(state.table_names())) + r")\b
 
 def _code_strings(src: str) -> list[tuple[int, str]]:
     """Строки кода (без строк документации): (номер строки, значение)."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     docs = {id(n.body[0].value) for n in ast.walk(tree)
             if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.body
             and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
@@ -54,7 +54,7 @@ def names_the_table(src: str) -> list[int]:
 
 def takes_the_table_name(src: str) -> list[int]:
     """Строки, где из шва берут константу имени таблицы (`state.FALLBACK`, `from … import FALLBACK`)."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     aliases = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
                and n.module == "awgbot.agent.kernel" for a in n.names if a.name == "state"}
     out = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)

@@ -47,7 +47,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.arch import PKG
+from tests5.kit.arch import PKG, parsed
 
 
 AGENT = PKG / "agent"
@@ -108,7 +108,7 @@ def assembly_lines(src: str) -> list[str]:
     """Строки файла сборки без того, что называет модуль канала: строки его импорта — пустые,
     привязанные импортом имена, имена аргументов сборок модулей и равные им локальные имена вырезаны
     из остальных строк."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     lines = src.splitlines()
     _, spans = _passed(tree)
     raw = [ln.encode() for ln in lines]
@@ -120,7 +120,7 @@ def assembly_lines(src: str) -> list[str]:
 
 def wire_lines(src: str) -> list[str]:
     """Строки провода агента без импорта модуля канала и привязанных им имён; имена аргументов — как есть."""
-    return _without_channel_import(ast.parse(src), src.splitlines())
+    return _without_channel_import(parsed(src), src.splitlines())
 
 
 def _without_channel_import(tree: ast.AST, lines: list[str]) -> list[str]:

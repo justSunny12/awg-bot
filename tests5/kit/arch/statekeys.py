@@ -34,7 +34,7 @@ import ast
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
-from .paths import ROOT
+from .paths import ROOT, parsed
 
 # шов модуля: приёмник — атрибут `_state`, ключ — первым аргументом
 RECEIVERS = frozenset({"_state"})
@@ -156,7 +156,7 @@ class _Blind(NamedTuple):
 class Scan:
     def __init__(self, root: Path = ROOT) -> None:
         self.root = root
-        self.trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in product_files(root)}
+        self.trees = {p: parsed(p.read_text(encoding="utf-8")) for p in product_files(root)}
         self.local = {p: _const_assigns(t) for p, t in self.trees.items()}
         self.lists = {p: _collection_assigns(t) for p, t in self.trees.items()}
         self.aliases = {p: _alias_assigns(t) for p, t in self.trees.items()}

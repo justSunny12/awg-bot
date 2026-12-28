@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests5.kit.arch import parsed
+
 ROOT = Path(__file__).resolve().parents[2]
 HOME = "awgbot/core/os/netns.py"
 NAMES = frozenset({"setns", "unshare", "CLONE_NEWNET", "SO_BINDTODEVICE"})
@@ -53,7 +55,7 @@ def _scan() -> dict[str, list[str]]:
     for path in files:
         if "__pycache__" in path.parts:
             continue
-        hits = _hits(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        hits = _hits(parsed(path.read_text(encoding="utf-8")))
         if hits:
             out[path.relative_to(ROOT).as_posix()] = sorted(set(hits))
     return out

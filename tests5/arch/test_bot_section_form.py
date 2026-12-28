@@ -19,7 +19,7 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
-from tests5.kit.arch import ROOT, product_trees
+from tests5.kit.arch import ROOT, parsed, product_trees
 from tests5.kit.arch.sections import SHARED, Section, mods, screens_by_name, sections
 
 GONE = frozenset({"no_profile", "no_device", "no_slot_device", "no_slot"})
@@ -30,7 +30,7 @@ TARGETS = frozenset({"parts", "issue"})               # сборщики экр�
 def _files(s: Section) -> Iterator[tuple[str, Path, ast.Module]]:
     for kind, d in s.packs.items():
         for f in mods(d):
-            yield kind, f, ast.parse(f.read_text())
+            yield kind, f, parsed(f.read_text())
 
 
 def _imports(tree: ast.Module) -> Iterator[tuple[str, str]]:
@@ -76,7 +76,7 @@ def triad(root: Path) -> list[str]:
 def foreign_common(root: Path) -> list[str]:
     # импорты каждого файла продукта — одним проходом на все разделы (у дерева репозитория — общий разбор процесса)
     trees = product_trees() if root == ROOT else {
-        f.relative_to(root).as_posix(): ast.parse(f.read_text()) for f in sorted((root / "awgbot").rglob("*.py"))}
+        f.relative_to(root).as_posix(): parsed(f.read_text()) for f in sorted((root / "awgbot").rglob("*.py"))}
     found = [(root / rel, list(_imports(tree))) for rel, tree in trees.items()]
     out = []
     for s in sections(root):
@@ -94,7 +94,7 @@ def keyboards(root: Path) -> list[str]:
     out = []
     for s in sections(root):
         for f in mods(s.packs["k"]):
-            tree = ast.parse(f.read_text())
+            tree = parsed(f.read_text())
             for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
                 params = {a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs}
                 if f.stem in s.handlers and params & CONTEXT:
@@ -112,7 +112,7 @@ def gone_toasts(root: Path) -> list[str]:
         for f in mods(s.packs["h"]):
             if f.stem == "common":
                 continue
-            for n in ast.walk(ast.parse(f.read_text())):
+            for n in ast.walk(parsed(f.read_text())):
                 if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "Toast"
                         and n.attr in GONE):
                     out.append(f"{f.relative_to(root)}:{n.lineno}: Toast.{n.attr} вне common")

@@ -27,7 +27,7 @@ import tokenize
 
 import pytest
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 pytestmark = pytest.mark.unit
 
@@ -85,7 +85,7 @@ def _py_strings(path: pathlib.Path):
     """(строка-токен, номер строки) строковых литералов файла, кроме
     пропускаемых; части f-строк (FSTRING_MIDDLE) — тоже литералы."""
     src = path.read_text(encoding="utf-8")
-    skip = _skip_lines(ast.parse(src))
+    skip = _skip_lines(parsed(src))
     kinds = {tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
     sql = _is_sql(path)
     for tok in tokenize.generate_tokens(io.StringIO(src).readline):

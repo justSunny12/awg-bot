@@ -30,7 +30,6 @@ from typing import Any, Callable, Iterable
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.firewall import needs as firewall_needs
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Head, Iface
 from awgbot.agent.resolver import api as resolver_api
@@ -40,8 +39,8 @@ from awgbot.agent.slots.model import ChannelPorts, LinkFact
 from awgbot.core.fw.model import HostPut, HostSpec, HostState, SetLive
 from awgbot.core.host.model import Rivals
 from awgbot.core.unit.model import UnitState
-from awgbot.proto.errors import HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
+from tests5.kit.hostlog import HostLog
 
 MAIN, MOVING = "awg0", "awg1"
 SUBNET, MOVING_SUBNET = "10.8.1.0/24", "10.8.2.0/24"
@@ -59,17 +58,16 @@ def ports_of(spec: HostSpec) -> set[int]:
     return set(spec.tunnel_ssh_ports) or {spec.ssh_port}
 
 
-class Scene:
+class Scene(HostLog):
     """Служба хоста таблицы `inet awg_bot_guard`: отвечает из своего состояния, пишет журнал вызовов."""
 
     def __init__(self, clock: FakeClock) -> None:
+        super().__init__()
         self.clock = clock
         self.host = FakeHost()
         self.accepted: HostSpec | None = None
         self.rivals = Rivals(ufw=False, firewalld=False)
         self.nftables = UnitState("inactive", "disabled", "success")   # служба nftables, как после установки
-        self.fail: dict[str, HostRefusal] = {}
-        self.journal: list[tuple[str, dict[str, Any]]] = []
         h = self.host
         for op, fn in {
             "fw.host_put": self._put,
@@ -83,21 +81,6 @@ class Scene:
             h.answer_with(op, self._logged(op, fn))
 
     # ── обстановка ───────────────────────────────────────────────────────────
-    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def run(**args: Any) -> Any:
-            self.journal.append((op, dict(args)))
-            refusal = self.fail.get(op)
-            if refusal is not None:
-                raise HostRefused(refusal)
-            return fn(**args)
-        return run
-
-    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
-        self.fail[op] = HostRefusal(op=op, code=code, why=why, detail="DUMMY")          # type: ignore[arg-type]
-
-    def allow(self, op: str) -> None:
-        self.fail.pop(op, None)
-
     # ── операции ─────────────────────────────────────────────────────────────
     def _put(self, spec: HostSpec) -> HostPut:
         if spec == self.accepted:
@@ -118,9 +101,6 @@ class Scene:
         return SetLive(present=True, elems=tuple(getattr(live, field)) if field else ())
 
     # ── журнал ───────────────────────────────────────────────────────────────
-    def ops(self, prefix: str = "") -> list[str]:
-        return [op for op, _ in self.journal if op.startswith(prefix)]
-
     def puts(self) -> list[HostSpec]:
         """Спецификации, которые модуль просил принять, по порядку."""
         return [a["spec"] for op, a in self.journal if op == "fw.host_put"]
@@ -253,7 +233,6 @@ def filter_port(st: Stand) -> Any:
 def tick(st: Stand, name: str = "firewall.sync") -> Any:
     st.act_as(None)
     return st.tick(name)
-
 
 
 __all__ = ["ADMIN", "CHAT", "MAIN", "MOVING", "MOVING_SUBNET", "Names", "SUBNET", "Scene", "TERMINAL", "World",

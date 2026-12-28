@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from tests5.kit.arch import parsed
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,7 +80,7 @@ def _apt(value: object) -> bool:
 
 def py_misses(src: str) -> list[str]:
     """Строки `apt-get` кода, не разобранные как вызов с ожиданием замка."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     seen = _docstrings(tree)
     out = []
     for node in ast.walk(tree):

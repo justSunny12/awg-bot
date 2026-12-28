@@ -68,6 +68,7 @@ RULES = {
     "раздел римской цифрой": re.compile(r"(?<![\w.])(?:I{1,3}|IV|VI{0,3})\.\d"),
 }
 _RFC = re.compile(r"RFC\s*\d+")
+FILES_MIN = 2000                                # файлов в обходе; меньше — сторож смотрит не туда
 
 
 @functools.lru_cache(maxsize=1)
@@ -137,22 +138,27 @@ def scan_text(path: pathlib.Path, text: str):
     return out
 
 
-def _hits():
-    out = []
-    for f in _files():
+@functools.cache
+def _hits() -> tuple[tuple[str, int, str, str], ...]:
+    """Все отсылки дерева — один обход на процесс прогона: его спрашивают две проверки. Пустой обход — провал здесь,
+    а не «отсылок нет»."""
+    out: list[tuple[str, int, str, str]] = []
+    files = list(_files())
+    assert len(files) >= FILES_MIN, f"обход видит {len(files)} файлов — сторож смотрит не туда"
+    for f in files:
         try:
             text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
         rel = f.relative_to(REPO).as_posix()
         out += [(rel, no, name, frag) for no, name, frag in scan_text(f, text)]
-    return out
+    return tuple(out)
 
 
 def test_the_walk_sees_the_tree():
     """Сторож не зелёный по пустоте: каждый корень обхода на месте, файлов — тысячи."""
     assert all((REPO / name).exists() for name in ROOTS), [n for n in ROOTS if not (REPO / n).exists()]
-    assert sum(1 for _ in _files()) >= 2000, "обход видит подозрительно мало файлов"
+    assert sum(1 for _ in _files()) >= FILES_MIN, "обход видит подозрительно мало файлов"
 
 
 def test_the_tree_has_no_references_to_working_documents():

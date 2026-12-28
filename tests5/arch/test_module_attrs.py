@@ -15,6 +15,8 @@ import ast
 import sys
 from pathlib import Path
 
+from tests5.kit.arch import parsed
+
 
 ROOT = Path(__file__).resolve().parents[2]
 # признаки модуля, чьи имена по исходнику не перечислить: отдаёт имена лениво или подменяет себя
@@ -35,7 +37,7 @@ def _names(mod: str, cache: dict[str, set[str] | None]) -> set[str] | None:
         cache[mod] = None
         return None
     out: set[str] = set()
-    for top in ast.parse(src).body:
+    for top in parsed(src).body:
         for node in ast.walk(top) if isinstance(top, (ast.If, ast.Try)) else [top]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 out.add(node.name)
@@ -53,7 +55,7 @@ def _names(mod: str, cache: dict[str, set[str] | None]) -> set[str] | None:
 
 def _missing(path: Path, cache: dict[str, set[str] | None]) -> list[str]:
     bad: list[str] = []
-    for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for fn in ast.walk(parsed(path.read_text(encoding="utf-8"))):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         mods: dict[str, str] = {}
@@ -102,7 +104,7 @@ def test_the_walk_sees_modules_imported_inside_functions():
     seen = 0
     for top in ("awgbot", "tools"):
         for path in sorted((ROOT / top).rglob("*.py")):
-            for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            for fn in ast.walk(parsed(path.read_text(encoding="utf-8"))):
                 if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     seen += sum(1 for n in ast.walk(fn) if isinstance(n, ast.ImportFrom) and n.module
                                 and n.module.startswith("awgbot") and not n.level

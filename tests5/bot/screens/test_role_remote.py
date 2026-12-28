@@ -3,7 +3,7 @@
 `cli` с журналом действий роли, перезапуск на другом выпуске сохраняет базу, счёт кодов и пробелы службы хоста,
 файл адреса линка убитого процесса снимает мир.
 
-Функции, которые исполняет процесс роли, — в этом модуле (`run "tests5.bot.screens.test_role_remote:_имя"`).
+Функции, которые исполняет процесс роли, — в `_role_calls.py`: этот модуль роли импортировать дорого.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import os
 import stat
 import threading
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import AsyncIterator
 
 import pytest
 
@@ -21,7 +21,7 @@ from awgbot.agent.gw.channel.model import State
 from awgbot.agent.identity.model import BindingRef
 from awgbot.proto import release as own_release
 from awgbot.proto.errors import ApiError
-from tests5.bot.screens.kit import proc_role
+from tests5.bot.screens import _role_calls
 from tests5.bot.screens.kit.agent import LINE, VERSION
 from tests5.bot.screens.kit.clockfile import WorldClock
 from tests5.bot.screens.kit.host_gw import ANSWERS, HOST, GatewayHost
@@ -30,19 +30,8 @@ from tests5.bot.screens.kit.proc import RoleError
 from tests5.bot.screens.kit.remote import RemoteAgent, launch
 from tests5.bot.screens.kit.world_updates import Releases
 
-HERE = __name__
 NEW = "1.3.0"                        # выпуск роли в своём процессе: у процесса тестов — стенда (`VERSION`)
 ADDR, PORT = "192.0.2.1", 51820      # адрес линка, который слушает роль
-
-_held: list[Any] = []                # слушатели линка процесса роли: живут, пока жив процесс
-
-
-def _listen(addr: str, port: int) -> None:
-    _held.append(proc_role.current().links.listen(addr, port))
-
-
-def _info(text: str) -> None:
-    logging.getLogger("tests5.role").info(text)
 
 
 def _links(sockdir: str) -> Path:
@@ -120,14 +109,14 @@ async def test_a_restart_on_another_release_keeps_the_base_and_the_host_gaps(
 
 async def test_the_world_removes_the_link_file_of_a_killed_role(gateway):
     links = LinkDir(_links(os.path.dirname(gateway.path)))
-    gateway.proc.call("run", f"{HERE}:_listen", ADDR, PORT)
+    gateway.proc.call("run", f"{_role_calls.__name__}:listen", ADDR, PORT)
     gateway.kill()
     where = Path(links.path) / f"{ADDR}-{PORT}"
     assert stat.S_ISSOCK(os.stat(where).st_mode), "убитый процесс снял файл сам"
     fresh = await gateway.restart()
     try:
         assert links.listening() == []
-        fresh.proc.call("run", f"{HERE}:_listen", ADDR, PORT)       # адрес свободен для нового процесса
+        fresh.proc.call("run", f"{_role_calls.__name__}:listen", ADDR, PORT)       # адрес свободен для нового процесса
         assert links.listening() == [(ADDR, PORT)]
     finally:
         await fresh.down()
@@ -139,7 +128,7 @@ async def test_the_role_logs_at_the_level_of_the_test_process(gateway, caplog):
     fresh = await gateway.restart()
     try:
         assert fresh.job.log_level == logging.INFO
-        fresh.proc.call("run", f"{HERE}:_info", "DUMMY role info")
+        fresh.proc.call("run", f"{_role_calls.__name__}:info", "DUMMY role info")
         assert ("tests5.role", logging.INFO, "DUMMY role info") in [
             (r.name, r.levelno, r.getMessage()) for r in caplog.records]
     finally:

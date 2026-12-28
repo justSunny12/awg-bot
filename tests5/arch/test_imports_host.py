@@ -14,6 +14,7 @@ pickle и ctypes исполняют чужое; правка sys.path подме
 """
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import pytest
@@ -33,10 +34,15 @@ def _means(rel: str, hits: list[str]) -> set[str]:
     return {f"{rel}: {h.split(': ', 1)[1].split(' — ')[0].split(' ')[0]}" for h in hits}
 
 
+@functools.cache
 def _found() -> tuple[set[str], list[str]]:
+    """Средства хоста по дереву — один обход на процесс прогона (спрашивают две проверки, ответ только читают). Пустой
+    обход — провал здесь."""
     lines: set[str] = set()
     detail: list[str] = []
-    for p in _in_parts():
+    files = _in_parts()
+    assert files, "обход не видит ни одного файла частей — сторож смотрит не туда"
+    for p in files:
         rel = p.relative_to(ROOT).as_posix()
         hits = host_problems(module_name(p), p.read_text(encoding="utf-8"))
         lines |= _means(rel, hits)

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests5.kit.arch import PKG, ROOT
+from tests5.kit.arch import PKG, ROOT, parsed
 
 ERRORS = frozenset({"ApiError", "RemoteError"})
 RULE = "отказ busy — с данными литералом словаря и ключом \"why\""
@@ -42,7 +42,7 @@ def _has_why(call: ast.Call) -> bool:
 
 def bad_busy(src: str) -> list[str]:
     """«строка: исходник» каждого `busy` без `why` литералом."""
-    return [f"{c.lineno}: {ast.unparse(c)}" for c in _busy_calls(ast.parse(src)) if not _has_why(c)]
+    return [f"{c.lineno}: {ast.unparse(c)}" for c in _busy_calls(parsed(src)) if not _has_why(c)]
 
 
 def _files() -> list[Path]:
@@ -74,5 +74,5 @@ def test_the_guard_catches_a_busy_without_a_reason_and_spares_one_with_it(line, 
 
 def test_the_scan_has_something_to_check():
     """Сторож не пуст: вызовы `busy` в обходе находятся (иначе он зелёный по пустоте)."""
-    found = sum(len(_busy_calls(ast.parse(p.read_text(encoding="utf-8")))) for p in _files())
+    found = sum(len(_busy_calls(parsed(p.read_text(encoding="utf-8")))) for p in _files())
     assert found >= 3, f"обход видит {found} вызовов busy — сторож смотрит не туда"

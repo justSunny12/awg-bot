@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, NewType, get_origin
 
 from awgbot.proto import types as wire
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 TREES = ("awgbot/agent", "awgbot/bot")
 
@@ -34,7 +34,7 @@ def names() -> frozenset[str]:
 
 def declared(source: str, taken: frozenset[str]) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
-    for node in ast.parse(source).body:
+    for node in parsed(source).body:
         targets: list[ast.expr] = []
         if isinstance(node, ast.Assign):
             targets = list(node.targets)

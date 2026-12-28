@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ast
 
+from .paths import parsed
+
 
 # ── опасные средства хоста в новых модулях ──────────────────────────────────
 #
@@ -48,7 +50,7 @@ def host_problems(module: str, src: str) -> list[str]:
     `multiprocessing`, `pty`, `concurrent.futures.ProcessPoolExecutor`,
     `os.system|popen|exec*|spawn*|posix_spawn*|fork*`, `asyncio.create_subprocess_exec|shell`); `sqlite3` вне ядра агента и
     хранилищ; `ctypes`, `pickle`, `marshal`, `shelve`, `site`; запись в `sys.path`."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     os_names = {"os"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
                          for a in n.names if a.name == "os" and a.asname}
     sys_names = {"sys"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
@@ -115,7 +117,7 @@ def sqlite_use(src: str) -> tuple[list[int], list[int]]:
     """(строки, где модуль берёт `sqlite3`; строки, где он сам открывает базу —
     `sqlite3.connect` под любым псевдонимом, `from sqlite3 import connect`,
     `sqlite3.Connection(...)`)."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     takes: list[int] = []
     opens: list[int] = []
     names: set[str] = set()

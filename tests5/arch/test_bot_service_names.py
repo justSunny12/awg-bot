@@ -10,7 +10,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 BOT = ROOT / "awgbot" / "bot"
 NAMES = frozenset({"bot", "place"})
@@ -37,7 +37,7 @@ def found(tree: ast.Module, *, owner: bool) -> Iterator[int]:
 
 def test_only_the_registry_strips_the_service_names():
     bad = [f"{path.relative_to(ROOT)}:{line}" for path in sorted(BOT.rglob("*.py"))
-           for line in found(ast.parse(path.read_text(encoding="utf-8")), owner=path == OWNER)]
+           for line in found(parsed(path.read_text(encoding="utf-8")), owner=path == OWNER)]
     assert bad == []
 
 

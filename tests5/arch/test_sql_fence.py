@@ -34,8 +34,10 @@ f-строки; описания — нет): таблица — по месту
 """
 from __future__ import annotations
 
+import functools
 import pathlib
 import re
+from collections.abc import Callable, Iterable
 
 import pytest
 
@@ -117,19 +119,22 @@ def _zone_of(rel: str, zones: dict[str, str]) -> str | None:
     return next((z for z in zones if rel == z or (z.endswith("/") and rel.startswith(z))), None)
 
 
-def hits(code: str, names: frozenset[str] | set[str]) -> list[tuple[int, str]]:
+Literals = Iterable[tuple[int, str]]                   # (строка, текст) литералов файла — `sqlscan.literals`
+
+
+def table_places(literals: Literals, names: frozenset[str] | set[str]) -> list[tuple[int, str]]:
     """(строка, таблица) каждого литерала, где таблица из `names` стоит на месте таблицы."""
     out = []
-    for line, text in sqlscan.literals(code):
+    for line, text in literals:
         written, read = sqlscan.tables(text, need_sql=False)
         out.extend((line, t) for t in sorted((written | read) & set(names)))
     return out
 
 
-def column_hits(code: str) -> list[tuple[int, str]]:
+def column_places(literals: Literals) -> list[tuple[int, str]]:
     """(строка, колонка) каждого литерала со словом SQL и колонкой идентичности целым словом."""
     out = []
-    for line, text in sqlscan.literals(code):
+    for line, text in literals:
         if _SQL_WORD.search(text):
             out.extend((line, c) for c in sorted(set(_COL.findall(text))))
     return out
@@ -139,22 +144,31 @@ def _files(roots: tuple[str, ...]) -> list[pathlib.Path]:
     return [p for root in roots for p in sorted((REPO / root).rglob("*.py")) if "__pycache__" not in p.parts]
 
 
-def _scan(roots: tuple[str, ...], find) -> dict[tuple[str, str], list[int]]:
+@functools.cache
+def _read(root: str) -> tuple[tuple[str, tuple[tuple[int, str], ...]], ...]:
+    """(файл, его литералы) корня `root` — один обход на процесс прогона: его спрашивают шесть проверок. Пустой обход —
+    провал здесь, а не «запросов нет» у каждой из них."""
+    files = _files((root,))
+    assert files, f"в {root}/ нет ни одного файла — забор смотрит не туда"
+    return tuple((p.relative_to(REPO).as_posix(), tuple(sqlscan.literals(p.read_text(encoding="utf-8"))))
+                 for p in files)
+
+
+def _scan(roots: tuple[str, ...], find: Callable[[Literals], list[tuple[int, str]]]) -> dict[tuple[str, str], list[int]]:
     found: dict[tuple[str, str], list[int]] = {}
-    for path in _files(roots):
-        rel = path.relative_to(REPO).as_posix()
-        for line, name in find(path.read_text(encoding="utf-8")):
+    for rel, literals in (one for root in roots for one in _read(root)):
+        for line, name in find(literals):
             found.setdefault((rel, name), []).append(line)
     return found
 
 
 def scan_tables(reg: owners.Registry | None = None) -> dict[tuple[str, str], list[int]]:
     names = frozenset(fenced(reg))
-    return _scan(ROOTS, lambda code: hits(code, names))
+    return _scan(ROOTS, lambda literals: table_places(literals, names))
 
 
 def scan_columns() -> dict[tuple[str, str], list[int]]:
-    return _scan(ID_ROOTS, column_hits)
+    return _scan(ID_ROOTS, column_places)
 
 
 def _allowed(rel: str, table: str, owner_of: dict[str, str]) -> bool:
@@ -267,16 +281,15 @@ BOT = "awgbot/bot/"
 BOT_STORE = "awgbot/bot/store/"
 
 
-def bot_queries(code: str) -> list[int]:
+def bot_queries(literals: Literals) -> list[int]:
     """Строки литералов со словом SQL и таблицей на месте таблицы — любой, не только реестра."""
-    return [line for line, text in sqlscan.literals(code) if any(sqlscan.tables(text))]
+    return [line for line, text in literals if any(sqlscan.tables(text))]
 
 
 def scan_bot() -> dict[str, list[int]]:
     found: dict[str, list[int]] = {}
-    for path in _files(("awgbot/bot",)):
-        rel = path.relative_to(REPO).as_posix()
-        lines = bot_queries(path.read_text(encoding="utf-8"))
+    for rel, literals in _read("awgbot"):
+        lines = bot_queries(literals) if rel.startswith(BOT) else []
         if lines:
             found[rel] = lines
     return found
@@ -300,8 +313,8 @@ def test_a_planted_bot_query_outside_its_store_fails_the_fence():
     assert bot_problems({**found, "awgbot/bot/show.py": [7]}) == [
         "awgbot/bot/show.py:7: SQL в коде бота мимо его хранилища — запрос к своей базе пишется в awgbot/bot/store/"]
     assert bot_problems({**found, "awgbot/bot/zzstore.py": [2]}), "похожее имя — не хранилище"
-    assert bot_queries('con.execute("SELECT message_id FROM ui_nav WHERE chat_id = ?", (1,))\n') == [1]
-    assert bot_queries('x = "menu from the list"\n# SELECT * FROM ui_nav\n') == []
+    assert bot_queries(sqlscan.literals('con.execute("SELECT message_id FROM ui_nav WHERE chat_id = ?", (1,))\n')) == [1]
+    assert bot_queries(sqlscan.literals('x = "menu from the list"\n# SELECT * FROM ui_nav\n')) == []
     owner_of = {"clients": "agent.users"}
     assert problems({("awgbot/bot/store/nav.py", "clients"): [1]}, {}, {}, owner_of), \
         "таблица агента в хранилище бота — находка, как прежде"
@@ -352,7 +365,7 @@ _T = frozenset({"client_quota", "clients", "st_mail", "client_pause", "devices"}
     ('msg = "clients from the pool"\n', []),
 ])
 def test_the_scan_sees_table_places_and_not_mentions(code, want):
-    assert [t for _l, t in hits(code, _T)] == want, code
+    assert [t for _l, t in table_places(sqlscan.literals(code), _T)] == want, code
 
 
 @pytest.mark.parametrize("code, want", [
@@ -371,7 +384,7 @@ def test_the_scan_sees_table_places_and_not_mentions(code, want):
     ('q = "SELECT friend_tg_id, holder_tg_id FROM v"\n', []),
 ])
 def test_the_scan_sees_identity_columns_in_sql_and_not_model_fields(code, want):
-    assert [c for _l, c in column_hits(code)] == want, code
+    assert [c for _l, c in column_places(sqlscan.literals(code))] == want, code
 
 
 def test_a_planted_query_outside_a_store_fails_the_fence():

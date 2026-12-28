@@ -36,7 +36,7 @@ from typing import get_args
 import pytest
 
 from awgbot.core.model import Warn, Why
-from tests5.kit.arch import PKG, ROOT
+from tests5.kit.arch import PKG, ROOT, parsed
 
 # Скрипт сюда — одной строкой: дальше сторож судит его теми же правилами.
 SCRIPTS = (
@@ -477,7 +477,7 @@ def host_named(src: str) -> set[str]:
     """Коды исхода, которые служба хоста называет литералом: первый аргумент `HOST_NAMERS`, значение
     `why=` любого вызова, правая часть присваивания с типом `Why`/`Warn`. Прочие строки — не источник."""
     out: set[str] = set()
-    for node in ast.walk(ast.parse(src)):
+    for node in ast.walk(parsed(src)):
         if isinstance(node, ast.Call):
             f = node.func
             name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""

@@ -34,19 +34,17 @@
 from __future__ import annotations
 
 import base64
-import importlib
 import json
 import os
 import zlib
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
 from awgbot.agent.gw.host.model import Env, Link, Plumbing, Probe, Reasserted, Stale, Uplink
-from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.gwchan.link import feeds_hash
 from awgbot.core.dns.model import Upstream
@@ -55,8 +53,10 @@ from awgbot.core.iface.model import LinkAddrs
 from awgbot.core.job.model import Job, Started
 from awgbot.core.lan.model import Listener, ListsState, ResolverBind
 from awgbot.core.model import Ran
-from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
+from tests5.kit.hostlog import refusal
+
+from .._scene import GwScene, check, env_read, handler, host_side, server_word, watch_tx
 
 JOB = "0123456789abcdef"
 LAN4 = "192.168.50.0/24"
@@ -65,10 +65,6 @@ LAN_IF = "eth0"
 RESOLVER = "10.8.0.1"
 DOMAINS = "a.example.org\nb.example.org\n"
 NETS = "198.51.100.0/24\n203.0.113.0/24\n"
-
-
-def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
-    return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))     # type: ignore[arg-type]
 
 
 def zblob(domains: str = DOMAINS, nets: str = NETS) -> str:
@@ -81,10 +77,6 @@ def lists_word(domains: str = DOMAINS, nets: str = NETS, *, hash_: str | None = 
     return kinds.parse("server", body).body
 
 
-def server_word(kind: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
-    return kinds.parse("server", {"t": kind, **body}).body                       # type: ignore[arg-type]
-
-
 def moment(at: datetime) -> str:
     from awgbot.agent.kernel.clock import STORE_TZ
     return at.astimezone(STORE_TZ).isoformat(timespec="seconds")
@@ -94,10 +86,11 @@ def at_of(value: str | None) -> datetime | None:
     return None if value is None else datetime.fromisoformat(value)
 
 
-class Scene:
+class Scene(GwScene):
     """Хост шлюза для VPN-транзита: помощник списков, каталог фидов, резолвер, таблица `awg_lan`; канал и обвязка."""
 
     def __init__(self, clock: FakeClock, *, lan_mode: bool = True, online: bool = True) -> None:
+        super().__init__()
         self.clock = clock
         self.host = FakeHost()
         self.lan_mode = lan_mode
@@ -120,10 +113,6 @@ class Scene:
         self.addr_on = LAN_IF                                # интерфейс, на котором сейчас адрес шлюза в локальной сети
         self.lan_addrs: tuple[str, ...] = (LAN_ADDR + "/24",)  # адреса на нём (пусто — адрес ещё не пришёл)
         self.lan_table = True                               # таблица `awg_lan` на месте
-        self.fail: dict[str, HostRefused] = {}
-        self.journal: list[tuple[str, dict[str, Any]]] = []
-        self.in_tx: Callable[[], bool] | None = None        # «идёт ли транзакция базы» — тест ставит над стендом
-        self.under_tx: list[str] = []                       # вызовы службы хоста, сделанные внутри транзакции
         h = self.host
         for op, fn in {
             "lan.lists_refresh": self._refresh,
@@ -158,23 +147,6 @@ class Scene:
         c.answer_with("retry_due", lambda delivery: False)
 
     # ── обстановка ───────────────────────────────────────────────────────────
-    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def run(**args: Any) -> Any:
-            self.journal.append((op, dict(args)))
-            if self.in_tx is not None and self.in_tx():
-                self.under_tx.append(op)
-            err = self.fail.get(op)
-            if err is not None:
-                raise err
-            return fn(**args)
-        return run
-
-    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
-        self.fail[op] = refusal(op, code, why)
-
-    def allow(self, op: str) -> None:
-        self.fail.pop(op, None)
-
     def _env(self) -> Env:
         return Env(client_subnet="10.8.0.0/24", link_if="awg-gw", admin_ips=("10.8.0.2",),       # type: ignore[arg-type]
                    lan_mode=self.lan_mode, lan_subnets=(LAN4,) if self.lan_mode else (),           # type: ignore[arg-type]
@@ -217,18 +189,6 @@ class Scene:
     def stats(self, sent: int, failed: int) -> None:
         self.upstreams = (Upstream(addr="10.9.1.1", port=53, sent=sent, failed=failed),)   # type: ignore[arg-type]
 
-    # ── журнал ───────────────────────────────────────────────────────────────
-    def ops(self) -> list[str]:
-        return [op for op, _ in self.journal]
-
-    def said(self, kind: str) -> list[Mapping[str, Any]]:
-        """Тела слов `kind`, ушедших серверу (`send` или `queue`), — разобранные словарём стороны шлюза."""
-        out: list[Mapping[str, Any]] = []
-        for call in self.channel.calls:
-            if call.op in ("send", "queue") and call.args["kind"] == kind:
-                out.append(kinds.parse("gateway", {"t": kind, **dict(call.args["body"])}).body)
-        return out
-
 
 def probe(scene: Scene | None = None, *, lan_if: str | None = LAN_IF, lan_fail: str | None = "",
           holder: tuple[str, str | None] | None = None) -> Probe:
@@ -240,10 +200,7 @@ def probe(scene: Scene | None = None, *, lan_if: str | None = LAN_IF, lan_fail: 
     if scene is None:
         env = Scene(FakeClock())._env()
     else:
-        try:
-            env = scene.gw_host.env()
-        except (HostRefused, ApiError):
-            env = None
+        env = env_read(scene.gw_host)
     link = Link(up=True, alive=True, handshake="fresh", rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
                 peer="203.0.113.10", month="2026-01", month_rx=0, month_tx=0,                          # type: ignore[arg-type]
                 at="2026-01-15T12:00:00+03:00", handshake_at="2026-01-15T12:00:00+03:00")                                                  # type: ignore[arg-type]
@@ -256,10 +213,6 @@ def probe(scene: Scene | None = None, *, lan_if: str | None = LAN_IF, lan_fail: 
     return Probe(link=link, uplink=uplink, table=None, plumbing=plumbing, checks=(), stale=Stale(), env=env, peer=None)
 
 
-def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:
-    return importlib.import_module(pkg + "._host.core").Core(client, monotonic=clock.monotonic)
-
-
 def lan_stand(tmp_path: str | Path, scene: Scene | None = None, *,
               clock: FakeClock | None = None) -> tuple[Stand, Scene, Any]:
     """Модуль `gw.lan` своей сборкой над `Scene` и его часть канала (`serves.Part`)."""
@@ -269,26 +222,9 @@ def lan_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     scene = scene or Scene(clock)
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(lan_build.build, "gw.lan", tmp_path, role="gateway", clock=clock,
-               host=_host_side("awgbot.agent.gw.lan", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel,
+               host=host_side("awgbot.agent.gw.lan", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel,
                monotonic=clock.monotonic)
     return st, scene, lan_serves.Part(st.api)
-
-
-def watch_tx(st: Stand, scene: Scene) -> None:
-    """Отмечать вызовы службы хоста, сделанные внутри транзакции базы потока (глубина транзакции ядра)."""
-    scene.in_tx = lambda: getattr(st.kernel._txl, "depth", 0) > 0                   # noqa: SLF001
-
-
-def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
-    words = part.words()
-    assert kind in words, f"часть gw.lan не разбирает слово {kind!r} (разбирает {sorted(words)})"
-    return words[kind]                                                              # type: ignore[no-any-return]
-
-
-def check(checks: tuple[Any, ...], code: str) -> Any:
-    found = [c for c in checks if c.code == code]
-    assert found, f"проверки {code!r} нет среди {[c.code for c in checks]}"
-    return found[0]
 
 
 __all__ = ["DOMAINS", "JOB", "LAN4", "LAN_ADDR", "LAN_IF", "NETS", "RESOLVER", "Scene", "at_of", "check", "handler",

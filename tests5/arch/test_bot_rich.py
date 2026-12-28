@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 BOT = ROOT / "awgbot" / "bot"
 HOME = "tg/rich.py"
@@ -37,7 +37,7 @@ def _builds(tree: ast.Module) -> Iterator[int]:
 
 def test_only_one_module_gives_telegram_a_rich_body():
     seen = {str(p.relative_to(BOT)) for p in sorted(BOT.rglob("*.py"))
-            if any(_builds(ast.parse(p.read_text(encoding="utf-8"))))}
+            if any(_builds(parsed(p.read_text(encoding="utf-8"))))}
     assert seen == {HOME}
 
 
@@ -60,7 +60,7 @@ def _plain(tree: ast.Module) -> Iterator[int]:
 
 def test_a_plain_message_goes_around_the_common_sending_only_where_it_is_named():
     seen = {rel for p in sorted(BOT.rglob("*.py")) if not (rel := str(p.relative_to(BOT))).startswith("tg/")
-            and any(_plain(ast.parse(p.read_text(encoding="utf-8"))))}
+            and any(_plain(parsed(p.read_text(encoding="utf-8"))))}
     assert seen == set(PLAIN)
 
 

@@ -27,12 +27,12 @@ from __future__ import annotations
 
 import os
 import threading
-import time
 from typing import Any, Callable, Final, Protocol
 
 from awgbot.agent.wire.gwchan import kinds
 from awgbot.agent.wire.sockconn import TooLong
-from tests5.kit import FakeClock
+from tests5.kit import FakeClock, taskrun
+from tests5.kit.taskrun import TaskRun
 
 from ._gw import Gw
 
@@ -378,34 +378,21 @@ class GwConn:
 
 # ── долгая задача слушателя в потоке теста ───────────────────────────────────
 
-class Runner:
-    """Долгая задача `slots.channel`, запущенная тестом в своём потоке (как её запускает ядро)."""
+class Runner(TaskRun):
+    """Долгая задача `slots.channel` в своём потоке; `owner` — чей стенд, `test` — чей тест (`start`)."""
 
     def __init__(self, task: Any, owner: Any = None) -> None:
-        self.task = task
         self.owner = owner
         self.test = _current_test()
-        self.stop = threading.Event()
-        self.error: BaseException | None = None
-        self.thread = threading.Thread(target=self._body, name=task.name, daemon=True)
-        self.thread.start()
-
-    def _body(self) -> None:
-        try:
-            self.task.run(self.stop)
-        except BaseException as e:            # noqa: BLE001 — сбой задачи — провал теста на остановке
-            self.error = e
+        super().__init__(task)
 
     def halt(self, timeout: float | None = None) -> bool:
-        """Остановка процесса, как у ядра: `stop`, побудка задачи (`Task.wake`) и ожидание не дольше `timeout` (по
-        умолчанию — срок остановки ядра)."""
-        from awgbot.agent.kernel.sched import TASK_STOP_S
+        """Остановка процесса, как у ядра: `stop`, побудка задачи (`Task.wake`) и ожидание (`TaskRun.halt`)."""
         self.stop.set()
         wake = getattr(self.task, "wake", None)
         if wake is not None:
             wake()
-        self.thread.join(TASK_STOP_S if timeout is None else timeout)
-        return not self.thread.is_alive()
+        return super().halt(timeout)
 
 
 _RUNNING: list[Runner] = []                    # слушатели, запущенные стендами (их останавливает следующий тест)
@@ -429,13 +416,7 @@ def start(task: Any, owner: Any, same: Callable[[Any], bool]) -> Runner:
 
 
 def wait(cond: Callable[[], Any], timeout: float = FACT_S) -> Any:
-    """Значение `cond()`, как только оно истинно (сервер разбирает слово в своём потоке); не дождались — последнее."""
-    end = time.monotonic() + timeout
-    value = cond()
-    while not value and time.monotonic() < end:
-        time.sleep(0.005)
-        value = cond()
-    return value
+    return taskrun.wait(cond, timeout)
 
 
 __all__ = ["End", "FACT_S", "GwConn", "Pipe", "Runner", "ServerEnd", "STEP_S", "WAIT_S", "Wire", "start", "wait"]

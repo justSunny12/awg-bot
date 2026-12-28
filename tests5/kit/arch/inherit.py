@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import ast
 import builtins
+import functools
 from pathlib import Path
 from typing import NamedTuple
 
-from .paths import ROOT, _relative, package_of
+from .paths import ROOT, _relative, package_of, parsed
 
 
 # ── наследование — только типы данных и исключения ──────────────────────────
@@ -45,8 +46,14 @@ class _Classes(NamedTuple):
 
 
 def _classes_of(path: Path, src: str | None, root: Path) -> _Classes:
-    tree = ast.parse(src if src is not None else path.read_text(encoding="utf-8"))
-    pkg = package_of(path, root)
+    return _classes(src if src is not None else path.read_text(encoding="utf-8"), package_of(path, root))
+
+
+@functools.cache
+def _classes(src: str, pkg: str) -> _Classes:
+    """Память — по тексту: предка каждого класса ищут в его модуле, и общие модули спрашивают сотни раз. Ответ только
+    читают."""
+    tree = parsed(src)
     local = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
     imported: dict[str, tuple[str, str]] = {}
     for n in ast.walk(tree):
@@ -99,7 +106,7 @@ def inherit_problems(path: Path, src: str | None = None, *, root: Path = ROOT) -
     text = src if src is not None else path.read_text(encoding="utf-8")
     ctx = _classes_of(path, text, root)
     out: list[str] = []
-    for node in ast.walk(ast.parse(text)):
+    for node in ast.walk(parsed(text)):
         if not isinstance(node, ast.ClassDef):
             continue
         for b in node.bases:

@@ -18,6 +18,8 @@ from typing import Iterator
 
 import pytest
 
+from tests5.kit.arch import parsed
+
 pytestmark = pytest.mark.unit
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -65,7 +67,7 @@ def _at(node: ast.AST) -> tuple[int, int]:
 
 def findings(text: str, name: str = "<образец>") -> list[str]:
     """Чтения плана без опроса перед ними — строками `файл:строка`."""
-    tree = ast.parse(text)
+    tree = parsed(text)
     out: list[str] = []
     for scope in [tree, *(n for n in ast.walk(tree) if isinstance(n, _SCOPES))]:
         nodes = list(_own(scope))

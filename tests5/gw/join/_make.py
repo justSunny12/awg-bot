@@ -64,12 +64,14 @@ from awgbot.agent.kernel.clock import STORE_TZ
 from awgbot.agent.kernel.db import Kernel
 from awgbot.agent.kernel.wiring import Bind, Built
 from awgbot.agent.wire import envelope, sas
-from awgbot.agent.wire.gwchan import jointoken, kinds
+from awgbot.agent.wire.gwchan import jointoken
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.agent.wire.token import Obf
 from awgbot.proto.errors import ApiError
 from awgbot.proto.release import LINE
 from tests5.kit import FakeClock, Stand, stand
+
+from .._scene import said, server_word
 
 NAME = "gw.join"
 FINISH = "gw.join.finish"
@@ -119,10 +121,6 @@ def command(clock: FakeClock, **kw: Any) -> str:
 
 def b64(raw: bytes) -> str:
     return base64.b64encode(raw).decode()
-
-
-def server_word(kind: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
-    return kinds.parse("server", {"t": kind, **body}).body
 
 
 class ServerSide:
@@ -239,11 +237,7 @@ class Scene:
         return Applied(state="ok", changed=("CLIENT_SUBNET",), how="restarted")
 
     def said(self, kind: str) -> list[Mapping[str, Any]]:
-        out: list[Mapping[str, Any]] = []
-        for call in self.channel.calls:
-            if call.op in ("send", "queue") and call.args["kind"] == kind:
-                out.append(kinds.parse("gateway", {"t": kind, **dict(call.args["body"])}).body)
-        return out
+        return said(self.channel, kind)
 
 
 class _Past:

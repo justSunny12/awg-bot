@@ -30,7 +30,7 @@ from typing import Optional
 
 import pytest
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 pytestmark = pytest.mark.unit
 
@@ -115,7 +115,7 @@ def _module_consts(tree: ast.Module) -> dict[str, float]:
 
 @functools.cache
 def _file_consts(path: pathlib.Path) -> dict[str, float]:
-    return _module_consts(ast.parse(path.read_text(encoding="utf-8")))
+    return _module_consts(parsed(path.read_text(encoding="utf-8")))
 
 
 def _imported_consts(tree: ast.Module, root: pathlib.Path = REPO) -> dict[str, float]:
@@ -191,7 +191,7 @@ def _py_hits(path: pathlib.Path, rel: str, root: pathlib.Path = REPO):
     беды, число|None). Пустой список — файл чист. Импорты констант разрешаются
     по дереву `root`."""
     src = path.read_text(encoding="utf-8")
-    tree = ast.parse(src)
+    tree = parsed(src)
     # своё имя модуля перекрывает взятое импортом — как при исполнении, где позднее присваивание побеждает
     consts = {**_imported_consts(tree, root), **_module_consts(tree)}
     lines = src.splitlines()
@@ -224,11 +224,11 @@ def _py_hits(path: pathlib.Path, rel: str, root: pathlib.Path = REPO):
     return out
 
 
+@functools.cache
 def _all_py_hits():
-    out = []
-    for path in PY_FILES:
-        out += _py_hits(path, path.relative_to(REPO).as_posix())
-    return out
+    """Находки по всему Python — один обход на процесс прогона (спрашивают две проверки). Пустой обход — провал здесь."""
+    assert PY_FILES, "обход не видит ни одного файла — сторож смотрит не туда"
+    return tuple(hit for path in PY_FILES for hit in _py_hits(path, path.relative_to(REPO).as_posix()))
 
 
 def _py_allowed(rel: str, name: str, line: str) -> bool:
@@ -238,7 +238,7 @@ def _py_allowed(rel: str, name: str, line: str) -> bool:
 def test_the_walk_sees_the_files_and_the_calls():
     """Сторож не зелёный по пустоте: файлов — сотни, вызовов наружу среди них — десятки."""
     assert len(PY_FILES) >= 800 and len(SH_FILES) >= 10, (len(PY_FILES), len(SH_FILES))
-    calls = sum(1 for p in PY_FILES for c, _ in _calls(ast.parse(p.read_text(encoding="utf-8")))
+    calls = sum(1 for p in PY_FILES for c, _ in _calls(parsed(p.read_text(encoding="utf-8")))
                 if _callee(c) in NET_CALLS)
     assert calls >= 8, f"вызовов наружу в обходе {calls}"
 

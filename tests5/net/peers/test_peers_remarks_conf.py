@@ -30,7 +30,7 @@ def test_an_unreadable_conf_carries_the_reason_and_the_named_path(tmp_path):
 
 def test_a_long_detail_is_capped(tmp_path):
     st, ports = _make.peers_stand(tmp_path)
-    ports.scene.fail["iface.conf_peers"] = _make.refused("iface.conf_peers", "failed", "exit", detail="x" * 500).refusal
+    ports.scene.fail["iface.conf_peers"] = _make.refused("iface.conf_peers", "failed", "exit", detail="x" * 500)
     assert _conf(st)[0]["detail"] == "x" * remarks.DETAIL_MAX
 
 

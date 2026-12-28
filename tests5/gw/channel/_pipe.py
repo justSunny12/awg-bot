@@ -22,10 +22,10 @@
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any, Callable, Final
 
-from tests5.kit import FakeClock
+from tests5.kit import FakeClock, taskrun
+from tests5.kit.taskrun import TaskRun
 
 WAIT_S: Final = 10.0                    # потолок ожидания соединения и строки по настоящим часам
 FACT_S: Final = 5.0                     # потолок ожидания факта, который приходит за миллисекунды
@@ -251,37 +251,11 @@ class Peer:
 
 # ── долгая задача в потоке теста ─────────────────────────────────────────────
 
-class Runner:
-    """Долгая задача `gw.channel.session`, запущенная тестом в своём потоке (как её запускает ядро)."""
-
-    def __init__(self, task: Any) -> None:
-        self.task = task
-        self.stop = threading.Event()
-        self.error: BaseException | None = None
-        self.thread = threading.Thread(target=self._body, name=getattr(task, "name", "task"), daemon=True)
-        self.thread.start()
-
-    def _body(self) -> None:
-        try:
-            self.task.run(self.stop)
-        except BaseException as e:            # noqa: BLE001 — сбой задачи — провал теста на остановке
-            self.error = e
-
-    def halt(self, timeout: float | None = None) -> bool:
-        from awgbot.agent.kernel.sched import TASK_STOP_S
-        self.stop.set()
-        self.thread.join(TASK_STOP_S if timeout is None else timeout)
-        return not self.thread.is_alive()
+Runner = TaskRun                               # `gw.channel.session`
 
 
 def wait(cond: Callable[[], Any], timeout: float = FACT_S) -> Any:
-    """Значение `cond()`, как только оно истинно (шлюз разбирает слово в своём потоке); не дождались — последнее."""
-    end = time.monotonic() + timeout
-    value = cond()
-    while not value and time.monotonic() < end:
-        time.sleep(0.005)
-        value = cond()
-    return value
+    return taskrun.wait(cond, timeout)
 
 
 __all__ = ["Conn", "FACT_S", "Net", "Peer", "Runner", "STEP_S", "WAIT_S", "wait"]

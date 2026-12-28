@@ -11,7 +11,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 from tests5.kit.arch.sections import ROLES, sections
 
 
@@ -31,7 +31,7 @@ def bare_reads(root: Path) -> list[str]:
     out = []
     files = sorted(f for s in sections(root) for f in s.packs["h"].glob("*.py"))
     for f in files:
-        for fn in ast.walk(ast.parse(f.read_text())):
+        for fn in ast.walk(parsed(f.read_text())):
             if not isinstance(fn, (ast.AsyncFunctionDef, ast.FunctionDef)):
                 continue
             args = fn.args.posonlyargs + fn.args.args

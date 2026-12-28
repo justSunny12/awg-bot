@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 import tests5.kit.arch as arch
-from tests5.kit.arch import PKG, ROOT, Place, counted_list_problems, imports, module_name
+from tests5.kit.arch import PKG, ROOT, Place, counted_list_problems, imports, module_name, parsed
 
 LIST = ROOT / "tests5" / "arch" / "bot_boundary.txt"
 WORDS = ("screen", "menu", "button", "keyboard", "message_id", "chat_id", "markup")
@@ -59,7 +59,7 @@ def _texts(tree: ast.AST) -> list[tuple[int, str]]:
 
 def show_words(src: str) -> list[tuple[int, str]]:
     """(строка, слово) каждого места со словом показа; место с двумя словами — два места."""
-    return [(line, w) for line, text in _texts(ast.parse(src)) for w in WORDS if w in text.lower()]
+    return [(line, w) for line, text in _texts(parsed(src)) for w in WORDS if w in text.lower()]
 
 
 def places(files: list[Path] | None = None, root: Path = ROOT) -> list[Place]:

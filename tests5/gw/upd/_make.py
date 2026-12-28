@@ -47,6 +47,8 @@ from awgbot.proto import release
 from awgbot.proto.errors import ApiError
 from tests5.kit import FakeClock, Stand, fake, release_as, stand
 
+from .._scene import server_word
+
 NAME = "gw.upd"
 TASK = "gw.upd.run"
 
@@ -62,10 +64,6 @@ WAIT_S = 10.0                                    # предел ожидания
 
 def bare(tag: str) -> str:
     return tag[1:] if tag.startswith("v") else tag
-
-
-def server_word(kind: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
-    return kinds.parse("server", {"t": kind, **body}).body                       # type: ignore[arg-type]
 
 
 def upd_word(uid: str = UPD_ID, target: str = TARGET, *, hold: bool = True,

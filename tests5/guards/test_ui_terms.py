@@ -12,13 +12,14 @@
 from __future__ import annotations
 
 import ast
+import functools
 import pathlib
 import re
 
 import pytest
 
 from tests5.guards.test_ui_terms_users import _is_sql, _strip_sql_comments
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 pytestmark = pytest.mark.unit
 
@@ -66,20 +67,20 @@ def _rel(path: pathlib.Path) -> str:
     return path.relative_to(REPO).as_posix()
 
 
-def _literals(path: pathlib.Path):
+@functools.cache
+def _literals(path: pathlib.Path) -> tuple[tuple[str, int], ...]:
     """(строка, номер) всех строковых литералов файла, кроме докстрингов;
-    части f-строк — тоже литералы."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    части f-строк — тоже литералы. Обходов скана четыре, файл читается один раз на процесс."""
+    tree = parsed(path.read_text(encoding="utf-8"))
     docs = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             body = node.body
             if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
                 docs.add(id(body[0].value))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
-            # SQL-комментарии в DDL хранилищ — комментарии кода, не текст для человека
-            yield (_strip_sql_comments(node.value) if _is_sql(path) else node.value), node.lineno
+    # SQL-комментарии в DDL хранилищ — комментарии кода, не текст для человека
+    return tuple((_strip_sql_comments(node.value) if _is_sql(path) else node.value, node.lineno) for node in ast.walk(tree)
+                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs)
 
 
 def _hits():

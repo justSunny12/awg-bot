@@ -35,7 +35,7 @@ import pytest
 
 from awgbot.agent import roles
 from awgbot.agent.kernel import schema
-from tests5.kit.arch import ROOT, data_lines
+from tests5.kit.arch import ROOT, data_lines, parsed
 
 HERE = Path(__file__).resolve().parent
 # Роли, чьи модули объявлены в `roles.defs`, и пол каждой.
@@ -155,7 +155,7 @@ DDL_FILES: dict[str, tuple[frozenset[str], str]] = _ddl_files(HERE / "schema_flo
 
 def ddl_literals(src: str) -> list[tuple[int, str]]:
     """(строка, оператор) каждого DDL в строковых литералах файла; докстринги — не код."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     docs = {id(n.body[0].value) for n in ast.walk(tree)
             if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
             and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}

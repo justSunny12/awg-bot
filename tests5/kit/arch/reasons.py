@@ -6,7 +6,8 @@ import functools
 import re
 from pathlib import Path
 
-from .paths import ROOT
+from .paths import ROOT, parsed
+from .syntax import _call_name
 
 WORD = re.compile(r"[a-z][a-z0-9_]*")
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -57,11 +58,6 @@ KNOWN_VALUES: dict[str, str] = {
     "hi": "верхний предел из аннотации типа",
     "self._v": "своя версия процесса",
 }
-
-
-def _call_name(node: ast.Call) -> str:
-    f = node.func
-    return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
 
 
 def _phrase(text: str) -> bool:
@@ -119,7 +115,7 @@ def _module_file(mod: str) -> Path | None:
 def _consts_of(mod: str) -> dict[str, list[object]]:
     """Константы модуля дерева, импортированные по имени: проверяются по месту определения."""
     f = _module_file(mod)
-    return _module_constants(ast.parse(f.read_text(encoding="utf-8"))) if f is not None else {}
+    return _module_constants(parsed(f.read_text(encoding="utf-8"))) if f is not None else {}
 
 
 def _os_text(node: ast.expr) -> bool:
@@ -487,7 +483,7 @@ def _data_names(scope: ast.AST, in_error_class: bool = False) -> set[str]:
 def bad_reasons(src: str, module: str | None = None) -> list[str]:
     """«строка: значение» каждой причины и каждого значения данных отказа не по
     правилу; `module` — имя модуля файла (исключение перевыпуска — только у errors)."""
-    tree = ast.parse(src)
+    tree = ast.parse(src)                    # своё дерево, не общее `parsed`: обход помечает узлы (`_seen`)
     scan = _Scan(tree, module)
     scan.visit(tree)
     return scan.out

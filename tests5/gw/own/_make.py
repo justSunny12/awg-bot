@@ -32,30 +32,26 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
 from awgbot.agent.gw.channel import api as channel_api
 from awgbot.agent.gw.channel.model import Server, State
 from awgbot.agent.gw.host import api as gw_host_api
-from awgbot.agent.gw.host.model import Env, Link, Plumbing, Probe, Reasserted, Stale, Uplink
-from awgbot.agent.kernel.host import HostRefused
+from awgbot.agent.gw.host.model import Env, Plumbing, Probe, Reasserted
 from awgbot.agent.wire.gwchan import kinds, ownlists
 from awgbot.core.job.model import Job, Started
 from awgbot.core.lan.model import DomainEdit, DomainItem, ListsState, OwnFiles, OwnLists
 from awgbot.core.model import Ran
-from awgbot.proto.errors import ApiError, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
+from tests5.kit.hostlog import refusal
+
+from .._scene import GwScene, handler, host_side, quiet_probe, server_now, watch_tx
 
 JOB_EDIT = "00000000000000e1"
 JOB_SYNC = "00000000000000e2"
 JOB_FILL = "00000000000000e3"
 GEN = "gen-1"
-
-
-def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
-    return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))     # type: ignore[arg-type]
 
 
 def print_of(vpn: dict[str, Any] | tuple[str, ...] | None, ru: dict[str, Any] | tuple[str, ...] | None) -> str:
@@ -69,11 +65,12 @@ EMPTY_PRINT = print_of((), ())
 ABSENT_PRINT = hashlib.sha256(b"-\0-\0").hexdigest()      # оба файла отсутствуют: «-» на месте каждого
 
 
-class Scene:
+class Scene(GwScene):
     """Хост шлюза для своих списков, канал и обвязка."""
 
     def __init__(self, *, lan_mode: bool = True, online: bool = True, standby: bool | None = True,
                  vpn: tuple[str, ...] = (), ru: tuple[str, ...] = ()) -> None:
+        super().__init__()
         self.host = FakeHost()
         self.lan_mode = lan_mode
         self.online = online
@@ -87,10 +84,6 @@ class Scene:
         self.warns: dict[str, tuple[str, ...]] = {}         # вид задания → предупреждения удачного исхода
         self.last: DomainEdit | None = None
         self.started: dict[str, str] = {}       # номер задания → вид
-        self.fail: dict[str, HostRefused] = {}
-        self.journal: list[tuple[str, dict[str, Any]]] = []
-        self.in_tx: Callable[[], bool] | None = None        # «идёт ли транзакция базы» — тест ставит над стендом
-        self.under_tx: list[str] = []                       # вызовы службы хоста и обвязки внутри транзакции
         h = self.host
         for op, fn in {
             "lan.domain_edit": self._edit,
@@ -134,36 +127,8 @@ class Scene:
                    peer_lan_nets=(), resolver="10.8.0.1", channel_port=8787)      # type: ignore[arg-type]
 
     def probe(self) -> Probe:
-        """Обход такта для шага монитора: строки юнита — то, что сейчас отвечает подставной `gw.host.env` (отказ —
-        обход их не прочитал, `None`); прочее модулю не нужно."""
-        try:
-            env: Env | None = self.gw_host.env()
-        except (HostRefused, ApiError):
-            env = None
-        link = Link(up=True, alive=True, handshake="fresh", rx=0, tx=0, addr="10.99.0.2/30",       # type: ignore[arg-type]
-                    peer=None, month="2026-01", month_rx=0, month_tx=0,                                # type: ignore[arg-type]
-                    at="2026-01-15T12:00:00+03:00", handshake_at="2026-01-15T12:00:00+03:00")          # type: ignore[arg-type]
-        uplink = Uplink(iface=None, handshake="absent", endpoint="", endpoint_is_ip=False, device="",
-                        rule=None, route=None)
-        return Probe(link=link, uplink=uplink, table=None, plumbing=self.gw_host.plumbing(), checks=(),
-                     stale=Stale(), env=env, peer=None)
-
-    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def run(**args: Any) -> Any:
-            self.journal.append((op, dict(args)))
-            if self.in_tx is not None and self.in_tx():
-                self.under_tx.append(op)
-            err = self.fail.get(op)
-            if err is not None:
-                raise err
-            return fn(**args)
-        return run
-
-    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
-        self.fail[op] = refusal(op, code, why)
-
-    def allow(self, op: str) -> None:
-        self.fail.pop(op, None)
+        """Обход такта для шага монитора; модулю из него нужны только строки юнита."""
+        return quiet_probe(self.gw_host)
 
     def _has(self, name: str) -> bool:
         return self.files and name not in self.absent
@@ -218,20 +183,6 @@ class Scene:
         return Job(id=id, kind=kind, ran=ran)                                       # type: ignore[arg-type]
 
     # ── журнал ───────────────────────────────────────────────────────────────
-    def ops(self) -> list[str]:
-        return [op for op, _ in self.journal]
-
-    def calls(self, op: str) -> list[dict[str, Any]]:
-        return [a for o, a in self.journal if o == op]
-
-    def said(self, kind: str) -> list[Mapping[str, Any]]:
-        """Тела слов `kind`, ушедших серверу (`send` или `queue`), — разобранные словарём стороны шлюза."""
-        out: list[Mapping[str, Any]] = []
-        for call in self.channel.calls:
-            if call.op in ("send", "queue") and call.args["kind"] == kind:
-                out.append(kinds.parse("gateway", {"t": kind, **dict(call.args["body"])}).body)
-        return out
-
     def events(self) -> list[tuple[str, int, str, str]]:
         """Все правки, ушедшие серверу: (run, номер, домен, вид)."""
         out: list[tuple[str, int, str, str]] = []
@@ -256,14 +207,6 @@ def own_set(items: Mapping[str, str], *, ver: int, upto: tuple[str, int], rej: t
     return kinds.parse("server", body).body                                       # type: ignore[arg-type]
 
 
-def server_now() -> Server:
-    return Server(role="active", standby=True, slot_name="gw-one", version=None, lan_virtual=())
-
-
-def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:
-    return importlib.import_module(pkg + "._host.core").Core(client, monotonic=clock.monotonic)
-
-
 def own_stand(tmp_path: str | Path, scene: Scene | None = None, *,
               clock: FakeClock | None = None) -> tuple[Stand, Scene, Any]:
     """Модуль `gw.own` своей сборкой над `Scene` и его часть канала (`serves.Part`)."""
@@ -273,7 +216,7 @@ def own_stand(tmp_path: str | Path, scene: Scene | None = None, *,
     clock = clock or FakeClock()
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(own_build.build, "gw.own", tmp_path, role="gateway", clock=clock,
-               host=_host_side("awgbot.agent.gw.own", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel)
+               host=host_side("awgbot.agent.gw.own", scene.host, clock), gwhost=scene.gw_host, channel=scene.channel)
     return st, scene, own_serves.Part(st.api)
 
 
@@ -282,21 +225,10 @@ def restart(st: Stand, scene: Scene) -> tuple[Any, Any]:
     его часть канала."""
     from awgbot.agent.gw.own import build as own_build
     from awgbot.agent.gw.own import serves as own_serves
-    made = own_build.build(st.base, host=_host_side("awgbot.agent.gw.own", scene.host, st.clock), gwhost=scene.gw_host,
+    made = own_build.build(st.base, host=host_side("awgbot.agent.gw.own", scene.host, st.clock), gwhost=scene.gw_host,
                            channel=scene.channel)
     built = made[0] if isinstance(made, tuple) else made
     return built.api, own_serves.Part(built.api)
-
-
-def watch_tx(st: Stand, scene: Scene) -> None:
-    """Отмечать вызовы службы хоста и перевыставления обвязки, сделанные внутри транзакции базы потока."""
-    scene.in_tx = lambda: getattr(st.kernel._txl, "depth", 0) > 0                   # noqa: SLF001
-
-
-def handler(part: Any, kind: str) -> Callable[[Mapping[str, Any]], None]:
-    words = part.words()
-    assert kind in words, f"часть gw.own не разбирает слово {kind!r} (разбирает {sorted(words)})"
-    return words[kind]                                                              # type: ignore[no-any-return]
 
 
 def synced(st: Stand, scene: Scene, part: Any, items: Mapping[str, str], ver: int = 1) -> None:

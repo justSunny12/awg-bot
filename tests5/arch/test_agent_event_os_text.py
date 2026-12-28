@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import ast
 
-from tests5.kit.arch import PKG
+from tests5.kit.arch import PKG, parsed
 
 OS_KEYS = frozenset({"os", "back_os"})
 NOT_EVENTS = frozenset({"ApiError", "dumps"})
@@ -115,7 +115,7 @@ def _part_bounded(node: ast.expr, held: set[str]) -> bool:
 
 
 def unbounded(src: str, where: str) -> list[str]:
-    tree = ast.parse(src)
+    tree = parsed(src)
     return [f"{where}:{v.lineno}" for scope, v in _sites(tree) if not _bounded(scope, v)]
 
 
@@ -126,7 +126,7 @@ def test_every_event_os_field_of_the_agent_is_cut_to_the_event_limit():
         if "__pycache__" in path.parts:
             continue
         src = path.read_text(encoding="utf-8")
-        seen += len(_sites(ast.parse(src)))
+        seen += len(_sites(parsed(src)))
         bad += unbounded(src, str(path.relative_to(PKG)))
     assert seen >= 15, f"сторож видит {seen} мест поля os — смотрит не туда"
     assert not bad, "поле os события без sys_text(…, OS_TEXT_MAX):\n" + "\n".join(bad)

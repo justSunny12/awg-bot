@@ -17,7 +17,7 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 BOT = ROOT / "awgbot" / "bot"
 NAMES = frozenset({"link", "clock", "who", "role", "arrows", "gateways", "actor"})    # кладёт вход, берут сборщики
@@ -95,7 +95,7 @@ def _handlers(tree: ast.Module) -> Iterator[ast.AsyncFunctionDef]:
 
 def test_a_handler_gives_the_show_every_name_it_took():
     lost = [f"{p.relative_to(ROOT)}:{line} {fn.name}: {call} без {', '.join(names)}"
-            for p in sorted(BOT.rglob("*.py")) for fn in _handlers(ast.parse(Path(p).read_text(encoding="utf-8")))
+            for p in sorted(BOT.rglob("*.py")) for fn in _handlers(parsed(Path(p).read_text(encoding="utf-8")))
             for line, call, names in _lost(fn)]
     assert not lost, "показ не получит взятого обработчиком:\n" + "\n".join(lost)
 

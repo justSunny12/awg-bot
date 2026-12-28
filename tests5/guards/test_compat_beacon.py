@@ -17,7 +17,7 @@ import re
 
 import pytest
 
-from tests5.kit.arch import ROOT
+from tests5.kit.arch import ROOT, parsed
 
 pytestmark = pytest.mark.unit
 
@@ -27,7 +27,7 @@ NAMES = ("COMPAT_FLOOR", "UPDATE_FROM", "SCHEMA_STEP", "UI_KIND")
 
 def problems(src: str) -> list[str]:
     """Что в тексте маяка сверх описания и строк-констант `NAMES` по одной на строке."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     body = list(tree.body)
     out = []
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):

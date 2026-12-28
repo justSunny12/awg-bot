@@ -18,6 +18,8 @@ from __future__ import annotations
 import ast
 import re
 
+from .paths import parsed
+
 _SCHEMA = r"(?:(?:main|temp)\s*\.\s*)?"
 _NAME = r"([A-Za-z_][A-Za-z0-9_]*)\b"
 WRITE = re.compile(
@@ -32,7 +34,7 @@ SQL = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b")
 
 def literals(src: str) -> list[tuple[int, str]]:
     """Строковые литералы файла, кроме описаний; f-строка — её текст с «?» на месте подстановок."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     docs = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:

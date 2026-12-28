@@ -1,18 +1,15 @@
 """Эталоны экранов: разбор файлов разделов, запись обратно в прежнем порядке, сравнение записей с эталоном.
 
-Эталоны роли — каталог `<роль>/`, файл — раздел-владелец (`kit/owners.py`). Экраны 4.2.0, у которых сценария ещё нет,
-лежат отдельно — `pending/<роль>/<раздел>.txt`: их место и есть счёт «без сценария», общего числа, которое правил бы
-каждый раздел, нет. Сценарий пришёл — `AWG_UPDATE_SCREENS=1` переносит его блок в файл раздела; пропал — блок остался
-в файле раздела без сценария, и это провал (`misplaced`).
+Эталоны роли — каталог `<роль>/`, файл — раздел-владелец (`kit/owners.py`). Эталон без сценария — провал (`lost`):
+экран, который никто не снимает, остался бы без проверки.
 
 Файл — блоки `### <id> — <заголовок>`, `> <шаг>`, строки ленты; между блоками — одна пустая строка (тело
 экрана само может нести пустые строки, поэтому блок начинается строкой `### `, а не пустой). Перезапись —
-только при `AWG_UPDATE_SCREENS=1` и только блоков, у которых есть сценарий: остальные эталоны 4.2.0 ждут
-своего раздела нетронутыми. Лента сравнивается потоками по чатам: порядок вызовов внутри чата строгий, взаимный
-порядок чатов — нет (уведомление другому человеку доставляет цикл событий после ответа на шаг, а прежняя версия
-слала его до правки экрана; разные люди взаимного порядка не видят). Тело ссылки `<code>vpn://…</code>` сравнивается
-маской с обеих сторон: ключи стенда и эталонов 4.2.0 разные по построению (эталоны несут и подставную ссылку, и
-настоящие); всё вне тела — строго.
+только при `AWG_UPDATE_SCREENS=1` и только снятых блоков, прочие не трогаются. Лента сравнивается потоками по
+чатам: порядок вызовов внутри чата строгий, взаимный порядок чатов — нет (уведомление другому человеку доставляет
+цикл событий после ответа на шаг, а прежняя версия слала его до правки экрана; разные люди взаимного порядка не
+видят). Тело ссылки `<code>vpn://…</code>` сравнивается маской с обеих сторон: ключи стенда и эталонов 4.2.0 разные
+по построению (эталоны несут и подставную ссылку, и настоящие); всё вне тела — строго.
 """
 from __future__ import annotations
 
@@ -28,7 +25,6 @@ from .owners import OWNERS, owner
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 FILES = tuple(OWNERS)                            # роли: каталог эталонов у каждой
-WAITING = "pending"
 UPDATE_ENV = "AWG_UPDATE_SCREENS"
 PREFIX = {"admin": "adm.", "client": "cl.", "guest": "gst."}
 
@@ -103,10 +99,6 @@ def dump(blocks: Blocks) -> str:
     return "\n".join(block for _, block in blocks.values())
 
 
-def _path(name: str, section: str, folder: pathlib.Path, *, waiting: bool) -> pathlib.Path:
-    return (folder / WAITING / name if waiting else folder / name) / f"{section}.txt"
-
-
 # Разбор файла эталонов роли — на процесс: модули снимков зовут `load` при импорте, по разу на снимок, и каждый
 # рабочий процесс прогона разбирал каталог роли (0,9 МБ) сотни раз. Память — только для эталонов дерева и только без
 # перезаписи (`AWG_UPDATE_SCREENS=1` пишет их в том же процессе): ключ — путь, время правки и размер файла, запись
@@ -136,22 +128,15 @@ def _write(path: pathlib.Path, blocks: Blocks) -> None:
         path.unlink(missing_ok=True)
 
 
-def part(name: str, *, waiting: bool, folder: pathlib.Path = HERE) -> Blocks:
-    """Эталоны роли под сценарием или ждущие его; блок не в файле своего раздела — ошибка."""
+def load(name: str, folder: pathlib.Path = HERE) -> Blocks:
+    """Все эталоны роли; блок не в файле своего раздела — ошибка."""
     out: Blocks = {}
-    for path in sorted((folder / WAITING / name if waiting else folder / name).glob("*.txt")):
+    for path in sorted((folder / name).glob("*.txt")):
         for sid, found in _read(path).items():
             assert owner(name, sid) == path.stem, f"{path.name}: эталон {sid} — раздела {owner(name, sid)}"
             assert sid not in out, f"id {sid} повторён"
             out[sid] = found
     return out
-
-
-def load(name: str, folder: pathlib.Path = HERE) -> Blocks:
-    """Все эталоны роли: под сценарием и ждущие его."""
-    live, waiting = part(name, waiting=False, folder=folder), part(name, waiting=True, folder=folder)
-    assert not live.keys() & waiting.keys(), f"{name}: и под сценарием, и ждут — {sorted(live.keys() & waiting.keys())}"
-    return {**live, **waiting}
 
 
 def updating() -> bool:
@@ -170,18 +155,15 @@ def _alone(folder: pathlib.Path) -> Iterator[None]:
 
 
 def _put(name: str, sid: str, block: str, folder: pathlib.Path) -> None:
-    """Блок — в файл раздела: на своём месте, новый и пришедший из ждущих — в конец."""
-    section = owner(name, sid)
-    path, before = (_path(name, section, folder, waiting=w) for w in (False, True))
-    live, waiting = _read(path), _read(before)
-    held = live.get(sid) or waiting.get(sid)
+    """Блок — в файл раздела: на своём месте, новый — в конец."""
+    path = folder / name / f"{owner(name, sid)}.txt"
+    live = _read(path)
+    held = live.get(sid)
     if held is not None and same(held[1], block):
         block = held[1]                               # эталон тот же по чатам: порядок чатов в файле не трогаем
     if sid not in live or live[sid][1] != block:
         live[sid] = (header(block)[1], block)
         _write(path, live)
-    if waiting.pop(sid, None) is not None:
-        _write(before, waiting)
 
 
 def check(name: str, got: Mapping[str, str], folder: pathlib.Path = HERE) -> None:
@@ -205,8 +187,6 @@ def check(name: str, got: Mapping[str, str], folder: pathlib.Path = HERE) -> Non
     assert not out, f"экраны разошлись с эталоном ({UPDATE_ENV}=1 — перезаписать):\n" + "\n".join(out)
 
 
-def misplaced(name: str, covered: set[str], folder: pathlib.Path = HERE) -> list[str]:
-    """Эталоны не на своём месте: под сценарием, а лежат среди ждущих, и наоборот — сценарий пропал."""
-    live, waiting = part(name, waiting=False, folder=folder), part(name, waiting=True, folder=folder)
-    return ([f"{sid}: сценарий пропал" for sid in live if sid not in covered]
-            + [f"{sid}: сценарий есть — перенеси в файл раздела ({UPDATE_ENV}=1)" for sid in waiting if sid in covered])
+def lost(name: str, covered: set[str], folder: pathlib.Path = HERE) -> list[str]:
+    """Эталоны, у которых сценарий пропал."""
+    return [f"{sid}: сценарий пропал" for sid in load(name, folder) if sid not in covered]

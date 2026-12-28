@@ -20,7 +20,6 @@ from awgbot.bot.roles import MAIN
 from awgbot.render import chat as words
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import entry, who
-from tests5.bot.screens.kit.unhandled import listed
 
 UID = 7
 
@@ -67,13 +66,11 @@ def _tree(router: Router) -> list[Router]:
 
 
 def test_each_router_has_named_public_handlers():
-    """Узел раздела своих обработчиков не держит — только маршрутизаторы модулей; у каждого листа они есть. Пустой —
-    только раздел, которого ещё нет: его кнопки ждут в `unhandled.txt`; сняты все — пустым он быть не может."""
-    awaited = {name for name, lines in listed().items() if lines}
+    """Узел раздела своих обработчиков не держит — только маршрутизаторы модулей; у каждого листа они есть."""
     for word in ("server",):
         for router in (r for top in routers.routers_for(word, _main) for r in _tree(top)):
             handlers = [h.callback for obs in (router.message, router.callback_query) for h in obs.handlers]
-            assert router.name and (handlers or router.sub_routers or router.name in awaited), router.name
+            assert router.name and (handlers or router.sub_routers), router.name
             assert not [h.__name__ for h in handlers if h.__name__.startswith("_")]
 
 

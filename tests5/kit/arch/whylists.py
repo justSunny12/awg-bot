@@ -11,6 +11,9 @@ import ast
 import re
 from typing import Iterable, Mapping
 
+from .paths import parsed
+from .syntax import _call_name
+
 ERROR_CTORS = frozenset({"ApiError", "RemoteError"})
 BUILDERS = {"invalid": 1}                    # конструктор отказа `invalid(путь, слово)`: позиция слова
 # форма называния кода в докстроке договора: `вид{…why: a | b…}`
@@ -18,11 +21,6 @@ FORM = re.compile(r"`([a-z_]+)\{([^`{}]*)\}`")
 WHY_WORDS = re.compile(r"\bwhy:\s*([a-z][a-z0-9_]*(?:\s*\|\s*[a-z][a-z0-9_]*)*)")
 
 Pair = tuple[str | None, str, int]           # (вид отказа или None — вид не литерал, слово, строка)
-
-
-def _call_name(node: ast.Call) -> str:
-    f = node.func
-    return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
 
 
 def _str_consts(tree: ast.Module) -> dict[str, str]:
@@ -59,7 +57,7 @@ def raised(src: str) -> list[Pair]:
     (исход `Outcome(error=…)`, запись исхода), `invalid(путь, слово)` — вид `invalid`; вид не литералом и
     словарь с `why` вне этих мест в теле функции — вид `None` (слово обязано быть в перечне хоть какого вида).
     Словари верхнего уровня модуля — таблицы (образцы полей каталога событий), не данные отказа."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     consts = _str_consts(tree)
     out: list[Pair] = []
     owned: set[int] = set()
@@ -131,7 +129,7 @@ def _set_consts(tree: ast.Module) -> dict[str, frozenset[str]]:
 def compared(src: str) -> set[str]:
     """Слова, с которыми читатель сравнивает причину отказа (`==`, `!=`, `in`, `not in` литералом, множеством
     литералов или множеством-константой модуля): по ним он решает (повтор, «исход не узнан»)."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     sets = _set_consts(tree)
     out: set[str] = set()
     for node in ast.walk(tree):
@@ -168,7 +166,7 @@ def named(src: str) -> list[tuple[str, str, str]]:
     """(вид, слово, метод) каждого кода, названного в докстроке метода класса договора формой
     `` `вид{…why: a | b…}` ``."""
     out: list[tuple[str, str, str]] = []
-    for cls in ast.parse(src).body:
+    for cls in parsed(src).body:
         if not isinstance(cls, ast.ClassDef):
             continue
         for fn in cls.body:
@@ -196,7 +194,7 @@ def host_raised(src: str) -> set[tuple[str | None, str]]:
     """(вид или None, слово) каждой причины, которую поднимает модуль службы хоста: места подъёма `raised`
     и слова, переданные литералом или константой модуля функциям `FORWARDS`. Слово в argv программы, ключ
     словаря, имя шага исполнения подъёмом не считаются."""
-    tree = ast.parse(src)
+    tree = parsed(src)
     consts = _str_consts(tree)
     out: set[tuple[str | None, str]] = {(k, w) for k, w, _ in raised(src)}
     for node in ast.walk(tree):

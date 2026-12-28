@@ -50,10 +50,12 @@ from awgbot.agent.kernel.wiring import Built
 from awgbot.agent.wire import envelope
 from awgbot.agent.wire import keys as wkeys
 from awgbot.agent.wire import sas
-from awgbot.agent.wire.gwchan import kinds, prints, reasons, wgconf
+from awgbot.agent.wire.gwchan import prints, reasons, wgconf
 from awgbot.agent.wire.gwchan.doc import LinkConf
 from awgbot.proto.errors import ApiError
 from tests5.kit import FakeClock, Stand, bound, fake, stand
+
+from .._scene import said, server_word
 
 NAME = "gw.rekey"
 STEP = "gw.rekey.step"
@@ -124,11 +126,6 @@ def keys_of(text: str) -> Keys:
                 psk=p.get("Peer", "PresharedKey"), endpoint=p.get("Peer", "Endpoint"),
                 allowed=", ".join(wgconf.split_list(p.get("Peer", "AllowedIPs"))),
                 address=p.get("Interface", "Address"))
-
-
-def server_word(kind: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Тело слова сервера, как его разобрал словарь."""
-    return kinds.parse("server", {"t": kind, **body}).body                       # type: ignore[arg-type]
 
 
 def next_word(rid: str = RID, text: str = NEW, *, auto: str | None = None, box: str | None = None,
@@ -259,11 +256,7 @@ class Scene:
     # ── журнал ───────────────────────────────────────────────────────────────
     def said(self, kind: str) -> list[Mapping[str, Any]]:
         """Тела слов `kind`, ушедших серверу (`send` или `queue`), — разобранные словарём стороны шлюза."""
-        out: list[Mapping[str, Any]] = []
-        for call in self.channel.calls:
-            if call.op in ("send", "queue") and call.args["kind"] == kind:
-                out.append(kinds.parse("gateway", {"t": kind, **dict(call.args["body"])}).body)
-        return out
+        return said(self.channel, kind)
 
     def acks(self, rid: str | None = None) -> list[tuple[str, str, str]]:
         """Ответы `link_ack`: (номер, состояние, код причины или пусто)."""

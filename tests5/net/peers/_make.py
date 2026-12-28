@@ -34,8 +34,9 @@ from awgbot.agent.kernel.host import HostRefused, refusal
 from awgbot.agent.peers import needs as peers_needs
 from awgbot.core.iface.model import ConfChange, ConfHead, ConfPeer, Handshake, Opt, Params, Peer, PeerState
 from awgbot.core.unit.model import UnitState
-from awgbot.proto.errors import HostRefusal, RemoteError
+from awgbot.proto.errors import RemoteError
 from tests5.kit import FakeClock, FakeHost, Stand, bound, fake, stand
+from tests5.kit.hostlog import HostLog
 
 MAIN = "awg0"
 MOVING = "awg1"
@@ -77,14 +78,13 @@ def peer_line(address: str) -> tuple[str, ...]:
     return (f"{address}/32",)
 
 
-class Scene:
+class Scene(HostLog):
     """Подставная служба хоста интерфейсов сервера: отвечает из своего состояния, пишет общий журнал."""
 
     def __init__(self, host: FakeHost, *boxes: Box) -> None:
+        super().__init__()                                          # `journal` — вызовы хоста и соседей
         self.host = host
         self.boxes = {b.name: b for b in boxes}
-        self.journal: list[tuple[str, dict[str, Any]]] = []         # (операция, аргументы) хоста и соседей
-        self.fail: dict[str, HostRefusal] = {}                      # операция хоста → отказ
         self.waits: list[Callable[..., ConfChange]] = []           # сценарий `conf_wait` по вызовам
         self.bad: set[str] = set()                                  # ключи, чей пир служба хоста отвергает
         for op, fn in {
@@ -124,26 +124,8 @@ class Scene:
             raise refused("iface", "failed", "read", detail="EACCES", path=f"/etc/amnezia/amneziawg/{iface}.conf")
         return box
 
-    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def run(**args: Any) -> Any:
-            self.journal.append((op, dict(args)))
-            refusal = self.fail.get(op)
-            if refusal is not None:
-                raise HostRefused(refusal)
-            return fn(**args)
-        return run
-
     def refuse(self, op: str, code: str = "failed", why: str = "read") -> None:
-        self.fail[op] = refused(op, code, why, detail="DUMMY").refusal
-
-    def allow(self, op: str) -> None:
-        self.fail.pop(op, None)
-
-    def ops(self, prefix: str = "") -> list[str]:
-        return [op for op, _ in self.journal if op.startswith(prefix)]
-
-    def calls(self, op: str) -> list[dict[str, Any]]:
-        return [a for o, a in self.journal if o == op]
+        self.fail[op] = refused(op, code, why, detail="DUMMY")
 
     def writes(self) -> list[str]:
         """Записи интерфейсов по порядку: возврат, постановка и снятие пиров."""

@@ -21,12 +21,13 @@
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 from pathlib import Path
 
 import pytest
 
-from tests5.kit.arch import PKG, ROOT, inherit_bases, inherit_problems
+from tests5.kit.arch import PKG, ROOT, inherit_bases, inherit_problems, parsed
 
 PARTS = ("agent", "core", "bot")
 
@@ -57,9 +58,14 @@ def _files() -> list[Path]:
     return sorted(p for part in PARTS for p in (PKG / part).rglob("*.py") if "__pycache__" not in p.parts)
 
 
+@functools.cache
 def _scan() -> dict[str, frozenset[str]]:
+    """Предки не по правилу по файлам — один обход на процесс прогона (спрашивают две проверки, ответ только читают).
+    Пустой обход — провал здесь."""
     out: dict[str, frozenset[str]] = {}
-    for path in _files():
+    files = _files()
+    assert files, "обход не видит ни одного файла — сторож смотрит не туда"
+    for path in files:
         hits = inherit_problems(path)
         if hits:
             out[path.relative_to(ROOT).as_posix()] = inherit_bases(hits)
@@ -84,7 +90,7 @@ def stale(found: dict[str, frozenset[str]], legacy: dict[str, frozenset[str]]) -
 
 def resolved(rel: str, base: str) -> object:
     """Предок, как его видит файл: `модуль.Имя` — от импортированного модуля, `Имя` — по `from M import Имя`."""
-    tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
+    tree = parsed((ROOT / rel).read_text(encoding="utf-8"))
     head, _, name = base.rpartition(".")
     if not head:
         head = next(n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and not n.level and n.module
@@ -137,7 +143,7 @@ def test_the_scan_has_classes_to_judge_in_every_part():
     assert (PKG / "agent").is_dir() and (PKG / "core").is_dir()
     for part in (p for p in PARTS if any(f.name != "__init__.py" for f in (PKG / p).rglob("*.py"))):
         heirs = [p for p in (PKG / part).rglob("*.py")
-                 if any(isinstance(n, ast.ClassDef) and n.bases for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))]
+                 if any(isinstance(n, ast.ClassDef) and n.bases for n in ast.walk(parsed(p.read_text(encoding="utf-8"))))]
         assert heirs, f"в части {part} нет ни одного наследника — сторожу нечего проверять"
     errors = PKG / "agent" / "kernel" / "errors.py"
     assert inherit_problems(errors) == []

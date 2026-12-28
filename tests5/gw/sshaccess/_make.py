@@ -36,7 +36,6 @@
 """
 from __future__ import annotations
 
-import importlib
 from dataclasses import fields as dc_fields
 from pathlib import Path
 from typing import Any, Callable
@@ -53,6 +52,9 @@ from awgbot.core.job.model import Job, Started
 from awgbot.core.model import Ran
 from awgbot.proto.errors import ApiError, HostCode, HostRefusal
 from tests5.kit import FakeClock, FakeHost, Stand, fake, stand
+from tests5.kit.hostlog import HostLog, refusal
+
+from .._scene import check, host_side, watch_tx
 
 JOB = "0123456789abcdef"
 CHAT = "telegram:100200300"
@@ -77,10 +79,6 @@ def link_conf_text() -> str:
             + "\nAllowedIPs = 10.99.0.1/32\nEndpoint = " + SERVER + ":51820\n")
 
 
-def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
-    return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))     # type: ignore[arg-type]
-
-
 class Names:
     """Порт сети модуля: разрешение имён. `answers[name]` — адреса; имени нет — пусто; `silent` — DNS молчит."""
 
@@ -96,12 +94,13 @@ class Names:
         return list(self.answers.get(name, []))
 
 
-class Scene:
+class Scene(HostLog):
     """Хост шлюза: файл `firewall.env`, наборы с динамикой, sshd, обвязка (с подсетями локальной сети)."""
 
     def __init__(self, *, file: dict[str, Any] | None = None, listening: tuple[int, ...] | None = (22,),
                  owner: str = "", lan4: tuple[str, ...] | None = (LAN4,), lan6: tuple[str, ...] | None = (LAN6,),
                  sets_absent: bool = False) -> None:
+        super().__init__()
         self.host = FakeHost()
         self.file: dict[str, Any] = dict(file or {})          # поля GwLocal, которые записаны в файле
         self.listening = listening                            # None — служба хоста отказывает (не узнать)
@@ -119,10 +118,6 @@ class Scene:
         self.start_refusal: HostCode | None = None             # `host.sshd_port_put` отказывает этим кодом
         self.rivals = Rivals(ufw=False, firewalld=False)
         self.omv_rules = 0
-        self.fail: dict[str, HostRefused] = {}
-        self.journal: list[tuple[str, dict[str, Any]]] = []
-        self.in_tx: Callable[[], bool] | None = None          # «идёт ли транзакция базы» — тест ставит над стендом
-        self.under_tx: list[str] = []                         # вызовы службы хоста и обвязки внутри транзакции
         self.reasserts: list[Reasserted] = []                 # исходы `gw.host.reassert` по порядку (последний — дальше)
         self.live_table: Table | None = None                  # ответ `gw.host.table()`: None — служба хоста не ответила
         self.reassert_refusal: tuple[str, dict[str, object]] | None = None
@@ -168,26 +163,6 @@ class Scene:
                                                endpoint_is_ip=False, device="", rule=None, route=None))
 
     # ── обстановка ───────────────────────────────────────────────────────────
-    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def run(**args: Any) -> Any:
-            self.journal.append((op, dict(args)))
-            self._mark(op)
-            err = self.fail.get(op)
-            if err is not None:
-                raise err
-            return fn(**args)
-        return run
-
-    def _mark(self, op: str) -> None:
-        if self.in_tx is not None and self.in_tx():
-            self.under_tx.append(op)
-
-    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
-        self.fail[op] = refusal(op, code, why)
-
-    def allow(self, op: str) -> None:
-        self.fail.pop(op, None)
-
     def _local(self) -> GwLocal:
         return GwLocal(**self.file)
 
@@ -272,9 +247,6 @@ class Scene:
                      env=_unread_none(g.env), peer=_unread_none(g.link_peer))
 
     # ── журнал ───────────────────────────────────────────────────────────────
-    def ops(self, prefix: str = "") -> list[str]:
-        return [op for op, _ in self.journal if op.startswith(prefix)]
-
     def reasserted(self) -> list[str]:
         """Поводы перевыставления обвязки по порядку."""
         return [str(a["why"]) for op, a in self.journal if op == "gw.host.reassert"]
@@ -320,10 +292,6 @@ def table(*, ports: tuple[int, ...] = (22,), ssh_filter: bool = False, chains: t
                  masq_ifaces=(), router_masq=(), ssh_ports=ports_of(ports), ssh_filter=ssh_filter)
 
 
-def _host_side(pkg: str, client: FakeHost, clock: FakeClock) -> Any:
-    return importlib.import_module(pkg + "._host.core").Core(client, monotonic=clock.monotonic)
-
-
 def gw_ssh_stand(tmp_path: str | Path, scene: Scene | None = None, *, names: Names | None = None,
                  clock: FakeClock | None = None) -> tuple[Stand, Scene, Names]:
     """Модуль `gw.sshaccess` своей сборкой над `Scene` (по умолчанию: sshd на 22, файл пуст, фильтр выключен)."""
@@ -333,7 +301,7 @@ def gw_ssh_stand(tmp_path: str | Path, scene: Scene | None = None, *, names: Nam
     clock = clock or FakeClock()
     Path(tmp_path).mkdir(parents=True, exist_ok=True)
     st = stand(gw_ssh_build.build, "gw.sshaccess", tmp_path, role="gateway", clock=clock,
-               host=_host_side("awgbot.agent.gw.sshaccess", scene.host, clock), gwhost=scene.gw_host, names=names,
+               host=host_side("awgbot.agent.gw.sshaccess", scene.host, clock), gwhost=scene.gw_host, names=names,
                monotonic=clock.monotonic)
     return st, scene, names
 
@@ -342,7 +310,7 @@ def restart(st: Stand, scene: Scene) -> Stand:
     """Перезапуск процесса глазами модуля: новая сборка над той же базой, часами и хостом; память процесса — с нуля."""
     from awgbot.agent.gw.sshaccess import build as gw_ssh_build
     from tests5.kit.sched import ManualSched
-    made = gw_ssh_build.build(st.base, host=_host_side("awgbot.agent.gw.sshaccess", scene.host, st.clock),
+    made = gw_ssh_build.build(st.base, host=host_side("awgbot.agent.gw.sshaccess", scene.host, st.clock),
                               gwhost=scene.gw_host, names=Names(), monotonic=st.clock.monotonic)
     sched = ManualSched(st.name, role="gateway", order=st.sched.order)
     sched.add_all(made[0].jobs)
@@ -362,11 +330,6 @@ def walk(st: Stand, scene: Scene, chains: tuple[str, ...] | None = NEW_CHAINS) -
     scene.journal.clear()
 
 
-def watch_tx(st: Stand, scene: Scene) -> None:
-    """Отмечать вызовы службы хоста и перевыставления обвязки, сделанные внутри транзакции базы потока."""
-    scene.in_tx = lambda: getattr(st.kernel._txl, "depth", 0) > 0                     # noqa: SLF001
-
-
 def extra(st: Stand, name: str) -> Any:
     """Исполнитель общего договора, который собран вместе с модулем (`sshaccess`, `firewall`)."""
     for b in st.extra:
@@ -381,12 +344,6 @@ def ssh(st: Stand) -> Any:
 
 def fw(st: Stand) -> Any:
     return extra(st, "firewall")
-
-
-def check(checks: tuple[Any, ...], code: str) -> Any:
-    found = [c for c in checks if c.code == code]
-    assert found, f"проверки {code!r} нет среди {[c.code for c in checks]}"
-    return found[0]
 
 
 def nets(items: Any) -> set[Any]:

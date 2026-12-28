@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from .paths import parsed
 from .syntax import _arg, _call_name, _literal
 
 
@@ -56,7 +57,7 @@ def dynamic_tricks(path: Path, src: str | None = None) -> list[str]:
     те же имена строкой в `getattr`/`attrgetter`/подписке. Токен до скобки —
     то, что сверяется с перечнем исключений."""
     src = path.read_text(encoding="utf-8") if src is None else src
-    tree = ast.parse(src)
+    tree = parsed(src)
     sys_names = {"sys"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
                            for a in n.names if a.name == "sys" and a.asname}
     out: list[str] = []

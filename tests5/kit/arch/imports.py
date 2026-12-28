@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from .parts import (STDLIB, foreign_private, is_agent_contract, is_bot_agent_contract, is_core_contract,
                     is_core_shared_contract, is_heavy_common, part_of)
-from .paths import ROOT, _is_module, _relative, module_name, package_of
+from .paths import ROOT, _is_module, _relative, module_name, package_of, parsed
 from .syntax import _arg, _call_name, _import_time, _literal
 
 
@@ -50,7 +50,7 @@ def imports(path: Path, src: str | None = None, *, root: Path = ROOT) -> list[Im
     или закрытое (см. `_chain_imports`)."""
     src = path.read_text(encoding="utf-8") if src is None else src
     pkg = package_of(path, root)
-    tree = ast.parse(src)
+    tree = parsed(src)
     out: list[Imp] = []
     for node in ast.walk(tree):
         out.extend(_node_imports(node, pkg, root))
@@ -163,7 +163,7 @@ def contract_imports(path: Path, src: str | None = None, *, root: Path = ROOT,
     pkg = package_of(path, root)
     out = []
     compound = (ast.If, ast.Try, ast.TryStar, ast.With, ast.For, ast.While, ast.ClassDef)
-    for st in _import_time(ast.parse(src).body):
+    for st in _import_time(parsed(src).body):
         nodes = [st] if isinstance(st, compound + (ast.Import, ast.ImportFrom)) else list(ast.walk(st))
         for imp in (i for n in nodes for i in _node_imports(n, pkg, root)):
             top, *rest = imp.target.split(".")

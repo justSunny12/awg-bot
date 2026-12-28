@@ -53,6 +53,7 @@ from awgbot.proto.errors import HostRefusal
 from awgbot.proto.types import Bytes, Moment
 from tests5.kit import FakeHost, fake, kernel_db, module_def
 from tests5.kit.clock import T0
+from tests5.kit.hostlog import HostLog, refusal
 from tests5.people.devices._make import MAIN, PREFIX, Window, Wires
 from tests5.people.users._make import STACK, People
 
@@ -73,10 +74,11 @@ def slot(id_: int, *, device: int = 900, usable: bool = True, lan_mode: bool = F
 
 ADMIN_ADDR = "10.255.53.53"                         # проверенный адрес резолвера администратора (`admin_addr`)
 
-class RouteHost:
+class RouteHost(HostLog):
     """Транзит со слов ядра: наборы, правила, рубильник, списки резолвера, политика слотов, зонды."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.host = FakeHost()
         self.src: dict[str, tuple[str, ...]] = {}
         self.dst: set[str] = set()
@@ -89,7 +91,6 @@ class RouteHost:
         self.shaking: set[int] = set()                  # слоты, чей линк жив (рукопожатие), а наружу не проходит
         self.active_slot: int | None = None             # куда ведёт маршрут таблицы доступа (метка доступа)
         self.links: dict[str, int] = {}                 # линк → слот (для метки доступа)
-        self.fail: dict[str, HostRefusal] = {}
         self.provision_end: tuple[str, str | None, str | None] = ("ok", None, None)   # end, why, step
         self.provision_warns: tuple[str, ...] = ()        # предупреждения прошедших шагов (`Provisioned.warns`)
         self.acct: AcctImage | None = None              # таблица учёта трафика через шлюзы (`fw.acct_get`)
@@ -98,7 +99,6 @@ class RouteHost:
         self.clamps: set[str] = set()                   # линки с подрезкой MSS (ставит `clamp_add`)
         self.dst_count: dict[str, int] = {}             # набор назначений → сколько адресов выучил резолвер
         self.ms = 20                                    # задержка прошедшего зонда
-        self.journal: list[tuple[str, dict[str, Any]]] = []
         self.host_params: Any = None                    # принятые значения обвязки (`route.host_put`)
         self.running: list[str] = []                    # виды заданий, которые идут (`job.running`)
         for op, fn in {
@@ -115,21 +115,6 @@ class RouteHost:
             "job.running": lambda: tuple(Job(id=JOB, kind=k, ran=None) for k in self.running),  # type: ignore[arg-type]
         }.items():
             self.host.answer_with(op, self._logged(op, fn))
-
-    def _logged(self, op: str, fn: Callable[..., Any]) -> Callable[..., Any]:
-        def run(**args: Any) -> Any:
-            self.journal.append((op, dict(args)))
-            refusal = self.fail.get(op)
-            if refusal is not None:
-                raise HostRefused(refusal)
-            return fn(**args)
-        return run
-
-    def refuse(self, op: str, code: str = "failed", why: str = "exit") -> None:
-        self.fail[op] = HostRefusal(op=op, code=code, why=why, detail="DUMMY")           # type: ignore[arg-type]
-
-    def allow(self, op: str) -> None:
-        self.fail.pop(op, None)
 
     # ── правки ───────────────────────────────────────────────────────────────
     def _dst_ensure(self, name: str) -> bool:
@@ -237,9 +222,6 @@ class RouteHost:
                                               warns=warns if end == "ok" else ()), warns=warns)  # type: ignore[arg-type]
 
     # ── глазами теста ────────────────────────────────────────────────────────
-    def ops(self, prefix: str = "") -> list[str]:
-        return [op for op, _ in self.journal if op.startswith(prefix)]
-
     def addresses(self) -> set[str]:
         """Адреса устройств, чей трафик размечается: все наборы устройств."""
         return {a for addrs in self.src.values() for a in addrs}
@@ -501,10 +483,6 @@ def two(make, *, alive=(1, 2), **kw) -> World:
 
 def seen(w: World, kind: str) -> list:
     return w.events("routing").of(kind)
-
-
-def refusal(op: str, code: str = "failed", why: str = "exit") -> HostRefused:
-    return HostRefused(HostRefusal(op=op, code=code, why=why, detail="DUMMY"))            # type: ignore[arg-type]
 
 
 def ref(id_: Any, name: str) -> dict[str, object]:

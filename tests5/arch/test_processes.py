@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests5.kit.arch import parsed
+
 ROOT = Path(__file__).resolve().parents[2]
 PROCESS_MODULES = frozenset({"subprocess", "multiprocessing", "_posixsubprocess", "pty"})
 _OS_CALLS = frozenset({"system", "popen", "posix_spawn", "posix_spawnp", "fork", "forkpty",
@@ -59,7 +61,7 @@ def _files() -> list[Path]:
 def _scan() -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for path in _files():
-        hits = _launches(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        hits = _launches(parsed(path.read_text(encoding="utf-8")))
         if hits:
             out[path.relative_to(ROOT).as_posix()] = sorted(set(hits))
     return out

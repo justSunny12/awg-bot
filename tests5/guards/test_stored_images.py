@@ -36,6 +36,7 @@ from awgbot.proto import codec
 from awgbot.proto.errors import ApiError
 from tests5.fixtures.stored import build
 from tests5.guards.test_stored_fields import STORED as STORED_FIELDS
+from tests5.kit.arch import parsed
 from tests5.kit.db import kernel_db, module_def
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +55,7 @@ def _core_resources() -> dict[str, str]:
     """`RESOURCE` модулей службы хоста: имя → файл."""
     found: dict[str, str] = {}
     for path in sorted(CORE.rglob("*.py")):
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        for node in parsed(path.read_text(encoding="utf-8")).body:
             target = node.target if isinstance(node, ast.AnnAssign) else \
                 node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None
             value = node.value if isinstance(node, (ast.AnnAssign, ast.Assign)) else None
@@ -70,7 +71,7 @@ def stored_calls(sources: Iterable[tuple[str, str]]) -> tuple[set[str], list[str
     found: set[str] = set()
     unclear: list[str] = []
     for where, text in sources:
-        for node in ast.walk(ast.parse(text)):
+        for node in ast.walk(parsed(text)):
             if not isinstance(node, ast.Call):
                 continue
             fn = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
@@ -124,7 +125,7 @@ def _res_constants() -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     for path in sorted(CORE.glob("*/_res.py")):
         consts: dict[str, str] = {}
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        for node in parsed(path.read_text(encoding="utf-8")).body:
             target = node.target if isinstance(node, ast.AnnAssign) else \
                 node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None
             value = node.value if isinstance(node, (ast.AnnAssign, ast.Assign)) else None
@@ -144,7 +145,7 @@ def state_files(sources: Iterable[tuple[str, str]], res: dict[str, dict[str, str
     `каталог / "имя"`, `host.*_in(каталог, ИМЯ)`): имя на диске → место."""
     found: dict[str, str] = {}
     for where, text in sources:
-        tree = ast.parse(text)
+        tree = parsed(text)
         known = {a.asname or a.name: res[n.module][a.name] for n in ast.walk(tree)
                  if isinstance(n, ast.ImportFrom) and n.module in res for a in n.names if a.name in res[n.module]}
 

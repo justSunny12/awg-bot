@@ -41,11 +41,13 @@ from awgbot.agent.configs.model import Config
 from awgbot.agent.peers.model import Params
 from awgbot.agent.resolver.model import Users
 from awgbot.agent.wire import envelope
-from awgbot.agent.wire.gwchan import doc, kinds, prints
+from awgbot.agent.wire.gwchan import doc, kinds
 from awgbot.agent.wire.gwchan.reasons import Reason
 from awgbot.agent.wire.keys import pubkey_of
 from awgbot.proto.release import VERSION
 from awgbot.proto.types import Addr4, IfName, Port
+
+from tests5.gw.cfg._docs import section_prints
 
 from .._make import SERVER_HOST, Slots, key, link_of, sides
 
@@ -231,24 +233,6 @@ def knock(w: Slots, n: int, line: str = "9.0.0") -> list[kinds.Message]:
 def doc_of(msg: kinds.Message) -> doc.Doc:
     assert msg.kind == "cfg", msg.kind
     return doc.parse(msg.body)
-
-
-def section_prints(d: doc.Doc) -> dict[str, str]:
-    """Отпечатки разделов документа так, как их считает шлюз после применения (`prints`)."""
-    out: dict[str, str] = {}
-    if d.server is not None:
-        out["server"] = prints.server_print(d.server.name)
-    if d.env is not None:
-        out["env"] = prints.env_print(d.env)
-    if d.link is not None:
-        out["link"] = prints.link_print(d.link.conf)
-    if d.watch is not None:
-        out["watch"] = prints.watch_print(d.watch)
-    if d.admin is not None:
-        out["admin"] = prints.admin_print(d.admin)
-    if d.uplink is not None:
-        out["uplink"] = prints.uplink_print(d.uplink)
-    return out
 
 
 def applied_cfg(d: doc.Doc) -> dict[str, Any]:
