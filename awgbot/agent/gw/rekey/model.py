@@ -37,8 +37,9 @@ SEARCH_STEP_S: Final = (180, 1800)               # шаг поиска удва�
 DEAD_STEP_S: Final = 30                          # замер рукопожатия в поиске — не чаще; «мёртв» — два замера подряд
 READY_KEEP_S: Final = 24 * 3600                  # принятые ключи без `link_go` снимаются (сервер не повёл)
 DECLINED_KEEP_S: Final = 24 * 3600               # метка отказа: повтор того же номера — отказ без работы
-TICK_S: Final = 10
+TICK_S: Final = 10                               # ход такта — раз в столько, пока запись перехода есть
+GUARD_S: Final = 300                             # страховочный ход такта — всегда: цепочку ходов, оборванную чем угодно, продолжит он
 SETTINGS: Final = ()                             # порог «линк мёртв» — у `gw.host` (`LinkPeer.alive`)
 
-__all__ = ["Auto", "Box", "DEAD_STEP_S", "DECLINED_KEEP_S", "Phase", "READY_KEEP_S",
+__all__ = ["Auto", "Box", "DEAD_STEP_S", "DECLINED_KEEP_S", "GUARD_S", "Phase", "READY_KEEP_S",
            "Rekey", "SEARCH_S", "SEARCH_STEP_S", "SETTINGS", "SWITCH_S", "TICK_S"]

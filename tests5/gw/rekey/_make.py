@@ -3,7 +3,7 @@
 Что из договора (`gw/rekey/{api,model}.py`, каталог событий, реестр `st_gw_rekey`):
 - три операции (`state`, `busy`, `step`), порт `JoinSide`: `open(box) -> LinkConf | None`, `fixed()` (исполняет
   `gw.join`);
-- такт `gw.rekey.step` (`Every(TICK_S)`); срок переключения `SWITCH_S`; поиск рабочего конфига `SEARCH_S` с шагом
+- такт `gw.rekey.step` (раз в `TICK_S`, пока переход идёт); срок переключения `SWITCH_S`; поиск рабочего конфига `SEARCH_S` с шагом
   `SEARCH_STEP_S` (удваивается от и до); «линк мёртв» — признаком `gw.host.link().alive`, двумя замерами подряд;
 - часть канала: входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина — `RekeyWhy`) и
   `link_done`; фиксация — в `Part.opened` (первое подписанное слово сервера в новой сессии);

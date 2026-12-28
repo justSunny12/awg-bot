@@ -78,4 +78,4 @@ def test_the_module_declares_its_start_step_and_its_tick(w):
     jobs = {j.name: j for j in w.st.built.jobs}
     assert "gw.rekey.step" in jobs
     when = jobs["gw.rekey.step"].when
-    assert getattr(when, "seconds", None) == rekey_model.TICK_S, f"такт не раз в {rekey_model.TICK_S} с: {when}"
+    assert getattr(when, "seconds", None) == rekey_model.GUARD_S, f"страховочный ход не раз в {rekey_model.GUARD_S} с: {when}"

@@ -28,9 +28,10 @@
 Из `base`: ядро (ключи `st_gw_rekey`: `state`, `next`, `prev`), часы (сроки записи перехода — секунды эпохи по часам
 ядра: переживают перезапуск; моменты `since`, метка выпуска), выпуск событий `events.EMITS`.
 
-Модуль объявляет ядру такт `gw.rekey.step` (`Every(TICK_S)`, действует над хостом — `acts="host"`; перехода нет —
-одно чтение записи) и шаг старта `gw.rekey.resume` (до подъёма сокета: тот же шаг сразу — перезапуск посреди
-перехода продолжает отсчёт и поиск, не дожидаясь первого такта). Порт `gw.channel.Part` исполняет `serves.Part` —
+Модуль объявляет ядру такт `gw.rekey.step` (действует над хостом — `acts="host"`: раз в `TICK_S`, пока запись перехода
+есть; перехода нет — одно чтение записи раз в `GUARD_S`; кто и когда ставит ход — `tick.py`) и шаг старта
+`gw.rekey.resume` (до подъёма сокета: тот же шаг сразу — перезапуск посреди перехода продолжает отсчёт и поиск, не
+дожидаясь первого такта, и ставит следующий). Порт `gw.channel.Part` исполняет `serves.Part` —
 строится только над `Api` этой сборки.
 
 Порядок и правила, на которые опираются тесты:
@@ -69,14 +70,14 @@ from awgbot.agent.gw.host import api as gwhost_api
 from awgbot.agent.gw.rekey.api import Api
 from awgbot.agent.gw.rekey.needs import JoinSide
 from awgbot.agent.gw.rekey.ctx import Ctx
-from awgbot.agent.gw.rekey.model import TICK_S
 from awgbot.agent.gw.rekey.ops import GwRekey
+from awgbot.agent.gw.rekey.model import GUARD_S
 from awgbot.agent.gw.rekey.store import MODULE, Store
+from awgbot.agent.gw.rekey.tick import STEP_JOB, Tick
 from awgbot.agent.kernel.sched import Every, Job
 from awgbot.agent.kernel.wiring import Base, Bind, Built, Start
 
 NAME: Final = MODULE
-STEP_JOB: Final = "gw.rekey.step"
 RESUME: Final = "gw.rekey.resume"
 
 
@@ -84,13 +85,9 @@ def build(base: Base, *, host: gwhost_api.Api, channel: channel_api.Api, join: B
           monotonic: Callable[[], float] = time.monotonic) -> Built[Api]:
     ctx = Ctx(store=Store(base.kernel, clock=base.clock, strict=base.strict), host=host, channel=channel,
               join=join, clock=base.clock, events=base.events, monotonic=monotonic)
-    ops = GwRekey(ctx)
-
-    def tick() -> None:
-        ops.step()
-
-    return Built[Api](NAME, Api, ops, jobs=(Job(STEP_JOB, Every(TICK_S), tick, acts="host"),),
-                      starts=(Start(RESUME, ops.step),))
+    tick = Tick(ctx, base.timer)
+    return Built[Api](NAME, Api, GwRekey(ctx, tick), jobs=(Job(STEP_JOB, Every(GUARD_S), tick.run, acts="host"),),
+                      starts=(Start(RESUME, tick.run),))
 
 
 __all__ = ["NAME", "RESUME", "STEP_JOB", "build"]
