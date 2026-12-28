@@ -79,6 +79,10 @@ class _Shown:
         row = self.names.get(int(slot))
         return page.door(int(slot), str(row.name) if row is not None else "")
 
+    def plain(self, slot: int) -> str:
+        row = self.names.get(int(slot))
+        return page.plain(int(slot), str(row.name) if row is not None else "")
+
     def gateway(self, row: Slot) -> page.Host | None:
         st = self.state(row)
         value = words.gateway(st.state, tag=st.tag, prev=st.prev, reason=_why(st.reason),
@@ -86,14 +90,15 @@ class _Shown:
         if not value:
             return None
         detail = str(st.reason.detail) if st.reason is not None else ""
-        return page.Host(page.gw_label(int(row.id), str(row.name), str(row.label)), value, detail)
+        label = page.gw_label(int(row.id), str(row.name), str(row.label), over=self.run.state in ENDED)
+        return page.Host(label, value, detail)
 
     def wait(self) -> str:
         w, e = self.plan.wait, self.plan.expect
         if w is not None and w.why == "releases":
             return words.WAIT_RELEASES
         if w is not None or e is not None:
-            return words.wait_back([self.door(int(n)) for n in (e.slots if e is not None else [])])
+            return words.wait_back([self.plain(int(n)) for n in (e.slots if e is not None else [])])
         return ""
 
     def server(self) -> page.Host:

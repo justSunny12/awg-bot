@@ -179,8 +179,8 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">✅ v1.3.0</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">✅ v1.3.0</td></tr>
+<tr><td>🛰 Pi4</td><td align="right">✅ v1.3.0</td></tr>
+<tr><td>🛰 NASPi</td><td align="right">✅ v1.3.0</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 обновляется</td></tr>
 </table>
 

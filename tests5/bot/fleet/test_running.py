@@ -101,9 +101,10 @@ async def test_the_run_lists_gateways_in_its_order_and_the_server_last(sockdir, 
         _wire(h, world)
         await _deliver(h, "step")
         shown = bodies(h.s)[-1]
-        order = [n for r in _rows(shown) for n in (1, 2, 3) if gate(n) in r] + \
+        order = [n for r in _rows(shown) for n, name in ((1, "Орион"), (2, "Вега"), (3, "Лира")) if name in r] + \
             [0 for r in _rows(shown) if r == words.SERVER]
         assert order == [1, 3, 2, 0]
+        assert rich.GO not in shown, "пока ход идёт, имена — без ссылок"
         assert f"{words.UPDATING}" not in shown and words.QUEUE in shown and "tpl-" not in shown
         assert html.escape("дача") in shown
         assert h.modules["slots"].calls_of("channel") == []
@@ -337,7 +338,8 @@ async def test_fifteen_gateways_with_long_names_and_reasons_fit_the_message(sock
         await _deliver(h, {"running": "step"}.get(state, state))
         shown = bodies(h.s)[-1]
         assert "tpl-" not in shown and page.seen(shown) <= page.BUDGET
-        assert all(gate(n) in shown for n in ids) or page.more(1)[:6] in shown, "не вошедшие — числом"
+        rows = shown.count(html.escape(LONG)) if state == "running" else sum(gate(n) in shown for n in ids)
+        assert rows == len(ids) or page.more(1)[:6] in shown, "не вошедшие — числом"
 
 
 async def test_the_server_waits_in_words_of_the_plan(sockdir, world):
@@ -345,7 +347,7 @@ async def test_the_server_waits_in_words_of_the_plan(sockdir, world):
     async with stand(sockdir, served=SERVED) as h:
         _wire(h, world)
         await _deliver(h, "step")
-        assert words.wait_back([page.door(2, "Вега")]) in bodies(h.s)[-1]
+        assert words.wait_back(["Вега"]) in bodies(h.s)[-1]
 
 
 @pytest.mark.parametrize("refusal, want", [("denied", None), ("unavailable", "tpl-step")])

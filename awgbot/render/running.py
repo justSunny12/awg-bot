@@ -58,9 +58,14 @@ def door(slot: int, name: str) -> str:
     return rich.go(links.param(links.GW, int(slot)), name or f"шлюз {int(slot)}")
 
 
-def gw_label(slot: int, name: str, label: str = "") -> str:
-    """Подпись шлюза в таблице хода: дверь и подпись места."""
-    return f"{GATEWAY} {door(slot, name)}" + (f" ({esc_q(label)})" if label else "")
+def plain(slot: int, name: str) -> str:
+    """Имя шлюза простыми словами: пока идёт ход, уходить с его сообщения некуда."""
+    return esc_q(name or f"шлюз {int(slot)}")
+
+
+def gw_label(slot: int, name: str, label: str = "", *, over: bool = True) -> str:
+    """Подпись шлюза в таблице хода: имя (ход кончился, `over`, — дверью) и подпись места."""
+    return f"{GATEWAY} {door(slot, name) if over else plain(slot, name)}" + (f" ({esc_q(label)})" if label else "")
 
 
 def _v(version: str) -> str:
@@ -177,4 +182,4 @@ def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[s
 
 
 __all__ = ["BEGAN", "BUDGET", "GATEWAY", "Host", "Stay", "cancelled", "done", "door", "failed_back", "going",
-           "gw_label", "more", "seen", "undoing"]
+           "gw_label", "more", "plain", "seen", "undoing"]
