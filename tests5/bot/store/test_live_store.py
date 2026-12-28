@@ -57,7 +57,7 @@ def test_records_of_a_kind_are_listed_and_only_unchanged_ones_are_dropped(db):
     live.bind(db, "fleet:5", 78, 601, AT)
     live.drop(db, rows)
     assert live.of(db, "fleet:5", 77) is None and live.of(db, "fleet:5", 78) == 601, "перепривязанная запись снята"
-    assert live.count(db) == 3
+    assert sum(len(live.held(db, kind)) for kind in ("fleet", "fleetx", "join")) == 3
 
 
 def test_the_restart_promise_is_one_shot_and_the_last_wins(db):
