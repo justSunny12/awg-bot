@@ -19,7 +19,7 @@ from awgbot.agent.wire.gwchan import prints, wgconf
 from awgbot.agent.wire.gwchan.doc import UplinkConf
 from awgbot.common import nets, srvaddr
 from awgbot.core.fw.model import GwTable
-from awgbot.core.iface.model import PeerState
+from awgbot.core.iface.model import PeerSeen, PeerState
 from awgbot.core.link.model import Conf, GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute
 from awgbot.core.unit.model import ENABLED
@@ -337,14 +337,40 @@ def handshake(host: Ifaces, iface: str, clock: Clock, fresh_s: int) -> tuple[Han
         got = host.handshake(iface)
     except HostRefused:
         return "unknown", None
-    if not got.present:
-        return "absent", None
-    if got.at is None:
+    return _aged(got.at, clock, fresh_s) if got.present else ("absent", None)
+
+
+def _aged(at: int | None, clock: Clock, fresh_s: int) -> tuple[Handshake, Seconds | None]:
+    if at is None:
         return "never", None
-    if int(got.at) > int(clock.now().timestamp()):
+    now = int(clock.now().timestamp())
+    if int(at) > now:
         return "stale", None
-    age = Seconds(max(0, int(clock.now().timestamp()) - int(got.at)))
+    age = Seconds(now - int(at))
     return ("fresh" if age <= fresh_s else "stale"), age
+
+
+SeenAll = dict[str, tuple[PeerSeen, ...]]     # интерфейс → рукопожатия его пиров
+
+
+def seen_all(host: Ifaces) -> SeenAll:
+    """Рукопожатия всех интерфейсов одним чтением. Служба хоста не ответила — пусто: интерфейс, которого в ответе
+    нет, спрашивают поимённо, «нет в перечне» само ничего не значит."""
+    out: SeenAll = {}
+    try:
+        for p in host.handshakes():
+            out[str(p.iface)] = (*out.get(str(p.iface), ()), p)
+    except HostRefused:
+        return {}
+    return out
+
+
+def handshake_seen(host: Ifaces, iface: str, seen: SeenAll, clock: Clock,
+                   fresh_s: int) -> tuple[Handshake, Seconds | None]:
+    """`handshake` по общему чтению `seen`; интерфейса в нём нет — своим вопросом."""
+    if iface not in seen:
+        return handshake(host, iface, clock, fresh_s)
+    return _aged(max((int(p.at or 0) for p in seen[iface]), default=0) or None, clock, fresh_s)
 
 
 def uplink(conf: Conf | None, routes: Routes, ifaces: Ifaces, iface: str, clock: Clock) -> Uplink:
@@ -371,8 +397,10 @@ def uplink(conf: Conf | None, routes: Routes, ifaces: Ifaces, iface: str, clock:
                   device=device, rule=rule, route=route)
 
 
-__all__ = ["CHAINS", "Found", "LINK_IF", "LinkFacts", "POLICY_KEYS", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE",
-           "conf_endpoint", "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link",
-           "link_facts", "link_if", "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of", "told", "told_now",
+__all__ = ["CHAINS", "Found", "LINK_IF", "LinkFacts", "POLICY_KEYS", "RSV_IF", "SeenAll", "TG_MARK", "UNREAD",
+           "UPLINK_TABLE",
+           "conf_endpoint", "endpoint_host", "enabled_of", "env", "forced", "handshake", "handshake_seen", "lan_nets", "link",
+           "link_facts", "link_if", "moment_of", "peer_of", "plumbing", "seen_all", "set_items", "state", "table", "table_of",
+           "told", "told_now",
            "token", "uplink", "uplink_conf", "uplink_found", "uplink_if", "uplink_named", "uplink_of",
            "uplink_print_of", "uplink_print_seen", "uplink_read"]

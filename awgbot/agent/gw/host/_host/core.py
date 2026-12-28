@@ -8,7 +8,7 @@ from awgbot.agent.kernel.host import HostClient, wait
 from awgbot.core.fw import api as fw_api
 from awgbot.core.fw.model import Forward, GwTable
 from awgbot.core.iface import api as iface_api
-from awgbot.core.iface.model import Handshake, Params, PeerState
+from awgbot.core.iface.model import Handshake, Params, PeerSeen, PeerState
 from awgbot.core.job.model import JobHow
 from awgbot.core.link import api as link_api
 from awgbot.core.link.model import (Conf, ConfKind, GwApplyHow, GwEnv, GwEnvKey, GwEnvPut, GwJoinHow, GwLinkHow,
@@ -106,6 +106,9 @@ class Core:
 
     def handshake(self, iface: str) -> Handshake:
         return self._iface.handshake(IfName(iface))
+
+    def handshakes(self) -> tuple[PeerSeen, ...]:
+        return tuple(self._iface.handshakes())
 
     def params(self, iface: str) -> Params:
         return self._iface.params(IfName(iface))

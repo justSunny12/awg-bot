@@ -66,7 +66,7 @@ from typing import Annotated, Final, Protocol
 
 from awgbot.core.iface.model import (CONFS, IMAGE_PEERS, LINE_VALUE, LINKS, WATCH_MAX, ConfChange,
                                      ConfHead, ConfPeer, ConfRev, ConfStage, Defined, Endpoint, Handshake, LinkAddrs, Params, Peer,
-                                     PeerState, SubnetPrefix)
+                                     PeerSeen, PeerState, SubnetPrefix)
 from awgbot.core.job.model import JobId, Started
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import IfAddr4, IfName, Max, Min, Port, WgKey, WgPriv
@@ -92,6 +92,14 @@ class Api(Protocol):
         скриптами, держат конфиг в своём каталоге). Интерфейс есть, а ядро о рукопожатиях
         не ответило — `failed`: разовый сбой, а не «мёртв». Слова `all` и
         `interfaces` — не имена: `invalid`."""
+
+    @read
+    def handshakes(self) -> tuple[PeerSeen, ...]:
+        """Последние рукопожатия всех пиров всех интерфейсов AWG хоста одним вопросом ядру — без ключей интерфейсов
+        и общих ключей: в этом выводе программы их нет. Интерфейса нет в ответе — его нет в ядре или у него нет
+        пиров: что из двух, говорит `handshake`. Ядро не ответило хоть об одном интерфейсе — `failed` (весь ответ:
+        неполный перечень выдал бы живой интерфейс за пропавший); строка вывода не по форме — `failed{why: output,
+        program: awg}`."""
 
     @read
     def params(self, iface: IfName, stage: ConfStage = "live") -> Params:
@@ -264,4 +272,4 @@ class Api(Protocol):
 _BOTH: Final = frozenset({"addrs_all", "live_addrs", "params", "restart", "show"})
 SERVED: Final = {"server": _BOTH | frozenset({"addrs", "allowed", "conf_peers", "conf_wait", "define", "define_result",
                                               "heads", "peer_del", "peer_put", "psk", "rebuild", "retire"}),
-                 "gateway": _BOTH | frozenset({"handshake", "names", "peer_endpoint_live", "rebind"})}
+                 "gateway": _BOTH | frozenset({"handshake", "handshakes", "names", "peer_endpoint_live", "rebind"})}

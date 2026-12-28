@@ -8,7 +8,7 @@
 чтений. Сменится форма вызова у тела — правится обработчик здесь, а не тесты.
 
 Догадки (сверить на стыке):
-- `awg`: `show interfaces`, `show <if> [dump|latest-handshakes|transfer|…]`, `show all dump`,
+- `awg`: `show interfaces`, `show <if> [dump|latest-handshakes|transfer|…]`, `show all [dump|latest-handshakes]`,
   `set <if> … peer <pub> [remove] [allowed-ips …] [endpoint …] [preshared-key <файл>]`,
   `syncconf|setconf|addconf <if> <файл>` (файл — путь, `/dev/stdin` или `/dev/fd/N`; строки
   awg-quick в файле — отказ, как у настоящего), `pubkey` (ключ на входе), `genkey`, `genpsk`;

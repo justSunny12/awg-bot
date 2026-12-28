@@ -20,7 +20,7 @@ from awgbot.core.dns.model import Upstream
 from awgbot.core.fw.model import Forward, GwLanTable, GwLocal, GwPort, GwSet, GwTable
 from awgbot.core.host.model import AwgGen, AwgModule, Boot, BootId, CpuTicks, DiskUse, HostPath, Kernels, Metrics
 from awgbot.core.host.model import SshdOwner
-from awgbot.core.iface.model import Handshake, LinkAddrs, Params, PeerState
+from awgbot.core.iface.model import Handshake, LinkAddrs, Params, PeerSeen, PeerState
 from awgbot.core.lan.model import ListsState, OwnFiles, OwnLists, ResolverBind
 from awgbot.core.link.model import Conf, ConfLine, GwEnv, GwState
 from awgbot.core.route.model import DefaultRoute, GwPolicy
@@ -59,6 +59,7 @@ ANSWERS: dict[str, str] = {
     "route.default_route": "default_route", "route.link_routes": "link_routes", "route.link_routes6": "link_routes6",
     "route.gw_policy": "gw_policy",
     "iface.show": "show", "iface.names": "names", "iface.live_addrs": "live_addrs", "iface.handshake": "handshake",
+    "iface.handshakes": "handshakes",
     "iface.params": "params", "iface.addrs_all": "addrs_all",
     "lan.lists_state": "lists_state", "fw.gw_lan_table": "gw_lan_table", "dns.upstreams": "upstreams",
     "dns.mdns_ready": "mdns_ready", "dns.mdns_browse": "mdns_browse",
@@ -365,6 +366,9 @@ class GatewayHost:
             return Handshake(present=True, at=self._link_hs())
         up = self._uplink()
         return Handshake(present=up, at=self._uplink_hs() if up else None)
+
+    def handshakes(self) -> tuple[PeerSeen, ...]:
+        return tuple(PeerSeen(iface=n, pub=p.pub, at=p.handshake) for n in self.names() for p in self.show(n))
 
     def params(self, iface: str, stage: str = "live") -> Params:
         """`iface.params`: ключ устройства конфига линка или аплинка; конфига с другим именем нет — `invalid`, как у

@@ -7,7 +7,7 @@
 `<имя>.conf.next` и модели не заводит, `heads` — тоже: имён он не называет, и конфиг без
 модели отдаёт по файлу.
 `conf_peers` и `allowed` читают файл — по ним вызывающий видит ручную правку пиров. Состояние ядра (`names`, `show`,
-`handshake`, `live_addrs`) конфига на диске не требует. `conf_wait` несёт запись последнего приёма модели из
+`handshake`, `handshakes`, `live_addrs`) конфига на диске не требует. `conf_wait` несёт запись последнего приёма модели из
 файла (`left`): что модель не взяла и где прежний файл.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from awgbot.core.iface.access import READ_S, Confs
 from awgbot.core.iface.edit import Edit
 from awgbot.core.iface.model import (CONFS, LINE_VALUE, LINKS, OPT_VALUE, ConfChange, ConfHead,
                                      ConfPeer, ConfRev, ConfStage, Defined, Handshake, LinkAddrs,
-                                     Opt, Params, Peer, PeerState)
+                                     Opt, Params, Peer, PeerSeen, PeerState)
 from awgbot.core.job.model import JobId, Started
 from awgbot.core.os import awgdump as dump
 from awgbot.core.os.halt import Halt
@@ -82,6 +82,20 @@ class Iface:
             if len(parts) >= 2 and parts[1].isdigit():
                 best = max(best, int(parts[1]))
         return Handshake(True, best or None)
+
+    def handshakes(self) -> tuple[PeerSeen, ...]:
+        # `all` здесь — слово программы: с `latest-handshakes` она печатает только имя, открытый ключ пира и момент
+        done = self._c.host.run(["awg", "show", "all", "latest-handshakes"], timeout=READ_S)
+        out: list[PeerSeen] = []
+        for line in done.out.splitlines():
+            if not line.strip():
+                continue
+            f = line.split("\t")
+            if len(f) != 3 or not (f[2].isascii() and f[2].isdigit()):
+                raise ApiError("failed", {"why": "output", "program": "awg"})
+            if SHAPES[IfName](f[0]):                    # имя не по форме — не интерфейс продукта, как у `names`
+                out.append(PeerSeen(IfName(f[0]), WgKey(f[1]), int(f[2]) or None))
+        return tuple(out)
 
     def live_addrs(self, iface: IfName) -> tuple[IfAddr4, ...]:
         done = self._c.host.run(["ip", "-j", "-4", "addr", "show", "dev", iface], timeout=READ_S, ok=_ANY)

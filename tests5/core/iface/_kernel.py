@@ -168,6 +168,9 @@ def awg(args: Sequence[str], stdin: bytes, state: Any) -> tuple[str, str, int]:
             return (" ".join(sorted(ifs)) + "\n") if ifs else "", "", 0
         if not rest or rest[0] == "all":
             what = rest[1] if len(rest) > 1 else "dump"
+            if what == "latest-handshakes":
+                return "".join(f"{n}\t{pub}\t{p.get('hs', 0)}\n" for n in sorted(ifs)
+                               for pub, p in ifs[n]["peers"].items()), "", 0
             if what != "dump":
                 return "", "awg: unsupported in test kernel\n", 1
             lines = [ln for n in sorted(ifs) for ln in _dump_iface(n, ifs[n], True)]

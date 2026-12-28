@@ -48,6 +48,14 @@ class Handshake:
 
 
 @dataclass(frozen=True)
+class PeerSeen:
+    """Последнее рукопожатие одного пира со слов ядра; не было — нет."""
+    iface: IfName
+    pub: WgKey
+    at: int | None                                 # секунды эпохи
+
+
+@dataclass(frozen=True)
 class LinkAddrs:
     """Интерфейс хоста и его адреса IPv4 со слов ядра (с длиной префикса)."""
     name: IfName

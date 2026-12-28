@@ -9,6 +9,10 @@
 повторы рукопожатия с того же порта не дают ей истечь — туннель молчал бы до перезапуска шлюза, и с аплинком без DNS
 стояла бы вся локальная сеть. Порт меняется, пока туннель молчит, снова и снова: новое соединение могло начаться так же
 рано. Порт, закреплённый в конфиге, не трогается.
+
+Почти всегда оба туннеля живы, и такту нужно только это: рукопожатия аплинка и линка он берёт одним чтением на все
+интерфейсы. Общее чтение решает лишь то, что в нём названо: не ответило или интерфейса в нём нет — тот спрашивается
+поимённо, как у ручного обращения, а линк, чьё рукопожатие в нём не свежо, читается заново со своим пиром и адресом.
 """
 from __future__ import annotations
 
@@ -70,12 +74,13 @@ class Follower:
 
     def tick(self) -> None:
         env = reads.env(self._rig)                        # окружение обвязки — одно чтение на такт, на оба интерфейса
-        iface, got = self._by_cache(link=reads.link_if(env))
+        seen = reads.seen_all(self._ifaces)               # рукопожатия — тоже одно, на аплинк и линк
+        iface, got = self._by_cache(link=reads.link_if(env), seen=seen)
         if iface and (got.state == "same" or got.why in ("ip", "unresolved")):
             self._rebind(iface, label="аплинк")
         else:
             self._spoke(iface)
-        self._follow_link(env)
+        self._follow_link(env, seen)
 
     def follow(self) -> Followed:
         return self._by_cache()[1]
@@ -131,12 +136,12 @@ class Follower:
             log.log(logging.WARNING if first else level, "%s %s: исходный порт не сменён: %s", label, iface, e)
 
     # ── такт ────────────────────────────────────────────────────────────────
-    def _by_cache(self, *, link: str | None = None) -> tuple[str, Followed]:
-        """(аплинк — пусто, если его нет, исход перерезолва)."""
+    def _by_cache(self, *, link: str | None = None, seen: reads.SeenAll | None = None) -> tuple[str, Followed]:
+        """(аплинк — пусто, если его нет, исход перерезолва). `seen` — рукопожатия, прочитанные тактом."""
         iface = self._prober.uplink_if(link=link)
         if not iface:
             return "", Followed("skip", "no_uplink")
-        hs, age = reads.handshake(self._ifaces, iface, self._clock, UPLINK_STALE_S)
+        hs, age = reads.handshake_seen(self._ifaces, iface, seen or {}, self._clock, UPLINK_STALE_S)
         if hs in ("fresh", "stale") and age is not None and age < UPLINK_STALE_S:
             return iface, Followed("fresh")
         if hs == "absent":
@@ -161,6 +166,10 @@ class Follower:
         log.info("аплинк %s: адрес %s переехал — Endpoint %s:%s", iface, host, ip, port)
         return iface, Followed("set")
 
+    def _link_fresh(self, at: int | None) -> bool:
+        """Свежесть — как у `srvaddr.fresh_host`: рукопожатие «из будущего» (часы перевели назад) свежим не считается."""
+        return at is not None and 0 <= self._clock.now().timestamp() - at <= srvaddr.FRESH_S
+
     def _link_target(self, env: GwEnv | None) -> _LinkTarget | None:
         if env is None:
             return None
@@ -172,8 +181,7 @@ class Follower:
         if len(peers) != 1:
             return None
         peer = peers[0]
-        # свежесть — как у `srvaddr.fresh_host`: рукопожатие «из будущего» (часы перевели назад) свежим не считается
-        if peer.handshake is not None and 0 <= self._clock.now().timestamp() - peer.handshake <= srvaddr.FRESH_S:
+        if self._link_fresh(peer.handshake):
             self._spoke(iface)
             return None
         try:
@@ -188,8 +196,12 @@ class Follower:
             return None
         return _LinkTarget(iface, pub, host, port, peer.endpoint)
 
-    def _follow_link(self, env: GwEnv | None) -> None:
+    def _follow_link(self, env: GwEnv | None, seen: reads.SeenAll) -> None:
         if self._lock.locked():
+            return
+        mine = seen.get(reads.link_if(env), ()) if env is not None else ()
+        if len(mine) == 1 and self._link_fresh(mine[0].at):
+            self._spoke(str(mine[0].iface))               # новое чтение свежее не состарит: пир и адрес не нужны
             return
         target = self._link_target(env)
         if target is None:

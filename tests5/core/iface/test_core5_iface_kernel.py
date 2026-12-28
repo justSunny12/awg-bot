@@ -151,6 +151,29 @@ def test_a_present_interface_whose_handshakes_are_not_told_is_failed_not_dead(co
     assert err.name == "failed", err
 
 
+# ── handshakes ───────────────────────────────────────────────────────────────
+def test_the_handshakes_of_all_interfaces_come_in_one_question_without_keys(core_gateway, core_system, core_as):
+    k = mk.Kernel(core_system)
+    k.up("awg0", peers={mk.key(1): {"hs": 1700000100}})
+    k.up("awglink1", peers={mk.key(2): {"hs": 0}, mk.key(3): {"hs": 1700000500}})
+    k.up("awgbare", peers={})
+    got = core_as("agent").call("iface.handshakes")
+    assert {(p.iface, p.pub, p.at) for p in got} == {("awg0", mk.key(1), 1700000100), ("awglink1", mk.key(2), None),
+                                                     ("awglink1", mk.key(3), 1700000500)}, got
+    (call,) = core_system.calls("awg")
+    assert list(call.args) == ["show", "all", "latest-handshakes"], "ключи интерфейсов печатает только `dump`"
+
+
+@pytest.mark.parametrize("code, out", [(1, f"awg0\t{mk.key(1)}\t1700000100\n"), (0, "awg0 noise\n"),
+                                       (0, f"awg0\t{mk.key(1)}\tnever\n")], ids=["exit", "fields", "moment"])
+def test_an_answer_about_not_every_interface_is_failed_not_a_short_list(core_gateway, core_system, core_as, code, out):
+    """Программа назвала не все интерфейсы или сказала непонятное — отказ целиком: неполный перечень прочли бы как
+    «интерфейса нет»."""
+    mk.Kernel(core_system)
+    core_system.program("awg", code=code, out=out, err="awg: temporary failure\n", has=["latest-handshakes"])
+    assert core_as("agent").refused("iface.handshakes").name == "failed"
+
+
 @pytest.mark.parametrize("word", ["all", "interfaces"])
 def test_handshake_of_the_words_all_and_interfaces_is_invalid(core_gateway, core_system, core_as, word):
     mk.Kernel(core_system)

@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from awgbot.core.fw.model import Forward, GwTable
-from awgbot.core.iface.model import Handshake, Params, PeerState
+from awgbot.core.iface.model import Handshake, Params, PeerSeen, PeerState
 from awgbot.core.job.model import JobHow
 from awgbot.core.link.model import (Conf, ConfKind, GwApplyHow, GwEnv, GwEnvKey, GwEnvPut, GwJoinHow, GwLinkHow,
                                     GwState, GwUplinkBeginHow, GwUplinkEndHow, UplinkKeys)
@@ -86,6 +86,8 @@ class Ifaces(Protocol):
     def show(self, iface: str) -> tuple[PeerState, ...]: ...
 
     def handshake(self, iface: str) -> Handshake: ...
+
+    def handshakes(self) -> tuple[PeerSeen, ...]: ...
 
     def params(self, iface: str) -> Params: ...
 

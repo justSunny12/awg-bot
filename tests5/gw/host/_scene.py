@@ -17,7 +17,7 @@ from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import wgconf
 from awgbot.agent.wire.gwchan.doc import ENV_KEYS, LinkConf, UplinkConf
 from awgbot.core.fw.model import Forward, GwPort, GwSet, GwTable
-from awgbot.core.iface.model import Handshake, Params, PeerState
+from awgbot.core.iface.model import Handshake, Params, PeerSeen, PeerState
 from awgbot.core.job.model import Job, Started
 from awgbot.core.link.model import Conf, GwEnv, GwEnvPut, GwState
 from awgbot.core.model import Ran
@@ -239,6 +239,7 @@ class Scene:
             "route.link_routes6": lambda dev: (LAN6,) if dev == self.route.dev else (),
             "route.gw_policy": lambda table, mark, uplink: self.policy,
             "route.gw_policy_put": self._policy_put, "iface.show": self._show, "iface.handshake": self._handshake,
+            "iface.handshakes": self._handshakes,
             "iface.names": self._names, "iface.params": self._params,
             "iface.live_addrs": lambda iface: (LINK_ADDR,) if iface == self.env.link_if else (),
             "iface.restart": self._restart, "iface.peer_endpoint_live": self._peer_set,
@@ -467,6 +468,10 @@ class Scene:
         if not self._present(iface):
             return Handshake(present=False, at=None)
         return Handshake(present=True, at=self._hs(iface))
+
+    def _handshakes(self) -> tuple[PeerSeen, ...]:
+        return tuple(PeerSeen(iface=n, pub=p.pub, at=p.handshake)  # type: ignore[arg-type]
+                     for n in (LINK_IF, UPLINK_IF) if self._present(n) for p in self._show(n))
 
     def _names(self) -> tuple[str, ...]:
         return tuple(n for n in (LINK_IF, UPLINK_IF) if self._present(n)) + tuple(self.others)

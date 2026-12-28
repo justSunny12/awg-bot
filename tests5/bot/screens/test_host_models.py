@@ -138,7 +138,7 @@ GW_OPS: list[tuple[str, tuple[Any, ...], tuple[tuple[str, tuple[Any, ...]], ...]
     ("link.gw_env_put", (GwEnv(lan_mode=True, lan_subnets=(Net4("192.0.2.0/24"),), link_channel_port=Port(51830)),
                          ("resolver",)), (("link.gw_join_finish", (None, GwEnv())),)),   # юнит — после `install`
     ("link.gw_reassert", (), ()),
-    ("iface.handshake", (IfName(LINK),), ()), ("iface.handshake", (IfName(UPLINK),), ()),
+    ("iface.handshake", (IfName(LINK),), ()), ("iface.handshake", (IfName(UPLINK),), ()), ("iface.handshakes", (), ()),
     ("iface.show", (IfName(LINK),), ()),
     ("link.gw_uplink_begin", (UP_CONF, IfName(UPLINK), UplinkKeys(pub=None, prev_pub=None), 5), ()),
     ("link.gw_uplink_end", (IfName(UPLINK), True, None),
