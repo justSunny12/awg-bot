@@ -109,7 +109,7 @@ def test_without_a_session_the_kernel_is_not_even_asked(w, renewed):
     assert renewed == [] and len(w.low.peers.calls_of("show")) == before
 
 
-def test_the_interface_is_read_once_in_four_ticks(w, renewed):
+def test_the_interface_is_read_once_in_two_ticks(w, renewed):
     iface, _ = _uplink(w, timedelta(0))
     before = [c for c in w.low.peers.calls_of("show") if c["iface"] == iface]
     _look(w, 2)

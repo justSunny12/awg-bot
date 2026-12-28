@@ -42,7 +42,7 @@ class Upd:
 
 # занят — опрос раз в столько секунд в общем сроке `updates.model.BUSY_WAIT_S` (сервер опрашивает тактом набора)
 BUSY_POLL_S: Final = 15
-START_DELAY_S: Final = (20, 120)                 # пауза перед установкой: шлюзы одного сервера не стартуют разом
+START_DELAY_S: Final = (5, 30)                   # пауза перед установкой: шлюзы одного сервера не стартуют разом
 SETTINGS: Final = ()
 
 __all__ = ["AckState", "BUSY_POLL_S", "SETTINGS", "START_DELAY_S", "State", "Upd"]
