@@ -52,12 +52,12 @@ def test_the_steps_on_the_host_run_in_the_terms_tick_and_not_in_the_liveness_tic
     p = w.built.api._ctx.parts
     got: list[str] = []
     for name, part, attr in (("rekey.tick", p.rekey, "tick"), ("join.tick", p.join, "tick"),
-                             ("rekey.i1_tick", p.rekey, "i1_tick")):
+                             ("rekey.i1_tick", p.rekey, "i1_tick"), ("channel.uplinks", p.channel, "uplinks")):
         monkeypatch.setattr(part, attr, lambda name=name: got.append(name))
     w.tick("slots.liveness")
     assert got == [], "такт живости делает шаги над хостом"
     w.tick("slots.terms")
-    assert got == ["rekey.tick", "join.tick", "rekey.i1_tick"]
+    assert got == ["rekey.tick", "join.tick", "rekey.i1_tick", "channel.uplinks"]
 
 
 def test_the_delivery_follows_the_monitor_period_and_the_facts_of_the_lower_modules(w):

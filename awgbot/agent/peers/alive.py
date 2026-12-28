@@ -124,6 +124,9 @@ class Liveness:
         except ValueError:
             self._store.down_since_put(self._clock.moment())   # начало не читается — простой с этого замера
             return
+        if down < 0:                                           # часы перевели назад — простой с этого замера
+            self._store.down_since_put(self._clock.moment())
+            return
         if down >= minutes * 60 and not self._store.down_told():
             self._store.down_told_put()
             # письмо — сразу; выключенный звук — та же тревога по правилам тихих часов

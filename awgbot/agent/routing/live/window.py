@@ -97,7 +97,8 @@ def bad_ticks(c: Core, cand: Cand) -> int:
 
 
 def interval_ok(c: Core) -> bool:
-    """С прошлого автоматического переключения прошёл наименьший интервал автомата."""
+    """С прошлого автоматического переключения прошёл наименьший интервал автомата. Момент из будущего (часы сервера
+    перевели назад) ничего не запрещает: ждать, пока часы его догонят, можно и год."""
     raw = c.store.get(SWITCHED)
     if not raw:
         return True
@@ -105,7 +106,7 @@ def interval_ok(c: Core) -> bool:
         since = c.elapsed(raw)
     except ValueError:
         return True
-    return since >= 60 * c.min_interval()
+    return not 0 <= since < 60 * c.min_interval()
 
 
 __all__ = ["Cand", "bad_ticks", "claim", "dead", "fail_need", "interval_ok", "of", "push", "rec", "reset",

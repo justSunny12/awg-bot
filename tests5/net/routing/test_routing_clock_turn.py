@@ -14,7 +14,9 @@ from types import SimpleNamespace
 import pytest
 
 from awgbot.agent.peers.facts import Facts
+from awgbot.agent.routing.live import window
 from awgbot.agent.routing.store import ACTIVE
+from awgbot.agent.routing.store import SWITCHED as SWITCHED_AT
 from awgbot.core.iface.model import PeerState
 
 from ._make import World, seen
@@ -87,3 +89,15 @@ def test_a_gateway_dead_since_the_turn_is_replaced_in_its_usual_time(tmp_path, t
         (tmp_path / name).mkdir()
         return lambda **kw: World(tmp_path / name, **kw)
     assert _ticks_to_switch(at("turned"), turns) == _ticks_to_switch(at("plain"), ())
+
+
+def test_a_clock_set_back_does_not_forbid_the_next_switch(make):
+    """Прошлое переключение — «в будущем»: интервал автомата не растягивается на величину перевода."""
+    r = _settled(make)
+    r.c.store.put(SWITCHED_AT, r.w.clock.moment())
+    r.w.clock.shift(minutes=5)
+    assert window.interval_ok(r.c) is False
+    r.w.clock.shift(minutes=6)
+    assert window.interval_ok(r.c) is True
+    r.w.clock.turn(-86400)
+    assert window.interval_ok(r.c) is True

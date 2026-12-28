@@ -95,6 +95,9 @@ class Facts:
             return False
         return self._host.peer_del(iface, pub)
 
+    def renew(self, iface: IfName, pub: WgKey) -> bool:
+        return False if self._lanes.lane(iface).role == "old" else self._host.peer_renew(iface, pub)
+
     # ── факты конфигов и ядра ────────────────────────────────────────────────
 
     def heads(self) -> list[Head]:

@@ -403,6 +403,18 @@ def test_a_busy_lock_on_the_job_number_still_wakes_the_tick_and_says_once(make):
     assert _variants(w) == ["done"]
 
 
+@pytest.mark.parametrize("back, said", [(1, []), (3600, ["done"])])
+def test_a_clock_set_back_does_not_keep_a_record_without_a_number_young(make, back, said):
+    """Подводка на секунду записи не старит, перевод на час ждать не заставляет."""
+    w = make(base_link=None)
+    _accept(w)
+    store = w.rt._core.store
+    store.put(KEY, store.get(KEY).replace(JOB, ""))
+    w.clock.turn(-back)
+    w.tick(TICK)
+    assert _variants(w) == said
+
+
 def test_a_tick_between_the_accept_and_the_job_number_says_once(make):
     w = make(base_link=None)
     start = w.route.host

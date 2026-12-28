@@ -145,6 +145,42 @@ def test_peer_del_of_a_peer_not_in_the_model_is_false(core_system, core_as):
     assert set(k.peers("awg0")) == {mk.key(1)}
 
 
+# ── peer_renew ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("mine, psk", [(P1, mk.PSK), (P2, None)], ids=["shared-key", "no-shared-key"])
+def test_a_renewed_peer_is_the_same_peer_without_its_past_and_the_rest_is_untouched(core_system, core_as, mine, psk):
+    k = _server(core_system, peers=(P1, P2))
+    k.up("awg0", peers={p[0]: {"allowed": [p[2]], "psk": p[1], "hs": 1700000000, "rx": 5, "tx": 7,
+                               "endpoint": "203.0.113.7:51820"} for p in (P1, P2)})
+    agent = core_as("agent")
+    agent.call("iface.params", iface="awg0")
+    before, was = core_system.read(CONF), k.peers("awg0")
+    assert agent.call("iface.peer_renew", iface="awg0", pub=mine[0]) is True
+    now = k.peers("awg0")
+    fresh = now.pop(mine[0])
+    was.pop(mine[0])
+    assert (fresh["allowed"], fresh["psk"], fresh["hs"], fresh["rx"]) == ([mine[2]], psk, 0, 0), fresh
+    assert now == was and core_system.read(CONF) == before and k.quick() == []
+    sets = [c for c in core_system.calls("awg") if "set" in c.argv]
+    assert len(sets) == 1, "снятие и возврат — не одной командой: обрыв между ними оставил бы устройство без пира"
+    _no_key_in_argv(core_system)
+
+
+def test_a_peer_absent_from_the_model_or_the_kernel_is_not_renewed(core_system, core_as):
+    k = _server(core_system, peers=(P1, P2))
+    k.up("awg0", peers={P1[0]: {"allowed": [P1[2]]}})
+    agent = core_as("agent")
+    assert agent.call("iface.peer_renew", iface="awg0", pub=mk.key(9)) is False
+    assert agent.call("iface.peer_renew", iface="awg0", pub=P2[0]) is False, "пир, которого в ядре нет, заведён"
+    assert set(k.peers("awg0")) == {P1[0]} and not [c for c in core_system.calls("awg") if "set" in c.argv]
+
+
+def test_a_refused_renewal_is_failed_without_keys(core_system, core_as):
+    k = _server(core_system)
+    k.fail("set")
+    err = core_as("agent").refused("iface.peer_renew", iface="awg0", pub=P1[0])
+    assert err.name == "failed" and mk.PSK not in repr(err.data)
+
+
 # ── rebuild ──────────────────────────────────────────────────────────────────
 def test_rebuild_returns_a_peer_erased_by_hand_to_the_file_and_the_kernel(core_system, core_as):
     k = _server(core_system, peers=(P1, P2))

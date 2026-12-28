@@ -82,6 +82,9 @@ class Peers:
     def drop(self, iface: IfName, pub: WgKey) -> bool:
         return self._facts.drop(iface, pub)
 
+    def renew(self, iface: IfName, pub: WgKey) -> bool:
+        return self._facts.renew(iface, pub)
+
     def sweep(self) -> Swept:
         return self._sweeper.sweep()
 

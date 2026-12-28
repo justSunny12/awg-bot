@@ -239,6 +239,13 @@ class Ifaces(Protocol):
         ответах `conf_wait` (первый повтор — на следующем ответе; несказанные события паузы не ждут)."""
 
     # ── факты всех конфигов каталога AWG и живых интерфейсов ─────────────────
+    @act
+    @internal
+    def renew(self, iface: IfName, pub: WgKey) -> bool:
+        """Пир — заново в ядре (`iface.peer_renew`): ядро забывает метку времени его прошлых рукопожатий и примет
+        начало от устройства, чьи часы ушли назад. Конфиг и ключи прежние, счётчики пира — с нуля. Пира нет или
+        интерфейс — прежний основной — `False`."""
+
     @read
     @internal
     def heads(self) -> list[Head]:
@@ -271,7 +278,7 @@ class Api(Service, Ifaces, Protocol):
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`); у шлюза договор — `Service`
 _IFACES: Final = frozenset({"ifaces", "former", "ifaces_strict", "iface_names", "iface", "params", "occupied",
                             "iface_define", "iface_promote", "main_settle", "iface_retire", "iface_drop", "put", "drop",
-                            "sweep",
+                            "renew", "sweep",
                             "heads", "show", "live_addrs", "link_live"})
 _SERVICE: Final = frozenset({"alive", "alive_refresh", "restart"})
 SERVED: Final = {"server": _IFACES | _SERVICE, "gateway": _SERVICE}
