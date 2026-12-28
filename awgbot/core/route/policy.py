@@ -16,6 +16,11 @@
 таблицы фичи образ может и не вести (`active_put(table, None)` — шлюзов не осталось):
 тогда такт о таблице фичи ядро не спрашивает вовсе, а стоявший маршрут снимает правка.
 
+Такт в покое спрашивает маршруты всех таблиц образа одной программой (`_standing`). Этот ответ
+только подтверждает «маршрут стоит»; таблица, о которой он этого не сказал, читается сама — прямо
+перед постановкой. Пачка `ip -batch` не годится: отказ чтения таблицы в ней — пустой список и код 0,
+как у удачи, а команды из файла хост не сверяет с перечнем программ (`os/ipexec.py`).
+
 Команды `ip` короткие, но их много (таблица на слот): у постановки и у чтения
 общий бюджет времени — класс операции, и каждая команда получает не больше
 остатка. Бюджет вышел — остальное в `missed` (постановка) или отказ
@@ -193,7 +198,7 @@ class PolicyOps:
             image = self._accepted()
             if image.table == 0:
                 return
-            said = _said(self._apply(image, None))
+            said = _said(self._apply(image, None, tick=True))
             if said and said != self._told:
                 log.info("политика маршрутизации: не встало — %s", said)
             self._told = said
@@ -289,9 +294,10 @@ class PolicyOps:
             return PolicyResult(True, tuple(missed))
 
     # ── хост ─────────────────────────────────────────────────────────────────
-    def _apply(self, image: Image, before: Image | None) -> list[PolicyMiss]:
+    def _apply(self, image: Image, before: Image | None, *, tick: bool = False) -> list[PolicyMiss]:
         """Привести ядро к образу. `before` — прежний образ (таблицы убранных
         слотов очищаются); None — такт или старт, чужие таблицы не трогаются.
+        `tick` — такт: стоящие маршруты подтверждаются одним чтением (`_standing`).
         Что не встало — частями образа; исключений наружу нет, кроме «нет `ip`»."""
         budget, out = _Budget(APPLY_S, self._clock), _Out()
         try:
@@ -310,7 +316,10 @@ class PolicyOps:
             owner, slot = part_of(rule, image.table)
             if self._ip(["rule", "add", *rule_argv(rule)], budget, out, owner, slot):
                 log.info("политика маршрутизации: правило поставлено — %s", " ".join(rule_argv(rule)))
+        standing = self._standing(image, budget) if tick else frozenset()
         for table, link, via in image.routes():
+            if table in standing:
+                continue
             slot = None if table == image.table else table - image.table
             part: PolicyPart = "route" if slot is None else "slot_route"
             try:
@@ -318,7 +327,7 @@ class PolicyOps:
             except ApiError as e:
                 out.add(part, slot, text=_detail(e))
                 continue
-            if dev_of(cur) == link and (cur or {}).get("gateway") == via:
+            if _leads(cur, link, via):
                 continue
             argv = ["route", "replace", "default", *(["via", via] if via else []), "dev", link, "table", str(table)]
             if self._ip(argv, budget, out, part, slot, link=link):
@@ -330,6 +339,23 @@ class PolicyOps:
             if before.active is not None and image.active is None:
                 self._route_del(image.table, budget, out)
         return out.missed
+
+    def _standing(self, image: Image, budget: _Budget) -> frozenset[int]:
+        """Таблицы образа, чей маршрут по умолчанию стоит как надо, — одним чтением всех таблиц ядра. Отказ, ответ не
+        по форме, таблица под именем из `rt_tables` или без маршрута — таблицы в ответе просто нет: её прочитает
+        `_route`. Таблица одна — чтение ничего не сберегло бы."""
+        want = image.routes()
+        if len(want) < 2:
+            return frozenset()
+        try:
+            rows = self._json(["-4", "route", "show", "table", "all", "default"], budget)
+        except ApiError:
+            return frozenset()
+        first: dict[str, dict[str, Any]] = {}            # первый маршрут таблицы — его же берёт `_route`
+        for r in rows:
+            if isinstance(r, dict) and r.get("dst") == "default":
+                first.setdefault(str(r.get("table")), r)
+        return frozenset(table for table, link, via in want if _leads(first.get(str(table)), link, via))
 
     def _route_del(self, table: int, budget: _Budget, out: _Out) -> None:
         """Маршрут по умолчанию таблицы фичи — прочь, только если стоит: снятие отсутствующего — отказ `ip`, и
@@ -407,6 +433,11 @@ class PolicyOps:
         except ValueError:
             raise ApiError("failed", {"why": "output", "program": "ip"}) from None
         return got if isinstance(got, list) else []
+
+
+def _leads(route: dict[str, Any] | None, link: str, via: str | None) -> bool:
+    """Маршрут ядра ведёт туда, куда велит образ: в тот линк и через тот шлюз."""
+    return dev_of(route) == link and (route or {}).get("gateway") == via
 
 
 def _span_clear(table: int) -> None:

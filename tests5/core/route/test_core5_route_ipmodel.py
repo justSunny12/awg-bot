@@ -55,3 +55,13 @@ def test_filters_of_route_show_and_ipv6(core_system, ip):
     assert [r["dst"] for r in got6] == ["2001:db8:68::/64"]
     ip.fail("route show")
     assert _ip(core_system, "-j", "route", "show", "default").returncode == 2
+
+
+def test_routes_of_all_tables_name_the_table_except_the_main_one(core_system, ip):
+    ip.route("default", "eth0", via="192.168.68.1")
+    ip.route("10.1.0.0/16", "eth0", table="100")
+    ip.route("default", "awggw1", table="100")
+    ip.route("default", "eth0", six=True)
+    got = json.loads(_ip(core_system, "-j", "-4", "route", "show", "table", "all", "default").stdout)
+    assert got == [{"dst": "default", "dev": "eth0", "flags": [], "gateway": "192.168.68.1"},
+                   {"dst": "default", "dev": "awggw1", "flags": [], "table": "100"}]

@@ -34,6 +34,12 @@ READ_MAX: Final = 8 << 20
 # подъём юнита загрузки — без ожидания задания systemd (`--no-block`): срок только на постановку в очередь
 START_S: Final = 2.0
 
+
+def _elems(sets: list[dict[str, Any]]) -> tuple[str, ...]:
+    """Элементы наборов из ответа nft — строками, без повторов, по порядку."""
+    return tuple(sorted({elem_str(el) for s in sets for el in s.get("elem", []) or []} - {""}))
+
+
 class HostTable:
     def __init__(self, host: Host, *, rules_file: str = RULES_FILE) -> None:
         self._host: Final = host
@@ -52,7 +58,14 @@ class HostTable:
         doc = self.doc("set", table.FAMILY, table.NAME, name)
         if doc is None:
             return SetLive(False)
-        return SetLive(True, tuple(sorted({elem_str(el) for s in sets_of(doc) for el in s.get("elem", []) or []} - {""})))
+        return SetLive(True, _elems(sets_of(doc)))
+
+    def seen(self, *names: str) -> tuple[SetLive, ...]:
+        """Наборы `names` нашей таблицы одним её чтением, по порядку названного. Чего в ответе нет — `SetLive(False)`:
+        это «в ответе не названо», и отсутствием в ядре становится только после чтения самого набора (`live`)."""
+        found = sets_of(self.table() or [])
+        picked = ([s for s in found if s.get("name") == name] for name in names)
+        return tuple(SetLive(bool(sets), _elems(sets)) for sets in picked)
 
     @staticmethod
     def nat(doc: list[Any] | None) -> bool:

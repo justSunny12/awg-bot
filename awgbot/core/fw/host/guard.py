@@ -149,7 +149,7 @@ class Guard:
             held = self._desired.get(RESOURCE)
             if held is None:
                 return
-            if self._drifted(held.body):
+            if not self._stands(held.body) and self._drifted(held.body):
                 log.warning("файервол хоста разошёлся с принятым — возвращаю")
                 self._k.accept(_text(held.body))
             self._fwd.ensure(_nets(held.body))
@@ -164,6 +164,19 @@ class Guard:
             self._k.accept(text)
             return HostPut(True)
         return HostPut(False)
+
+    def _stands(self, body: object) -> bool:
+        """Такт: принятая стоит — то же, что смотрит `_drifted`, но одной программой: оба набора — из одного чтения
+        таблицы. Ответ только подтверждает: отказ чтения, набор, не названный в ответе, иной состав — `False`, и судит
+        `_drifted` своими чтениями прямо перед постановкой. Команде и старту этот ход не нужен: лишнее чтение не
+        помещается в класс времени команды (`LOCK_S`), а штатно они ставят, а не подтверждают."""
+        if self._k.file_text() != _text(body):
+            return False
+        try:
+            nets, admin = self._k.seen(table.SET_TUNNEL_NETS, table.SET_TUNNEL_ADMIN)
+        except ApiError:
+            return False
+        return nets.present and admin.present and set(admin.elems) == set(_admin(body))
 
     def _drifted(self, body: object) -> bool:
         """Ядро или файл загрузки разошлись с принятой: файл не тот, таблицы или

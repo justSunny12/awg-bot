@@ -5,7 +5,8 @@
 `handle`. Печатает так, как iproute2 6.x: с `-j` — JSON (`priority`, `src`, `fwmark`/`fwmask`,
 `iif`, `table` строкой у правил; `dst`, `dev`, `gateway`, `scope`, `protocol`, `flags` у
 маршрутов), без `-j` — строками. Маршрут в интерфейс, которого нет, ядро не принимает; таблица,
-куда ничего не клали, — «FIB table does not exist»; `ip rule del` несуществующего — код 2.
+куда ничего не клали, — «FIB table does not exist»; `table all` — маршруты всех таблиц подряд, у каждой, кроме
+основной, — поле `table`; `ip rule del` несуществующего — код 2.
 
 Сторона теста — `Ip`: интерфейсы (`link`), маршруты основной таблицы (`route`), правила и
 маршруты, что поставило тело (`rules`, `table_routes`), отказы (`fail`).
@@ -139,6 +140,13 @@ def handle(args: Sequence[str], stdin: bytes, state: dict[str, str]) -> tuple[st
             table = rest[rest.index("table") + 1] if "table" in rest else MAIN
             table = MAIN if table == "main" else table
             key = ("6:" if fam6 else "") + table
+            if verb in ("show", "list", "ls") and table == "all":
+                words = [x for x in rest if x not in ("table", "all")]
+                every = [r if t == MAIN else {**r, "table": t} for t, held in w["routes"].items() if ":" not in t
+                         for r in held if not words or r["dst"] == words[0]]
+                if not as_json or not fam6 and "-4" not in flags:
+                    return "", "ip: подставная модель знает table all только с -j -4\n", 255
+                return json.dumps(every), "", 0
             if verb in ("show", "list", "ls"):
                 if key not in w["routes"]:
                     if table == MAIN:
