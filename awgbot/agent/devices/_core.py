@@ -164,5 +164,9 @@ class Core:
         for one in self.lifecycle.get():
             one.device_leaving(device, archive)
 
+    def slot_left(self, device: DeviceId) -> None:
+        for one in self.lifecycle.get():
+            one.slot_left(device)
+
 
 __all__ = ["Core", "Pairs", "View", "failed"]

@@ -36,3 +36,12 @@ def test_a_merge_inside_a_data_transaction_leaves_it_data(w):
         conn.execute("INSERT INTO temp.t VALUES (1)")          # запись ухода устройства — данные
         traffic_lifecycle(w.traffic).device_leaving(a, True)
     assert [c.kind for c in got] == [DATA], "перенос расхода сделал транзакцию ухода счётчиками"
+
+
+def test_leaving_a_gateway_slot_is_a_data_commit(w):
+    d = w.dev(w.user(700))
+    w.devices.gateway_put(d, True)
+    got: list[Commit] = []
+    w.kernel.on_commit(got.append)
+    w.devices.gateway_put(d, False)
+    assert [c.kind for c in got] == [DATA], "отметка учёта сделала выход из слота счётчиками"

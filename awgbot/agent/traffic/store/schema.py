@@ -24,10 +24,12 @@ CREATE TABLE device_traffic (
     traffic_tx_period   INTEGER NOT NULL DEFAULT 0,
     rf_rx_month         INTEGER NOT NULL DEFAULT 0,   -- из месячного — через шлюзы
     rf_tx_month         INTEGER NOT NULL DEFAULT 0,
-    last_handshake      INTEGER                       -- unix; пустым не затирается
+    last_handshake      INTEGER,                      -- unix; пустым не затирается
+    slot_left_month     INTEGER NOT NULL DEFAULT 0    -- 0/1: в этом месяце вышло из слота шлюза
 )""",))
 
-# расход профиля, оставшийся от его снятых устройств: снятие устройства расход профиля не уменьшает
+# расход, оставшийся профилю от его снятых устройств: снятие устройства расход профиля не уменьшает. Снятые шлюзы —
+# своим счётом: в счёт и в предел профиля шлюз не идёт и после снятия. Периода у них нет: период профиля — без шлюзов
 CLIENT_TRAFFIC: Final = Table("client_traffic", ("""
 CREATE TABLE client_traffic (
     client_id           INTEGER PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
@@ -36,7 +38,11 @@ CREATE TABLE client_traffic (
     gone_rx_period      INTEGER NOT NULL DEFAULT 0,
     gone_tx_period      INTEGER NOT NULL DEFAULT 0,
     gone_rf_rx_month    INTEGER NOT NULL DEFAULT 0,   -- из месячного — через шлюзы
-    gone_rf_tx_month    INTEGER NOT NULL DEFAULT 0
+    gone_rf_tx_month    INTEGER NOT NULL DEFAULT 0,
+    gone_gw_rx_month    INTEGER NOT NULL DEFAULT 0,   -- снятые шлюзы: от устройств
+    gone_gw_tx_month    INTEGER NOT NULL DEFAULT 0,   -- к устройствам
+    gone_gw_rf_rx_month INTEGER NOT NULL DEFAULT 0,   -- из месячного — через шлюзы (после выхода из слота)
+    gone_gw_rf_tx_month INTEGER NOT NULL DEFAULT 0
 )""",))
 
 CLIENT_QUOTA: Final = Table("client_quota", ("""
@@ -93,7 +99,8 @@ CREATE TABLE device_quota_histories (
 CREATE INDEX idx_h_dquota_at ON device_quota_histories(archived_at)""", """
 CREATE INDEX idx_h_dquota_dev ON device_quota_histories(device_id)"""))
 
-# помесячное потребление: снимок перед месячным сбросом; `device_id` пуст — снятые устройства профиля одной строкой
+# помесячное потребление: снимок перед месячным сбросом; `device_id` пуст — снятые устройства профиля одной строкой,
+# его снятые шлюзы — второй
 TRAFFIC_MONTHLY: Final = Table("traffic_monthly", ("""
 CREATE TABLE traffic_monthly (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,

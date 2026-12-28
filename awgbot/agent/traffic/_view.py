@@ -3,7 +3,7 @@
 Каждое чтение — одним снимком базы. «На связи» у значка устройства, в перечне и в счётчике главной —
 один опорный момент (`_poll.reference`). Пара переезда — суммой обеих записей, предел — её (у пары он
 один), рукопожатие — самое свежее; в перечне «на связи» она — одно устройство. Месяц и период профиля — с расходом
-его снятых устройств.
+его снятых устройств; снятые шлюзы в них не идут, как и живые, — их месяц своим полем.
 """
 from __future__ import annotations
 
@@ -38,9 +38,10 @@ def month(ctx: Ctx, profile: ProfileId) -> Usage:
         quota = ctx.store.quota(profile) or NO_QUOTA
         rows = ctx.store.counters(_limits.records(ctx.devices.of_profile(profile)))
         gone = ctx.store.gone(profile)
-    m, p, rf = _sum([*rows.values(), gone])
+    m, p, rf = _sum([*rows.values(), gone.devices])
     return Usage(profile=profile, limit=Bytes(quota.limit), bonus=Bytes(quota.bonus), bonus_granted=quota.granted,
-                 month=m, period=p, rf_month=rf, removed=_flow(gone.rx_month, gone.tx_month),
+                 month=m, period=p, rf_month=rf, removed=_flow(gone.devices.rx_month, gone.devices.tx_month),
+                 removed_gateways=_flow(gone.gateways.rx_month, gone.gateways.tx_month),
                  resets_at=_time.next_reset(ctx.clock, ctx.conf))
 
 
@@ -114,7 +115,7 @@ def months(ctx: Ctx) -> list[ProfileMonth]:
     with ctx.store.snapshot():
         for prof in ctx.users.owners():                  # порядок списка администратора
             rows = ctx.store.counters(_limits.records(ctx.devices.of_profile(prof.id)))
-            m, _p, rf = _sum([*rows.values(), ctx.store.gone(prof.id)])
+            m, _p, rf = _sum([*rows.values(), ctx.store.gone(prof.id).devices])
             out.append(ProfileMonth(profile=prof.id, month=m, rf_month=rf))
     # по убыванию расхода; сортировка устойчива — при равенстве порядок списка остаётся
     out.sort(key=lambda x: -(int(x.month.rx) + int(x.month.tx)))

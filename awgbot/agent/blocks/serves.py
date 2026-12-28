@@ -1,7 +1,8 @@
 """serves.py — исполнения портов нижних модулей и исполнение своего порта «соседа в роли нет».
 
 Порты нижних (поверхность — ровно протокол нижнего; тела — `_life.py`):
-- `Lifecycle` — `devices.Lifecycle`: причины записи при рождении, смене владельца и снятии;
+- `Lifecycle` — `devices.Lifecycle`: причины записи при рождении, смене владельца и снятии; выход из слота
+  шлюза причин не меняет — их сняло вхождение в него (`Blocking.lift_all`);
 - `Blocking` — `devices.Blocking`: закрыто ли администратором передаваемое, своя блокировка владельца — прочь,
   у ставшего шлюзом — все причины прочь;
 - `Dependents` — `users.Dependents`: эпизод блокировки уходящего профиля — в историю, причины прочь.
@@ -39,6 +40,9 @@ class Lifecycle:
 
     def device_leaving(self, device: DeviceId, archive: bool) -> None:
         _life.leaving(self._core, device, archive)
+
+    def slot_left(self, device: DeviceId) -> None:
+        return None
 
 
 class Blocking:

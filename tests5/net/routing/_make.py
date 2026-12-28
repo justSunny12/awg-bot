@@ -293,6 +293,9 @@ class LateLifecycle:
     def device_leaving(self, device: Any, archive: bool) -> None:
         self.target.device_leaving(device, archive)
 
+    def slot_left(self, device: Any) -> None:
+        self.target.slot_left(device)
+
 
 class LateDependents:
     def __init__(self) -> None:

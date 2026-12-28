@@ -49,6 +49,7 @@ class Usage:
     period: Flow
     rf_month: Flow
     removed: Flow                                        # из `month` — снятые устройства профиля
+    removed_gateways: Flow                               # снятые шлюзы профиля — не в `month`, как и живые
     resets_at: Moment                                    # ближайший назначенный сброс месячного счёта
 
 

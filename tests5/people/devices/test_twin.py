@@ -95,6 +95,18 @@ def test_gateway_put_marks_both_records(w):
     d = w.dev(w.user(700))
     w.devices.gateway_put(d, True)
     assert [x.gateway for x in w.devices.pair(d)] == [True, True]
+    assert w.life.of("slot_left") == []
+
+
+def test_leaving_the_slot_is_told_to_the_neighbours_by_each_record_once(w):
+    _window(w)
+    d = w.dev(w.user(700))
+    pair = {x.id for x in w.devices.pair(d)}
+    w.devices.gateway_put(d, True)
+    w.devices.gateway_put(d, False)
+    w.devices.gateway_put(d, False)                      # уже не в слоте — говорить нечего
+    told = [a for n, a in w.life.of("slot_left") if n == "traffic.Lifecycle"]
+    assert len(told) == 2 and {a[0] for a in told} == pair
 
 
 def test_twin_keep_leaves_the_twin_as_the_only_record(w):

@@ -220,7 +220,7 @@ async def test_the_devices_of_a_profile_go_by_traffic_and_idle_ones_drop_out(soc
     async with entry(sockdir, admin(UID)) as s:
         _people(s, [_profile(3)])
         s.agent.module("traffic", _narrow(traffic_api.Api, "month", "of_devices")).answer("month", Usage(
-            profile=3, limit=0, bonus=0, bonus_granted=False, month=_gb(6), period=_gb(6), rf_month=ZERO, removed=ZERO,
+            profile=3, limit=0, bonus=0, bonus_granted=False, month=_gb(6), period=_gb(6), rf_month=ZERO, removed=ZERO, removed_gateways=ZERO,
             resets_at=AT)).answer("of_devices", [DeviceUsage(
                 device=d.id, limit=0, profile_limit=0, month=_gb(use[d.id]), period=ZERO, rf_month=ZERO,
                 last_handshake=None, online=False) for d in devs])
@@ -236,9 +236,29 @@ async def test_the_devices_of_a_profile_go_by_traffic_and_idle_ones_drop_out(soc
 def test_the_usage_of_removed_devices_is_a_line_of_its_own(gb):
     """Сумма строк устройств и снятых — итог профиля; снятых нет — нет и строки."""
     html = traffic_of_words.page((Step("DUMMY"),), Clock(now=T0, tz=T0.tzinfo), "DUMMY", [month.row("A", 4 * G, 0)], "", used=(4 + gb) * G, rf=0,
-                                 removed=gb * G, at=(1, 1))
+                                 removed=gb * G, removed_gateways=0, at=(1, 1))
     assert [r for r in _rows(html) if r[0] == traffic_of_words.REMOVED] == (
         [[traffic_of_words.REMOVED, volume(gb * G)]] if gb else [])
+
+
+@pytest.mark.parametrize("devices, gateways", [(2, 7), (0, 7), (2, 0), (0, 0)])
+async def test_the_usage_of_removed_gateways_is_the_next_line_past_the_total(sockdir, monkeypatch, devices, gateways):
+    """Снятые шлюзы — под снятыми устройствами, каждая строка — когда не ноль; есть только они — «трафика нет» не
+    говорится."""
+    monkeypatch.setattr(paging, "_pages", {})
+    async with entry(sockdir, admin(UID)) as s:
+        _people(s, [_profile(3)])
+        s.agent.module("traffic", _narrow(traffic_api.Api, "month", "of_devices")).answer("month", Usage(
+            profile=3, limit=0, bonus=0, bonus_granted=False, month=_gb(devices), period=ZERO, rf_month=ZERO,
+            removed=_gb(devices), removed_gateways=_gb(gateways), resets_at=AT)).answer("of_devices", [])
+        s.agent.module("blocks", _narrow(blocks_api.Api, "devices")).answer("devices", [])
+        s.agent.module("devices", _narrow(devices_api.Api, "list")).answer("list", Page(items=(), next=None))
+        await _restart(s)
+        html = await _press(s, _dp(s), ClientCB(action="traffic", client_id=3).pack())
+    want = [[name, volume(n * G)] for name, n in ((traffic_of_words.REMOVED, devices),
+                                                  (traffic_of_words.REMOVED_GATEWAYS, gateways)) if n]
+    assert [r for r in _rows(html) if r[0] in (traffic_of_words.REMOVED, traffic_of_words.REMOVED_GATEWAYS)] == want
+    assert (month.EMPTY in html) == (not devices and not gateways)
 
 
 # ── «🚚 Переезд» ─────────────────────────────────────────────────────────────

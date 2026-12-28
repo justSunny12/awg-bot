@@ -103,14 +103,14 @@ def test_a_device_removed_by_its_holder_leaves_its_usage_to_the_owner(w):
     assert holder is not None and _rows(w) == 1
 
 
-def test_a_device_of_a_gateway_slot_leaves_nothing(w):
-    """Устройство слота в счёте профиля не участвовало — и после ухода записи его там нет."""
+def test_a_device_of_a_gateway_slot_leaves_its_usage_to_the_removed_gateways(w):
+    """Устройство слота в счёте профиля не участвовало — и после ухода записи его там нет: его месяц — у снятых шлюзов."""
     p = w.admin()
     d = w.dev(p, as_=1)
     w.use(d, 70)
     w.devices.gateway_put(d, True)
     w.devices.forget(d)
-    assert _month(w, p) == (0, 0) and _rows(w) == 0
+    assert _month(w, p) == (0, 0) and w.traffic.month(p).removed_gateways.rx == 70
 
 
 def test_a_leaving_profile_takes_its_row(w):

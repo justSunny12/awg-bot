@@ -89,10 +89,10 @@ def _methods(proto: type) -> dict[str, list[str]]:
             for n, fn in inspect.getmembers(proto, inspect.isfunction) if not n.startswith("_")}
 
 
-def test_the_lifecycle_port_has_born_moved_and_leaving():
+def test_the_lifecycle_port_has_born_moved_leaving_and_slot_left():
     assert _methods(devices_needs.Lifecycle) == {"device_born": ["device", "profile"],
                                                "device_moved": ["device", "donor", "why"],
-                                               "device_leaving": ["device", "archive"]}
+                                               "device_leaving": ["device", "archive"], "slot_left": ["device"]}
     assert set(devices_model.Moving.__args__) == {"moved", "rehomed"}   # type: ignore[attr-defined]
 
 

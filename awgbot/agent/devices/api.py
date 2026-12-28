@@ -265,7 +265,7 @@ class Api(Protocol):
     @internal
     def gateway_put(self, device: DeviceId, on: bool) -> None:
         """Устройство встало в слот шлюза или вышло из него (зовёт модуль слотов в транзакции
-        строки слота): признак — и на второй записи пары. Нет устройства — `failed{no_device}`."""
+        строки слота): признак — и на второй записи пары; о выходе — соседям (`Lifecycle.slot_left`). Нет устройства — `failed{no_device}`."""
 
     @act
     @internal

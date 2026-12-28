@@ -165,7 +165,7 @@ backup = "in"
 owner = "agent.traffic"
 backup = "in"
 
-# расход профиля, оставшийся от снятых устройств; строка ленивая. Внешний ключ на `clients(id)` — `ON DELETE CASCADE`
+# расход профиля, оставшийся от снятых устройств, и отдельно — от снятых шлюзов; строка ленивая. Внешний ключ на `clients(id)` — `ON DELETE CASCADE`
 [db.client_traffic]
 owner = "agent.traffic"
 backup = "in"

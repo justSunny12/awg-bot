@@ -47,3 +47,40 @@ def test_a_made_admin_profile_takes_its_live_quota_and_usage_of_removed_devices(
     assert C.rows(got.result, ("client_quota",), "SELECT traffic_limit FROM client_quota WHERE client_id = ?",
                   (new,)) == [(777,)]
     assert C.rows(got.result, ("client_traffic",), "SELECT client_id, gone_rx_month FROM client_traffic") == [(new, 55)]
+
+
+def test_a_made_admin_profile_takes_its_live_usage_of_removed_gateways(tmp_path):
+    def removed(copy, live):
+        admin = "SELECT id FROM clients WHERE participant_id IN (SELECT participant_id FROM participant_roles)"
+        C.write(live, "INSERT INTO client_traffic (client_id, gone_gw_rx_month, gone_gw_tx_month, gone_gw_rf_rx_month, "
+                      f"gone_gw_rf_tx_month) SELECT id, 55, 6, 7, 8 FROM ({admin})")
+    got = C.merge(tmp_path, S.by_name("clean_admin_not_in_copy"), before=removed)
+    (_old, new), = got.m.ids.pairs("profile", "live", born=True)
+    assert C.rows(got.result, ("client_traffic",), "SELECT client_id, gone_gw_rx_month, gone_gw_tx_month, "
+                  "gone_gw_rf_rx_month, gone_gw_rf_tx_month FROM client_traffic") == [(new, 55, 6, 7, 8)]
+
+
+MARK = "SELECT slot_left_month FROM device_traffic WHERE device_id = ?"
+
+
+def test_the_mark_of_a_moved_device_is_the_live_one(tmp_path):
+    def left(copy, live):
+        C.write(live, "UPDATE device_traffic SET slot_left_month = 1 WHERE device_id = 2")
+    got = C.merge(tmp_path, S.by_name("foreign_same"), before=left)
+    assert got.m.ids.pairs("device", "live") == [(2, 10)]
+    assert C.rows(got.result, ("device_traffic",), MARK, (10,)) == [(1,)]
+
+
+def test_a_device_whose_slot_was_removed_after_the_copy_is_marked_as_a_former_gateway(tmp_path):
+    got = C.merge(tmp_path, S.by_name("foreign_removed"))
+    assert C.rows(got.result, ("devices",), "SELECT is_gateway FROM devices WHERE id = 10") == [(0,)]
+    assert C.rows(got.result, ("device_traffic",), MARK, (10,)) == [(1,)]
+
+
+def test_a_copy_record_on_the_place_of_a_current_slot_leaves_no_usage(tmp_path):
+    """Шлюз этого слота считает живая база; расход записи копии, прибавленный снятым шлюзам, посчитался бы дважды."""
+    copy = replace(S.COPY, devices=tuple(replace(d, rx=500) if d.pub == S.key(10) else d for d in S.COPY.devices))
+    got = C.merge(tmp_path, S.by_name("clean_device"), copy=copy)
+    assert C.rows(got.result, ("devices",), "SELECT COUNT(*) FROM devices WHERE id = 10") == [(0,)], \
+        "запись копии на месте слота не снята — тест ничего не проверяет"
+    assert C.rows(got.result, ("client_traffic",), "SELECT * FROM client_traffic") == []

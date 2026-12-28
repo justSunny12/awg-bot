@@ -273,6 +273,8 @@ class Devices:
             for rec in core.pair(row):
                 if bool(rec["is_gateway"]) != on:
                     core.store.put(int(rec["id"]), {"is_gateway": 1 if on else 0})
+                    if not on:
+                        core.slot_left(int(rec["id"]))
 
     def admin_device(self, again: bool) -> Device:
         return _add.admin_device(self._core, again)

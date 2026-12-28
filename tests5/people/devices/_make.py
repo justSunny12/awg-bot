@@ -207,7 +207,7 @@ def lifecycle_journal(names: tuple[str, ...] = ("blocks", "traffic", "slots", "r
     """Подставные исполнения `devices.Lifecycle` в порядке слоёв и их общий журнал."""
     from ..users._make import Journal
     j = Journal()
-    methods = ("device_born", "device_moved", "device_leaving")
+    methods = ("device_born", "device_moved", "device_leaving", "slot_left")
     return j, [j.port(devices_needs.Lifecycle, f"{n}.Lifecycle", methods) for n in names]
 
 

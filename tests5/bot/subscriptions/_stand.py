@@ -59,7 +59,7 @@ PAUSED_SUB = replace(OPEN, pause=Pause(mode="user", since=Moment("2026-11-01T12:
                                        until=UNTIL, frozen_s=0), can_pause=False, can_resume=True)
 RULES = Rules(pause_month_days=3, pause_total_days=30, grace_days=7)
 NIL = Flow(rx=Bytes(0), tx=Bytes(0))
-USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=NIL, period=NIL, rf_month=NIL, removed=NIL,
+USAGE = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=False, month=NIL, period=NIL, rf_month=NIL, removed=NIL, removed_gateways=NIL,
               resets_at=Moment("2026-12-01T00:00:00+05:00"))
 SEAT = Seat(profile=P, used=1, limit=3, free=True)
 CLOSURE = Closure(reasons=[], shown=[])

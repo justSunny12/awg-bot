@@ -4,7 +4,7 @@
 состав линков учёта — порт `Links`. Отказ хоста при чтении — не «нет»:
 интерфейс не прочитан — его пиры ждут следующего такта; таблица учёта не прочитана — базы её дельт не
 трогаются. Публичных методов вне `Api` нет; исполнения портов нижних (`serves.py`) зовут закрытые
-`_device_leaving`, `_profile_leaving`, такты — `_poll_tick`, `_month_tick`, `_catchup_tick`.
+`_device_leaving`, `_slot_left`, `_profile_leaving`, такты — `_poll_tick`, `_month_tick`, `_catchup_tick`.
 """
 from __future__ import annotations
 
@@ -104,11 +104,18 @@ class Traffic:
         if got is not None and got.limit:
             ctx.store.limit_put(int(device), got.limit)
 
+    def _slot_left(self, device: DeviceId) -> None:
+        """Запись вышла из слота шлюза: её месяц и после снятия — месяц шлюза."""
+        with self._ctx.store.tx(counters=True):
+            self._ctx.store.slot_left(int(device))
+
     def _device_leaving(self, device: DeviceId, archive: bool) -> None:
         """Запись снимается: строки счётчиков и баз — прочь, а расход остаётся, с архивом и без. Уходит половина
         пары переезда (финал снимает первую запись) — расход складывается во вторую: устройство остаётся; предела в
         истории нет — у второй записи он тот же, и «снято» было бы ложью. Уходит устройство целиком — расход
         прибавляется снятым устройствам профиля, предел (не нулевой) — в историю (без архива — устройства не было).
+        Стоит в слоте шлюза или вышло из него в этом месяце — весь месяц идёт снятым шлюзам. Вышедшее из слота, но
+        перешедшее пользователю, — его устройство: у снятых шлюзов предела нет, и снятие обходило бы предел профиля.
         Снятие в окне `devices` проводит так же — двойник половиной пары, затем первую запись одну, — и расход
         прибавляется один раз, и строка истории предела на устройство одна."""
         ctx = self._ctx
@@ -117,10 +124,13 @@ class Traffic:
             self._merge(device, pair[1].id)
         elif pair and (got := ctx.store.counters([device]).get(int(device))) is not None:
             owner = int(pair[0].profile)
-            # устройство слота в счёте профиля и не было; у служебного профиля счёта нет
-            if not pair[0].gateway and not ctx.users.get(owner).service:
+            whose = ctx.users.get(owner)
+            if not whose.service:                        # у служебного профиля счёта нет
                 with ctx.store.tx(counters=True):
-                    ctx.store.gone_add(owner, got)
+                    if pair[0].gateway or (got.slot_left and whose.admin):
+                        ctx.store.gone_gateway_add(owner, got)
+                    else:
+                        ctx.store.gone_add(owner, got)
             if archive and got.limit:
                 ctx.store.device_quota_archive(int(device), owner, got.limit, "deleted", ctx.clock.moment())
         ctx.store.device_drop(int(device))

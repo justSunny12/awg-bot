@@ -57,7 +57,7 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
     return Built[Api](NAME, Api, ops,
                       jobs=jobs(base.conf, poll=ops._poll_tick, month=ops._month_tick, catchup=ops._catchup_tick),
                       once=ONCE, setting_checks={BONUS_SETTING.key: _bonus.check},
-                      merge={"main": lambda m: _merge.step(ctx.store, m)})
+                      merge={"first": lambda m: _merge.early(ctx.store, m), "main": lambda m: _merge.step(ctx.store, m)})
 
 
 __all__ = ["NAME", "build"]
