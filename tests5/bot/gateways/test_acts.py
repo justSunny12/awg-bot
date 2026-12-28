@@ -31,6 +31,7 @@ from awgbot.bot.keyboards.gateways import switch as keys
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.place import Place
 from awgbot.bot.store import live as records
+from awgbot.bot.store import meta
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.proto import events as ev
 from awgbot.render import chat
@@ -124,6 +125,20 @@ async def test_an_outcome_before_the_answer_lands_in_the_same_message(sockdir):
         await pressed
         assert _edits(h) == ["tpl-failed"] and _sent(h) == [words.GOING]
         assert await h.s.db.run(records.of, provision.KEY, UID) is None, "закрытый ход записи не заводит"
+
+
+async def test_the_list_after_an_outcome_before_the_answer_already_has_the_tab(sockdir):
+    """Исход пришёл раньше ответа: хранилище о вкладке знает, а данные нажатия взяты до него."""
+    entered, release, slow = _slow(DEPLOYING)
+    async with _on(sockdir, slots={"list": []}, routing={"engine": WORKING}) as h:
+        _routing(h).reset("provision").answer_with("provision", slow)
+        pressed = asyncio.create_task(h.press(GO))
+        await until(entered.is_set)
+        assert await h.s.db.run(meta.gateways) is False
+        await h.s.db.run(meta.set_gateways, True)          # сверка по событию исхода
+        release.set()
+        await pressed
+        assert h.shown.startswith(rich.path(*kb.path(True)))
 
 
 async def test_a_second_tap_while_the_first_runs_brings_no_second_message(sockdir):

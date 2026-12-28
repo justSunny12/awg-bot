@@ -26,7 +26,6 @@ from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import MigrationState, Progress
 from awgbot.agent.people import api as people_api
 from awgbot.agent.routing import api as routing_api
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
@@ -42,8 +41,7 @@ from tests5.bot._entry import entry
 from tests5.kit.tg import ok
 
 UID, MID = 7, 500
-READS = {"users.list", "traffic.online", "blocks.profiles", "subscription.list", "subscription.expiring", "devices.all",
-         "slots.list"}
+READS = {"users.list", "traffic.online", "blocks.profiles", "subscription.list", "subscription.expiring", "devices.all"}
 
 
 def _narrow(api: type, *names: str) -> type:
@@ -68,7 +66,6 @@ async def _section(s, pages: list[Page[Profile]]) -> list[int]:
     s.agent.module("subscription", _narrow(subscription_api.Api, "list", "expiring")).answer("list", []).answer(
         "expiring", [])
     s.agent.module("devices", _narrow(devices_api.Api, "all")).answer("all", [])
-    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
     s.tg.on("editMessageText", ok(True))
     old = s.link.held()
     await s.agent.stop()                              # модули подставного агента — с нового подъёма
@@ -100,9 +97,9 @@ async def test_the_list_reads_as_the_admin_pages_one_by_one_and_acts_nothing(soc
 # чтения карточки — одной пачкой вместе с профилем (модуль → операции)
 CARD = {"users": ("get",), "people": ("recipients",), "devices": ("list", "lent", "seats"), "subscription": ("get",),
         "traffic": ("month", "of_devices"), "blocks": ("profile", "devices"), "routing": ("subject", "grant"),
-        "slots": ("list",), "migration": ("state",)}
+        "migration": ("state",)}
 _APIS = {"users": users_api.Api, "people": people_api.Api, "devices": devices_api.Api, "subscription": subscription_api.Api,
-         "traffic": traffic_api.Api, "blocks": blocks_api.Api, "routing": routing_api.Api, "slots": slots_api.Api,
+         "traffic": traffic_api.Api, "blocks": blocks_api.Api, "routing": routing_api.Api,
          "migration": migration_api.Api}
 CARD_OPS = {f"{m}.{op}" for m, ops in CARD.items() for op in ops}
 
@@ -223,7 +220,7 @@ def _answers(stage: str, progress: Any, kind: str | None) -> dict[str, Any]:
         "subscription.get": SimpleNamespace(kind=kind, start=None, end=None, end_shown=None, status="active", left_s=0,
                                             warned=False, pause=None, pause_balance=0),
         "traffic.month": SimpleNamespace(rf_month=zero, month=zero, limit=0, bonus=0),
-        "blocks.profile": SimpleNamespace(reasons=[]), "blocks.devices": [], "slots.list": [],
+        "blocks.profile": SimpleNamespace(reasons=[]), "blocks.devices": [],
         "routing.subject": SimpleNamespace(state="off", on=0, total=0),
         "routing.grant": SimpleNamespace(allowed=False, implied=False),
         "migration.state": MigrationState(stage=stage), "migration.progress": progress,
@@ -267,6 +264,6 @@ async def test_the_card_line_of_a_migration_is_the_progress_of_its_profile(monke
     link = _Link(_answers(stage, progress, None))
     s = await card.seen(link, 3)  # type: ignore[arg-type]
     assert s is not None
-    card.parts(None, s, arrows=False)  # type: ignore[arg-type]
+    card.parts(None, s, arrows=False, gateways=False)  # type: ignore[arg-type]
     assert [c.args for c in words.migration_value.call_args_list] == ([line] if line else []), "строка не своего хода"
     assert (words.terms.call_args.kwargs["migration"] == "") is (line is None)

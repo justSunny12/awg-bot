@@ -115,10 +115,10 @@ class Stand:
     async def main(self) -> str:
         return (await self.parts())[0]
 
-    async def parts(self) -> screens.Parts:
+    async def parts(self, *, gateways: bool = False) -> screens.Parts:
         whom = dataclasses.replace(admin(), profile=PROFILE)
         with acting(whom.actor):
-            return await panel.render(who=whom, link=self.link, clock=Clock(tz=timezone.utc, now=NOW))
+            return await panel.render(who=whom, link=self.link, clock=Clock(tz=timezone.utc, now=NOW), gateways=gateways)
 
 
 @contextlib.asynccontextmanager
@@ -190,11 +190,12 @@ async def test_nobody_carrying_lists_every_slot_as_a_reserve(sockdir):
         assert "резерв" in _value(text, "NASPi") and "резерв" in _value(text, "Pi4 (офис)")
 
 
-async def test_the_panel_has_gateways_only_when_there_are_some(sockdir):
+async def test_the_panel_has_gateways_by_the_data_of_the_press_and_not_by_its_own_count(sockdir):
+    """Вкладка — одна на все экраны; доступ развёрнут, а шлюзов нет — она есть."""
     async with stand(sockdir) as s:
-        for rows, has in (([], False), (TWO, True)):
+        for rows, has in (([], True), ([], False), (TWO, True)):
             s.world("down", None, [], rows)
-            _text, markup = await s.parts()
+            _text, markup = await s.parts(gateways=has)
             datas = [b.callback_data for row in markup.inline_keyboard for b in row]
             assert (SetCB(sec="rt").pack() in datas) is has
 

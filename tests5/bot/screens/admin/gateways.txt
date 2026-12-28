@@ -318,10 +318,10 @@
 ### adm.gw.remove_yes.last — последний шлюз снят — РФ-доступ выключен до назначения
 > press gws:remove_yes:1:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ NASPi больше не шлюз, РФ-доступ выключен
 
 ### adm.snap.lan.failed — снимок не записан — «• и ещё 7» текстом
@@ -972,19 +972,19 @@
 ### adm.rt.off — РФ-доступ развёрнут и выключен: шлюзов нет — подключить
 > press set:rt:open::
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.list.peernets.few — VPN-транзит меньше чем у двух — пустое состояние словами
 > /start list-peernets
 - delete #1
 = edit #2
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Связь подсетей</b></p>
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <b>Связь подсетей</b></p>
 <p>Связь подсетей появится, когда VPN за шлюзом будет включён хотя бы у двух шлюзов</p>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 
 ### adm.rt.one — один шлюз
 > press set:rt:open::
@@ -1412,10 +1412,10 @@
 ### adm.rt.new_ask — первый шлюз новым устройством — команда сразу, без вопроса
 > press gws:join_new:0:
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 + send #2
 🛰 Готовлю команду подключения…
@@ -1426,13 +1426,13 @@
 <p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <table compact striped>
 <tr><td>🛰 Шлюз</td><td align="right">🟡 подключение: жду шлюз до 15.09 12:50</td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 
 ### adm.join.replace — замена устройства — команда, «↩️ Отменить замену»
 > press gws:join_yes:1:2
@@ -1535,10 +1535,10 @@
 ### adm.join.wait — команда подключения первого шлюза, жду шлюз
 > press gws:join_yes:0:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 + send #2
 🛰 Готовлю команду подключения…
@@ -1549,13 +1549,13 @@
 <p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <table compact striped>
 <tr><td>🛰 MacBook</td><td align="right">🟡 подключение: жду шлюз до 15.09 12:50</td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 
 ### adm.join.code.ok — код верный (регистр и дефис не важны)
 > text «k7f-2qx»
@@ -1579,10 +1579,10 @@
 ### adm.join.kit — сервер не из выпуска — шлюз ставится китом
 > press gws:join_yes:0:2
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 + send #2
 🛰 Готовлю команду подключения…
@@ -1593,13 +1593,13 @@
 <p>В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». Команда действует до 15.09 12:50 и только для этого слота</p>
 <tg-button-row><tg-button type="callback_data" data="gwj:code:1:0000000000000001">✏️ Ввести код</tg-button><tg-button type="callback_data" data="gwj:cancel:1:0000000000000001">⬅️ Отменить</tg-button></tg-button-row>
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Шлюзы</b></p>
+<p><b>Шлюзы</b></p>
 <p>🇷🇺 РФ-доступ выключен · разрешения и списки сохранены</p>
 <table compact striped>
 <tr><td>🛰 MacBook</td><td align="right">🟡 подключение: жду шлюз до 15.09 12:50</td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="gws:join:0:">🛰 Подключить шлюз</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | m:here] [⚙️ | set:root:open::]
 
 ### adm.rt.same_yes — «🔁 Настроить заново»: команда для того же устройства
 > press gws:join_yes:1:same
@@ -1905,7 +1905,7 @@
 > call такт развёртывания
 = edit #2
 ✅ <b>РФ-доступ развёрнут на сервере</b>
-Подключи шлюз в «🛰 Шлюзы»
+Подключи шлюз в «<a href="https://t.me/test_bot?start=gateways-n">🛰 Шлюзы</a>»
   [Скрыть | hd]
 
 ### adm.rt.provision.failed — развернуть: шаг установки пакета отказал

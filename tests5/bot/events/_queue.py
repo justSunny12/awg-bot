@@ -198,7 +198,7 @@ class Rig:
         self.clock = Clock()
         self.pace = Pace(clock=self.clock, sleep=self.clock.sleep)
         self.forgot: list[str | None] = []
-        self.relooked = 0
+        self.relooked: list[int] = []                    # сколько сообщений ушло к моменту каждой сверки вкладки
         self.rezoned = 0
         self.where = where
         self.task: asyncio.Task[None] | None = None
@@ -222,7 +222,7 @@ class Rig:
         return self
 
     async def _relook(self) -> None:
-        self.relooked += 1
+        self.relooked.append(len(self.tg.sent))
 
     def start(self) -> asyncio.Task[None]:
         self.task = asyncio.ensure_future(self.loop.run())

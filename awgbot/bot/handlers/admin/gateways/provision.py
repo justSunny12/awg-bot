@@ -22,6 +22,7 @@ from awgbot.agent.routing import api as routing_api
 from awgbot.bot import dialog, errors, live, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import SetCB
+from awgbot.bot.gateways import present
 from awgbot.bot.handlers.admin.gateways import common
 from awgbot.bot.keyboards.common import hide_only
 from awgbot.bot.keyboards.gateways import terms as kb
@@ -64,6 +65,7 @@ async def _provision(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, c
         if mid is not None:
             await live.bind(db, KEY, place.chat, mid, at=live.moment(ctx))
     if answers.latest(cb):
+        await present.changed(link, db, ctx)              # исход бывает раньше ответа: список — уже с вкладкой
         await state.clear()
         await outcome.done_here(cb, db, common.LIST, ctx, state=state)
 

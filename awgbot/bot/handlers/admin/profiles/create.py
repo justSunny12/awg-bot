@@ -35,6 +35,7 @@ from awgbot.bot.handlers.admin.profiles import common, invite, listing
 from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import create as kb
 from awgbot.bot.keyboards.profiles.terms import CARD
+from awgbot.bot.middleware import gateways_of
 from awgbot.bot.profiles import wizard
 from awgbot.bot.states import CreateClient
 from awgbot.bot.store import Db, nav
@@ -191,7 +192,7 @@ async def on_period(cb: CallbackQuery, callback_data: PeriodCB, state: FSMContex
         errors.note(e, unsure)
         await _over(state, opened)
         place = show.origin(cb)[1]
-        await outcome.done_here(cb, db, lambda: listing.parts(link, place), data, fail=errors.said(unsure),
+        await outcome.done_here(cb, db, lambda: listing.parts(link, place, gateways=gateways_of(data)), data, fail=errors.said(unsure),
                                 trace=errors.line(unsure), **ctx)
         return
     except BaseException:

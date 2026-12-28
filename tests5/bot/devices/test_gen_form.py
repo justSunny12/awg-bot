@@ -43,7 +43,7 @@ def _cards(monkeypatch: Any) -> list[str]:
             raise _card.gone()
         return replace(_card.SEEN, p=p)
 
-    def parts(clock: Any, got: Any, *, arrows: bool) -> Any:
+    def parts(clock: Any, got: Any, *, arrows: bool, gateways: bool) -> Any:
         return "card", InlineKeyboardMarkup(inline_keyboard=[])
 
     async def render_main(**ctx: Any) -> Any:

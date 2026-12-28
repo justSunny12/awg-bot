@@ -283,7 +283,7 @@ class _Hosts:
         self.empty = False
         hosts = self
 
-        async def listed(link: Any, place: Any, *, empty: bool = True) -> Any:
+        async def listed(link: Any, place: Any, *, gateways: bool, empty: bool = True) -> Any:
             if hosts.empty and not empty:
                 return None
             hosts.built.append(EXPIRING)

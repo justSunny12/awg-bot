@@ -30,7 +30,7 @@ from awgbot.render.gateways import terms as gw
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import Toast, toast_cap
 from awgbot.render.textfmt.fit import Step
-from tests5.bot.gateways._stand import ORION, VEGA, relayed, stand
+from tests5.bot.gateways._stand import ORION, VEGA, WORKING, relayed, stand
 from tests5.bot.profiles import _card
 
 OPEN = GwSlotCB(action=kb.SETUP, slot=2)
@@ -243,8 +243,10 @@ async def test_a_refused_removal_says_what_became_of_the_gateway(sockdir, refusa
         assert not await h.waiting()
 
 
-async def test_the_last_gateway_takes_its_tab_away_at_once(sockdir):
-    """Вкладка снятого последнего шлюза вела бы на пустой экран до перезапуска бота."""
+@pytest.mark.parametrize("deployed", [False, True])
+async def test_the_last_gateway_takes_its_tab_away_at_once_unless_the_access_is_deployed(sockdir, deployed):
+    """Вкладка снятого последнего шлюза вела бы на пустой экран до перезапуска бота; на развёрнутом доступе в ней
+    подключают следующий."""
     async with _here(sockdir, list=[VEGA]) as h:
         await h.s.db.run(meta.set_gateways, True)
         h.s.gate.forget()
@@ -253,10 +255,11 @@ async def test_the_last_gateway_takes_its_tab_away_at_once(sockdir):
         assert tab in _under(h)
         await h.press(ASK)
         h.modules["slots"].reset("list").answer("list", [])
+        h.modules["routing"].reset("engine").answer("engine", replace(WORKING, provisioned=deployed, awake=deployed, working=False))
         await h.press(YES)
-        assert await h.s.db.run(meta.gateways) is False
+        assert await h.s.db.run(meta.gateways) is deployed
         await h.press(SetCB(sec="notify"))
-        assert tab not in _under(h), "память входа держит прежний признак"
+        assert (tab in _under(h)) is deployed, "память входа держит прежний признак"
 
 
 def test_with_a_third_gateway_the_question_does_not_promise_the_end_of_the_reserve():

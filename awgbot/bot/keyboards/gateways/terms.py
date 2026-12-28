@@ -88,7 +88,7 @@ def do(sec: str, key: str, val: str = "") -> SetCB:
 
 
 def path(gateways: bool = True) -> tuple[Step, ...]:
-    """Путь до экранов под «Шлюзами». Шлюзов нет — их корень стоит под «Настройками», как и в панели."""
+    """Путь до экранов под «Шлюзами». Вкладки «🛰» нет — их корень стоит под «Настройками», как и в панели."""
     if gateways:
         return steps(ADMIN, "gateways")
     return *steps(ADMIN, "settings"), Step(words.HERE, root().pack())

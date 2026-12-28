@@ -28,7 +28,7 @@ from awgbot.bot.callbacks import BlockCB
 from awgbot.bot.handlers.admin.profiles import common
 from awgbot.bot.keyboards import blocks as kb
 from awgbot.bot.keyboards.profiles.terms import CARD, TARGET, cancel
-from awgbot.bot.middleware import arrows_of
+from awgbot.bot.middleware import arrows_of, gateways_of
 from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -64,7 +64,7 @@ async def on_menu_block(cb: CallbackQuery, callback_data: BlockCB, state: FSMCon
     await state.update_data({common.NAME: s.p.name})
     await dialog.opened(state, BLOCK, s.id)
     await show.over(cb, db, CARD, s.id, (words.block_profile_ask(s.p.name, pause=pause), kb.block_rows(
-        TARGET, s.id, cancel(s.id), pause=pause, notify=on)), data, card.parts(clock, s, arrows=arrows_of(data)))
+        TARGET, s.id, cancel(s.id), pause=pause, notify=on)), data, card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     await cb.answer()
 
 
@@ -93,7 +93,7 @@ async def on_menu_unblock(cb: CallbackQuery, callback_data: BlockCB, state: FSMC
         await state.update_data({common.NAME: s.p.name})
         await dialog.opened(state, UNBLOCK, s.id)
         await show.over(cb, db, CARD, s.id, (words.UNBLOCK_PROFILE_ASK, kb.unblock_rows(
-            TARGET, s.id, manual, cancel(s.id))), data, card.parts(clock, s, arrows=arrows_of(data)))
+            TARGET, s.id, manual, cancel(s.id))), data, card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
         await cb.answer()
         return
     try:

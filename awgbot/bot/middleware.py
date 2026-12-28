@@ -20,7 +20,7 @@
   невозможна; прочее — молча, без ответа даже нажатию: бот незнакомцу себя не выдаёт;
 - в данные обновления: `actor`, `who`, `role`, `clock` (пояс — последний известный из хранилища: читается
   раз и держится в памяти до `forget(None)`; кому даты рисует Telegram — по роли, `clock_for`), `gateways`
-  (признак «шлюзы есть» для панели — оттуда же и так же: агент ради него на показ не читается), `arrows`
+  (признак вкладки «🛰» в панели — оттуда же и так же: агент ради него на показ не читается), `arrows`
   (показывать ли администратору ↑ и ↓ у трафика — тоже из хранилища и так же; пишет её бот сам и сбрасывает память);
 - нажатие без доступного сообщения до обработчика не идёт — экраны разбирают сообщение под кнопкой, а его нет.
   Под недоступным (Bot API не достал его ни из кэша, ни из Telegram) — сообщение уже удалено, новое меню, если
@@ -115,6 +115,12 @@ def arrows_of(data: Mapping[str, Any]) -> bool:
     return bool(data.get(ARROWS))
 
 
+def gateways_of(data: Mapping[str, Any]) -> bool:
+    """Признак вкладки «🛰» данных обновления (`bot/gateways/present.py`): экран берёт его отсюда, а не считает сам —
+    иначе вкладка на соседних экранах появлялась бы и пропадала; показ без данных входа — вкладки нет."""
+    return bool(data.get("gateways"))
+
+
 def _stored(db: Db) -> tuple[str | None, bool, bool]:
     return meta.zone(db), meta.gateways(db), meta.arrows(db)
 
@@ -141,14 +147,14 @@ class Gate(BaseMiddleware):
         self._who: dict[str, Who] = {}
         self._gen = 0                                          # сбросы кэша: ответ старого поколения не кладётся
         self._tz: tzinfo | None = None                         # пояс показа; None — перечитать из хранилища
-        self._gw: bool | None = None                           # шлюзы есть; None — перечитать вместе с поясом
+        self._gw: bool | None = None                           # вкладка «🛰» в панели; None — перечитать вместе с поясом
         self._arrows: bool | None = None                       # ↑ и ↓ у трафика; None — перечитать вместе с поясом
         self._zones: dict[str, tzinfo] = {}                    # имя пояса → пояс (не найден — UTC), раз на имя
         self._told: dict[int, float] = {}                      # чат → когда сказали «агент не отвечает»
         link.on_connect(lambda: self.forget(None))
 
     def forget(self, actor: str | None = None) -> None:
-        """Сбросить кэш `whoami`: актора или всех (`None`, вместе с поясом показа, признаком шлюзов и ↑ и ↓)."""
+        """Сбросить кэш `whoami`: актора или всех (`None`, вместе с поясом показа, признаком вкладки «🛰» и ↑ и ↓)."""
         self._gen += 1
         if actor is None:
             self._who.clear()
@@ -331,4 +337,4 @@ class Gate(BaseMiddleware):
 
 
 __all__ = ["ACTIVATION", "ADMIN", "ANSWER_S", "ARROWS", "CLIENT", "Gate", "INVITED", "OPEN", "QUIET_S", "arrows_of",
-           "clock_for", "opening", "route"]
+           "clock_for", "gateways_of", "opening", "route"]

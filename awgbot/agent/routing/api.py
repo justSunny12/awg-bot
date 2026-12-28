@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from typing import Final, Protocol
 
-from awgbot.agent.access.model import ADMINS, CHAT, HANDS, DeviceId, ProfileId, internal, rule
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, HANDS, DeviceId, ProfileId, internal, rule
 from awgbot.agent.routing.model import (Active, Changed, DeviceSwitches, Doctor, Domain, DomainsAdded, Engine,
                                         Entries, Grant, Lists, Monitor, Probe, SlotHealth, Subject, Switch)
 from awgbot.agent.users.model import ProfileSet
@@ -44,9 +44,10 @@ from awgbot.proto.ops import act, read
 class Api(Protocol):
     # ── доступ целиком ───────────────────────────────────────────────────────
     @read(time="apply")
-    @rule(ADMINS)
+    @rule(ADMINS | ADAPTERS)
     def engine(self) -> Engine:
-        """Развёрнут ли, записан ли линк обвязки, включён ли, работает ли. Самопроверка обвязки — из памяти: к службе
+        """Развёрнут ли, записан ли линк обвязки, включён ли, работает ли. Интерфейсу открыто от его имени: пока шлюзов
+        нет, по нему он решает, быть ли им в панели. Самопроверка обвязки — из памяти: к службе
         хоста идут шаг старта, вызов после обновления списков или развёртывания и перепроверка отрицательного
         вердикта по сроку (60 → 300 с); ответ «не узнать» прежнее «работает» не затирает. Пока обвязка
         разворачивается — идёт принятое развёртывание (`deploy`) либо развёртывание после восстановления из копии

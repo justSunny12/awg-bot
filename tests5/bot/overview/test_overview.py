@@ -22,7 +22,6 @@ from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import Generation, Member, MigrationState, Progress
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Flow, ProfileMonth, Total, Usage
 from awgbot.agent.users import api as users_api
@@ -79,7 +78,6 @@ def _people(s: Any, profiles: list[Profile]) -> None:
     s.agent.module("users", _narrow(users_api.Api, "list", "get")).answer(
         "list", Page(items=tuple(profiles), next=None)).answer_with(
         "get", lambda profile: next(p for p in profiles if int(p.id) == profile))
-    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
 
 
 async def _restart(s: Any) -> None:
@@ -200,7 +198,7 @@ async def test_a_gone_profile_is_one_toast_and_the_link_shows_no_screen(sockdir)
         s.agent.module("users", _narrow(users_api.Api, "get")).refuse("get", "failed", {"why": NO_PROFILE})
         for module, api, ops in (("traffic", traffic_api.Api, ("month", "of_devices")),
                                  ("blocks", blocks_api.Api, ("devices",)), ("devices", devices_api.Api, ("list",)),
-                                 ("migration", migration_api.Api, ("members", "progress")), ("slots", slots_api.Api, ("list",))):
+                                 ("migration", migration_api.Api, ("members", "progress"))):
             fake = s.agent.module(module, _narrow(api, *ops))
             for op in ops:
                 fake.refuse(op, "failed", {"why": NO_PROFILE})
@@ -460,7 +458,6 @@ async def test_the_notification_button_loses_its_keyboard_and_the_list_comes_as_
     monkeypatch.setattr(paging, "_pages", {})
     async with entry(sockdir, admin(UID)) as s:
         s.agent.module("devices", _narrow(devices_api.Api, "unassigned")).answer("unassigned", [])
-        s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
         s.tg.on("editMessageReplyMarkup", ok(True))
         await _restart(s)
         await _dp(s).feed_update(s.bot, s.presses(UID, NoteCB(kind="unassigned").pack(), mid=MID))

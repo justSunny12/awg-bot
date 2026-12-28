@@ -9,8 +9,6 @@ from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Value
-from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import Slot
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import REPO, Installed, Plan
 from awgbot.bot import screens, ui
@@ -26,25 +24,23 @@ from awgbot.render.textfmt.fit import Step
 KIND: Final = "changes"
 
 
-async def _screen(ref: int, *, link: Link, **_: Any) -> tuple[str, InlineKeyboardMarkup] | None:
+async def _screen(ref: int, *, link: Link, gateways: bool = False, **_: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     updates = link.of(updates_api.Api, "updates")
     got = await link.batch(updates.plan.call(), updates.installed.call(),
-                           link.of(settings_api.Api, "settings").get.call([REPO.key]),
-                           link.of(slots_api.Api, "slots").list.call())
+                           link.of(settings_api.Api, "settings").get.call([REPO.key]))
     for one in got:
         if isinstance(one, RemoteError):
             raise one
     plan: Plan = got[0]
     now: Installed = got[1]
     repo: list[Value] = got[2]
-    slots: list[Slot] = got[3]
     if not plan.tag:
         return None
     tag = str(plan.tag)
     path = rich.path(*steps(ADMIN), Step(words.NAME), tail=words.versions(str(now.version), tag))
     action = words.blocked(tag, words.MOVING) if plan.blocked is not None else ui.row(
         (words.INSTALL, UpdateCB(action="install", tag=tag)))
-    under = bar(ADMIN, "home", gateways=bool(slots), at_root=False)
+    under = bar(ADMIN, "home", gateways=gateways, at_root=False)
     assert under is not None
     return path + words.body(str(plan.body), tag, repo[0].text if repo else "") + action, under
 

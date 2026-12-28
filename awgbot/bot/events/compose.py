@@ -41,7 +41,9 @@ _SCREENS: Final[Mapping[str, Callable[[int], str]]] = {
     "device": lambda n: grammar.param(grammar.DEV, n),
     "drift": lambda n: grammar.build("drift", ref=n),
 }
-SCREENS: Final = frozenset(_SCREENS)
+# метки экранов без номера: у списка его нет, в метке стоит 0
+_LISTS: Final[Mapping[str, str]] = {"gateways": grammar.GATEWAYS}
+SCREENS: Final = frozenset({*_SCREENS, *_LISTS})
 
 
 @dataclass(frozen=True)
@@ -66,9 +68,8 @@ def screen_href(username: str) -> Href:
     для прочих меток — `None`."""
     def href(kind: str, ident: int) -> str | None:
         build = _SCREENS.get(kind)
-        if build is None or not username or ident <= 0:
-            return None
-        return f"https://t.me/{username}?start={build(ident)}"
+        param = _LISTS.get(kind) or (build(ident) if build is not None and ident > 0 else "")
+        return f"https://t.me/{username}?start={param}" if username and param else None
     return href
 
 

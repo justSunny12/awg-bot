@@ -146,9 +146,16 @@ class _Slots:
         return got
 
 
+class _Routing:
+    """`routing.engine` неразвёрнутого доступа: признак решают слоты."""
+
+    async def engine(self) -> Any:
+        return SimpleNamespace(provisioned=False)
+
+
 def _at(slots: _Slots) -> Any:
-    """Соединение, за которым один модуль слотов."""
-    return SimpleNamespace(of=lambda _api, _name: slots)
+    """Соединение, за которым модуль слотов и неразвёрнутый доступ."""
+    return SimpleNamespace(of=lambda _api, name: {"slots": slots, "routing": _Routing()}[name])
 
 
 async def test_the_gateways_mark_follows_the_slot_list_and_a_refusal_keeps_the_last_known(tmp_path):

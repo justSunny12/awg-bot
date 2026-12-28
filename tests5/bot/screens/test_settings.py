@@ -42,9 +42,11 @@ def host(w: World) -> None:
     w.agent.host.answer_with("host.awg_module", lambda: AwgModule("3.1.20260812", "s"))
 
 
-def held(conf: dict[str, str] | None = None, *, moving: bool = False, prepared: bool = False, own_dns: bool = False) -> WorldFn:
+def held(conf: dict[str, str] | None = None, *, moving: bool = False, prepared: bool = False, own_dns: bool = False,
+         deployed: bool = False) -> WorldFn:
     """Установка с людьми и записанными настройками `conf`; `moving` — переезд профилей идёт, `prepared` — второй интерфейс
-    поднят, а переезд не начат, `own_dns` — свой резолвер решён при переезде."""
+    поднят, а переезд не начат, `own_dns` — свой резолвер решён при переезде, `deployed` — доступ через шлюзы развёрнут, а
+    шлюзов нет."""
     async def build(w: World) -> None:
         host(w)
         await A.people(w)
@@ -52,6 +54,8 @@ def held(conf: dict[str, str] | None = None, *, moving: bool = False, prepared: 
             await w.wire(w.admin, settings_api.Api, "settings", "set", key, value)
         if own_dns:
             await w.wire(w.admin, resolver_api.Api, "resolver", "decision_put", "pending")
+        if deployed:
+            await A.routing(w, enabled=False)
         if moving:
             await A.migration(w)
         elif prepared:
@@ -73,10 +77,13 @@ def _shot(sid: str, steps: tuple, conf: dict[str, str] | None = None, *, ready: 
 START, HOST, DNS, GRACE = ("set:notify:edit:quiet_hours.quiet_hours_start:", "set:srv:edit:app.network.server_host:",
                            "set:srv:edit:app.client_config.dns1:", "set:subs:edit:grace.grace_days:")
 BONUS, POLL = "set:subs:edit:limits.traffic_bonus_gb:", "set:mon:edit:app.scheduler.monitor_minutes:"
-# ввода с непонятным часом и тумблера с положением в кнопке у 4.2.0 в наборе не было
-ADDED = {"adm.set.notify.edit.bad", "adm.set.notify.toggle"}
+# ввода с непонятным часом и тумблера с положением в кнопке у 4.2.0 в наборе не было; шлюзы без единого шлюза в панель не
+# вставали
+ADDED = {"adm.set.notify.edit.bad", "adm.set.notify.toggle", "adm.set.root.deployed"}
 SHOTS = (
     _shot("adm.set.root", (press("set:root:open::"),), DOMAIN),
+    _shot("adm.set.root.deployed", (press("set:root:open::"),), DOMAIN, deployed=True,
+          title="настройки: РФ-доступ развёрнут, шлюзов нет — «🛰» в панели, строки о шлюзах нет"),
     _shot("adm.set.notify", (press("set:notify:open::"),), ready=opened("root")[:2]),
     _shot("adm.set.notify.off", (press("set:notify:open::"),), {"resource_alerts.enabled": "false"}),
     _shot("adm.set.notify.quiet", (press("set:notify:open::"),), {**QUIET, "resource_alerts.thresholds_percent.cpu": "90"}),

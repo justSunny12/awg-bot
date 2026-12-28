@@ -19,7 +19,6 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import NO_DEVICE
 from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import Member, Progress
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot import errors, paging, reads, screens, show
@@ -30,7 +29,7 @@ from awgbot.bot.keyboards.bar import steps
 from awgbot.bot.keyboards.devices import listing as device_kb
 from awgbot.bot.keyboards.overview import migration_of as kb
 from awgbot.bot.keyboards.overview import terms as kb_terms
-from awgbot.bot.middleware import ADMIN
+from awgbot.bot.middleware import ADMIN, gateways_of
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -41,12 +40,12 @@ from awgbot.render.overview import terms
 from awgbot.render.textfmt.fit import Step
 
 
-async def parts(link: Link, clock: Clock, place: Place | None, n: int) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, панель) переезда профиля `n` на запомненной странице чата; профиля нет — отказ наружу."""
+async def parts(link: Link, clock: Clock, place: Place | None, n: int, *, gateways: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) переезда профиля `n` на запомненной странице чата; профиля нет — отказ наружу; `gateways` — «🛰» в
+    панели."""
     mig = link.of(migration_api.Api, "migration")
     got = reads.batch_ok(await link.batch(
-        link.of(users_api.Api, "users").get.call(n), mig.members.call(n), mig.progress.call(n),
-        link.of(slots_api.Api, "slots").list.call()), NO_PROFILE)
+        link.of(users_api.Api, "users").get.call(n), mig.members.call(n), mig.progress.call(n)), NO_PROFILE)
     p: Profile = got[0]
     prog: Progress = got[2]
     members: list[Member] = [m for m in got[1] if not m.gateway]
@@ -63,13 +62,13 @@ async def parts(link: Link, clock: Clock, place: Place | None, n: int) -> tuple[
     path = (*steps(ADMIN), Step(terms.MIGRATION, Menu(action=kb_terms.MIGRATION).pack()), Step(common.name(p), subject=True))
     text = words.page(path, common.card(p), rows, kb.turns(n, cur, pages), done=int(prog.devices_done),
                       total=int(prog.devices_total), at=(cur, pages))
-    return text, common.under(got[3])
+    return text, common.under(gateways)
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `migration_cl`: профиля нет — экрана нет (вызывающий покажет главную)."""
     try:
-        return await parts(ctx["link"], ctx["clock"], ctx.get("place"), ref)
+        return await parts(ctx["link"], ctx["clock"], ctx.get("place"), ref, gateways=gateways_of(ctx))
     except RemoteError as e:
         if errors.why(e) == NO_PROFILE:
             return None
@@ -80,10 +79,10 @@ screens.register(kb.SCREEN, _screen, role=ADMIN)
 
 
 async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
-                  **_: Any) -> None:
+                  gateways: bool = False, **_: Any) -> None:
     """Строка обзора и листание: экран на месте сообщения; профиля нет — всплывашка."""
     try:
-        shown = await parts(link, clock, show.origin(cb)[1], callback_data.client_id)
+        shown = await parts(link, clock, show.origin(cb)[1], callback_data.client_id, gateways=gateways)
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return

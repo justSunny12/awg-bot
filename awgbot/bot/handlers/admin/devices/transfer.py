@@ -27,6 +27,7 @@ from awgbot.bot.callbacks import DeviceCB, ReassignCB
 from awgbot.bot.devices import card, read
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.devices import transfer as kb
+from awgbot.bot.middleware import gateways_of
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -52,17 +53,17 @@ def _from(s: card.Seen) -> str:
     return {"nobody": words.FROM_NOBODY, "mine": words.FROM_MINE, "profile": str(s.parties.owner.name)}[s.whose]
 
 
-def _screen(s: card.Seen, who: Who, place: Place) -> screens.Parts:
-    """Выбор профиля; `s` прочитано вместе с `move_targets`."""
+def _screen(s: card.Seen, who: Who, place: Place, gateways: bool) -> screens.Parts:
+    """Выбор профиля; `s` прочитано вместе с `move_targets`; `gateways` — «🛰» в панели."""
     targets: list[Target] = s.more[0]
     names = _names(who, targets)
     chunk, cur, total = paging.cut(targets, paging.page_of(place, kb.SCREEN, s.id))
     rows = [(kb.to(s.id, int(t.profile), names[str(int(t.profile))]), words.room(free=t.free)) for t in chunk]
-    return words.move((*card.above(s), Step(words.STEP)), _from(s), rows, kb.turns(s.id, cur, total), at=(cur, total)), card.under(s)
+    return words.move((*card.above(s), Step(words.STEP)), _from(s), rows, kb.turns(s.id, cur, total), at=(cur, total)), card.under(s, gateways)
 
 
 async def on_ask(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, who: Who, db: Db, link: Link,
-                 **_: Any) -> None:
+                 gateways: bool = False, **_: Any) -> None:
     """Выбор профиля на месте карточки, листание и «Отмена» вопроса про слот; некуда — всплывашка, карточка на месте."""
     n = callback_data.device_id
     s = await card.pressed(cb, link, who, n, link.of(devices_api.Api, "devices").move_targets.call(n))
@@ -74,7 +75,7 @@ async def on_ask(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext, 
     await state.clear()
     await dialog.opened(state, KIND, n)
     await state.update_data({FROM: _from(s), TO: _names(who, s.more[0])})
-    await show.edit(cb, db, *_screen(s, who, show.origin(cb)[1]))
+    await show.edit(cb, db, *_screen(s, who, show.origin(cb)[1], gateways))
     await cb.answer()
 
 
@@ -86,7 +87,7 @@ async def _slot(cb: CallbackQuery, who: Who, db: Db, link: Link, name: str, n: i
         return
     seat = s.more[1]
     await show.over(cb, db, common.CARD, n, (words.slot(name, int(seat.used), int(seat.limit)), kb.slot(n, p)), data,
-                    _screen(s, who, show.origin(cb)[1]))
+                    _screen(s, who, show.origin(cb)[1], gateways_of(data)))
     await cb.answer()
 
 

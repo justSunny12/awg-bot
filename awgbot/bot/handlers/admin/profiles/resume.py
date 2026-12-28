@@ -25,7 +25,7 @@ from awgbot.bot.callbacks import ClientCB
 from awgbot.bot.handlers.admin.profiles import common, notify
 from awgbot.bot.keyboards.profiles import resume as kb
 from awgbot.bot.keyboards.profiles.terms import CARD
-from awgbot.bot.middleware import arrows_of
+from awgbot.bot.middleware import arrows_of, gateways_of
 from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -45,12 +45,12 @@ async def on_resume(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     await state.clear()
     if s.sub.pause is None:
         await cb.answer(Toast.not_paused, show_alert=True)
-        await show.edit(cb, db, *card.parts(clock, s, arrows=arrows_of(data)))
+        await show.edit(cb, db, *card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
         return
     await notify.reset_notify(state)
     await dialog.opened(state, LIFT, s.id)
     await show.over(cb, db, CARD, s.id, (words.ASK, kb.rows(s.id, notify=True)), data,
-                    card.parts(clock, s, arrows=arrows_of(data)))
+                    card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     await cb.answer()
 
 
@@ -61,7 +61,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     if s is None:
         return
     on = await notify.flipped(state, LIFT, n)
-    await show.over(cb, db, CARD, n, (words.ASK, kb.rows(n, notify=on)), data, card.parts(clock, s, arrows=arrows_of(data)))
+    await show.over(cb, db, CARD, n, (words.ASK, kb.rows(n, notify=on)), data, card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     await cb.answer()
 
 

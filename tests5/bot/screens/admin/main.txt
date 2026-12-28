@@ -338,7 +338,7 @@
 <tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
 </table>
 <p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
-  [•🏠 | m:here] [👥 Профили | m:clients] [⚙️ | set:root:open::]
+  [•🏠 | m:here] [👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 
 ### adm.main.nobody_online — главная: онлайн 0 без ссылки рядом с «Истекают» и «Без профиля»; аптайм в днях и часах
 > /start

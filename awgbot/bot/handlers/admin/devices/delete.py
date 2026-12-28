@@ -26,7 +26,7 @@ from awgbot.bot.devices import card, read
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.devices import delete as kb
 from awgbot.bot.keyboards.devices.terms import cancel
-from awgbot.bot.middleware import arrows_of
+from awgbot.bot.middleware import arrows_of, gateways_of
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
@@ -56,7 +56,7 @@ async def on_ask(cb: CallbackQuery, callback_data: DelDeviceCB, state: FSMContex
     await state.update_data({NAME: s.name, BACK: list(common.back(s))})
     only = s.whose != "nobody" and int(seat.used) == 1
     await show.over(cb, db, common.CARD, n, (words.admin_ask(s.name, only=only), kb.answers(n, cancel(n)[1])), data,
-                    card.parts(clock, s, arrows=arrows_of(data)))
+                    card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     await cb.answer()
 
 

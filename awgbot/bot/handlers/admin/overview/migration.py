@@ -23,7 +23,6 @@ from awgbot.agent.migration import api as migration_api
 from awgbot.agent.migration.model import Generation, Member, MigrationState
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.peers.model import Iface
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import NO_PROFILE
 from awgbot.bot import errors, paging, reads, screens, show
@@ -32,7 +31,7 @@ from awgbot.bot.callbacks import Menu
 from awgbot.bot.handlers.admin.overview import common
 from awgbot.bot.keyboards.bar import steps
 from awgbot.bot.keyboards.overview import migration as kb
-from awgbot.bot.middleware import ADMIN
+from awgbot.bot.middleware import ADMIN, gateways_of
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -80,39 +79,38 @@ def _counts(members: list[Member]) -> dict[int, tuple[int, int]]:
     return out
 
 
-async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, панель) обзора на запомненной странице чата."""
+async def parts(link: Link, place: Place | None, *, gateways: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) обзора на запомненной странице чата; `gateways` — «🛰» в панели."""
     mig = link.of(migration_api.Api, "migration")
     got = reads.batch_ok(await link.batch(
-        mig.state.call(), mig.members.call(), link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE),
-        link.of(slots_api.Api, "slots").list.call()), NO_PROFILE)
+        mig.state.call(), mig.members.call(), link.of(users_api.Api, "users").list.call("name", 0, reads.PAGE)), NO_PROFILE)
     changes = await _changes(link, got[0])
     counts = _counts(got[1])
     people = list((await reads.profiles(link, set(counts), got[2])).values())
     # сортировка устойчивая: при равном остатке — порядок списка агента, по имени
     people.sort(key=lambda p: (counts[int(p.id)][0] == counts[int(p.id)][1],
                                counts[int(p.id)][0] - counts[int(p.id)][1]))
-    gateways = [m.moved for m in got[1] if m.gateway]
+    linked = [m.moved for m in got[1] if m.gateway]
     # строка шлюзов занимает место одной строки таблицы
-    chunk, cur, pages = paging.cut(people, paging.page_of(place, kb.SCREEN), paging.WHOLE - bool(gateways))
+    chunk, cur, pages = paging.cut(people, paging.page_of(place, kb.SCREEN), paging.WHOLE - bool(linked))
     rows = []
     for p in chunk:
         done, total = counts[int(p.id)]
         rows.append((kb.door(int(p.id), terms.moving(common.name(p), moved=done == total)), words.devices(done, total)))
-    return words.page(steps(ADMIN), changes, (sum(gateways), len(gateways)), rows, kb.turns(cur, pages), at=(cur, pages)), common.under(got[3])
+    return words.page(steps(ADMIN), changes, (sum(linked), len(linked)), rows, kb.turns(cur, pages), at=(cur, pages)), common.under(gateways)
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `migration`: дверь главной — с той страницы, на которой человек был."""
-    return await parts(ctx["link"], ctx.get("place"))
+    return await parts(ctx["link"], ctx.get("place"), gateways=gateways_of(ctx))
 
 
 screens.register(kb.SCREEN, _screen, role=ADMIN)
 
 
-async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
+async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gateways: bool = False, **_: Any) -> None:
     """Листание, шаг пути и кнопка прежней версии: диалог сброшен, экран на месте сообщения."""
-    shown = await parts(link, show.origin(cb)[1])
+    shown = await parts(link, show.origin(cb)[1], gateways=gateways)
     await state.clear()                 # после чтений: отказ не закрывает открытый ввод, экран же не открылся
     await show.edit_nav(cb, db, *shown)
     await cb.answer()

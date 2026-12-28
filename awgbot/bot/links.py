@@ -30,6 +30,7 @@ _ADMIN_WORDS = {
     grammar.TRAFFIC: "traffic",
     grammar.TRAFFIC_LOCAL: "traffic",
     grammar.MIGRATION: "migration",
+    grammar.GATEWAYS: "set_rt",                        # корень «🛰 Шлюзы» — раздел общего механизма настроек
 }
 # слово с id (хвост «-t» допустим) → вид экрана администратора
 _ADMIN_HEADS = {

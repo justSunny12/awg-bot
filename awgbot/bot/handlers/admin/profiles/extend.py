@@ -34,7 +34,7 @@ from awgbot.bot.handlers.admin.profiles import common, expiring, notify
 from awgbot.bot.keyboards.profiles import extend as kb
 from awgbot.bot.keyboards.profiles.roster import EXPIRING
 from awgbot.bot.keyboards.profiles.terms import CARD
-from awgbot.bot.middleware import arrows_of
+from awgbot.bot.middleware import arrows_of, gateways_of
 from awgbot.bot.place import Place
 from awgbot.bot.profiles import card
 from awgbot.bot.store import Db
@@ -73,7 +73,7 @@ async def _read(cb: CallbackQuery, host: str, n: int, state: FSMContext, db: Db,
     more = [sub_api.extend_kinds.call(n), sub_api.kinds.call()]
     if host == CARD:
         s = await card.pressed(cb, n, state, db, link, clock, data, *more)
-        return None if s is None else Read(s.p, s.sub, s.more[0], s.more[1], card.parts(clock, s, arrows=arrows_of(data)))
+        return None if s is None else Read(s.p, s.sub, s.more[0], s.more[1], card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     try:
         p, sub, offered, kinds = reads.batch_ok(await link.batch(
             link.of(users_api.Api, "users").get.call(n), sub_api.get.call(n), *more), NO_PROFILE)
@@ -156,7 +156,7 @@ def _after(host: str, n: int, place: Place, link: Link, data: dict[str, Any],
            **ctx: Any) -> Callable[[], Awaitable[screens.Parts | None]]:
     """Экран после продления: тот, где нажали; «🟡», в котором никого не осталось, — карточка."""
     async def target() -> screens.Parts | None:
-        shown = await expiring.parts(link, place, empty=False) if host == EXPIRING else None
+        shown = await expiring.parts(link, place, gateways=gateways_of(data), empty=False) if host == EXPIRING else None
         kind = CARD if host == EXPIRING else host
         return shown or await screens.render(kind, kb.host_ref(kind, n), data, place=place, link=link, **ctx)
     return target

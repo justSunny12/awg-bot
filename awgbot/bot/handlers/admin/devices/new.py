@@ -26,7 +26,7 @@ from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.devices import new as kb
 from awgbot.bot.keyboards.devices.terms import FROM_LIST, FROM_MAIN
 from awgbot.bot.keyboards.profiles.terms import MAIN
-from awgbot.bot.middleware import arrows_of
+from awgbot.bot.middleware import arrows_of, gateways_of
 from awgbot.bot.place import Place
 from awgbot.bot.profiles import card
 from awgbot.bot.states import AdminAddDevice, AdminSelfAddDevice
@@ -99,7 +99,7 @@ async def _ask(cb: CallbackQuery, s: card.Seen, state: FSMContext, db: Db, clock
     await state.set_state(AdminAddDevice.name)
     used, limit = int(s.seat.used), int(s.seat.limit)
     await show.ask_over(cb, db, state, words.for_profile(used, limit, slot=slot), common.PROFILE, s.id, data,
-                        card.parts(clock, s, arrows=arrows_of(data)), ctx_hide=terms.ADD, **{SLOT: slot, SEATS: (used, limit)})
+                        card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)), ctx_hide=terms.ADD, **{SLOT: slot, SEATS: (used, limit)})
 
 
 async def on_profile(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
@@ -113,7 +113,7 @@ async def on_profile(cb: CallbackQuery, callback_data: ClientCB, state: FSMConte
     else:
         await state.clear()
         await show.over(cb, db, common.PROFILE, s.id, (words.full_profile(int(s.seat.used), int(s.seat.limit)), kb.slot(s.id)),
-                        data, card.parts(clock, s, arrows=arrows_of(data)), hide=terms.ADD)
+                        data, card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)), hide=terms.ADD)
     await cb.answer()
 
 
