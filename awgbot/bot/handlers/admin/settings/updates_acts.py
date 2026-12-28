@@ -11,12 +11,13 @@
 на экране. Сообщение «запускаю» заводится и здесь до вызова — иначе строка начала хода, обогнав ответ, легла бы
 отдельным сообщением, а ответ завёл бы второе; ход не начат — сообщение уходит само.
 
-Удалось — экран «⬆️ Обновления»: из живого меню — на его месте, если человек за это время ничего не нажал и не написал;
-из сообщения (итог хода, уведомление) — новым меню, а у нажатого гаснут кнопки исполненного действия. Второе касание
+Ход начат — меню из чата уходит, если человек за это время ничего не нажал и не написал: пока парк обновляется, оно
+повторяло бы сообщение хода, а с перезапуском бота замолчало бы; новое открывает «В меню» на итоге. У нажатого сообщения
+(итог прошлого хода, уведомление) гаснут кнопки исполненного действия. Ход не начат — меню на месте. Второе касание
 того же сообщения, пока первое идёт, второго хода и второго сообщения не заводит.
 
 Повтор шлюза и «не уведомлять» — кнопки уведомления: удалось — у него уходит нажатая кнопка, прочие остаются.
-«В меню» на итоге — главная новым меню, у итога кнопки гаснут, у прочих итогов чата уходит их «В меню».
+«В меню» на итоге — главная новым меню, а итог уходит: прочитан; у прочих итогов чата уходит их «В меню».
 «Отмена» вопроса прежних выпусков (`upd:cancel`) здесь не разбирается: вопроса нет, кнопка устаревшая.
 """
 from __future__ import annotations
@@ -98,6 +99,20 @@ async def _shown(cb: CallbackQuery, db: Db, state: FSMContext, ctx: dict[str, An
     await done(cb, db, SCREEN, ctx, toast=toast, state=state)
 
 
+async def _under_way(cb: CallbackQuery, db: Db, state: FSMContext, anew: bool) -> None:
+    """Ход начат: в чате остаётся его сообщение, живого меню нет."""
+    if anew:
+        await outcome.spent(cb)
+    if not answers.latest(cb):
+        return
+    await state.clear()
+    bot, place, _ = show.origin(cb)
+    menu = await db.run(nav.live, place)
+    if menu is not None:
+        await show.leave(bot, db, place, menu)
+        await tidy.forget_nav_if(db, place, menu)
+
+
 async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, Any], start: Start, *, early: bool,
                   tag: str = "") -> None:
     bot, place, mid = show.origin(cb)
@@ -129,7 +144,7 @@ async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, A
         await live.bind(db, running.key(str(run)), place.chat, note, at=live.moment(ctx))
     if not early:
         await cb.answer()
-    await _shown(cb, db, state, ctx, anew)
+    await _under_way(cb, db, state, anew)
 
 
 async def _pressed(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, data: dict[str, Any], start: Start, *,
@@ -182,6 +197,8 @@ async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, **data: Any) -> 
     # «В меню» живой остаётся одна: нажатая уже ведёт в меню, у прочих итогов чата она снимается
     await live.reports(bot, db, place.chat, mid, at="", pace=tg_pace.of(bot), remember=False)
     await outcome.done_anew(cb, db, ("main", 0), data, state=state)
+    if await db.run(nav.live, place) not in (None, mid):         # меню открылось — итог прочитан
+        await show.drop(bot, db, place.chat, mid)
 
 
 def make_router() -> Router:

@@ -121,11 +121,16 @@ class StandBot:
         """Подпись аккаунта человека чата `chat` — с ней приходят его сообщения и нажатия."""
         self.tg.sign(chat, name, handle)
 
-    def live(self, chat: int) -> int:
-        """Живое меню чата: последнее сообщение бота с кнопками, кроме единственной «Скрыть»."""
+    def menu(self, chat: int) -> int | None:
+        """Живое меню чата: последнее сообщение бота с кнопками, кроме единственной «Скрыть»; меню нет — `None`."""
         found = [mid for mid, v in self.tg.chats.get(chat, {}).items() if v["mine"] and is_menu(v["kb"], v["text"])]
-        assert found, f"в чате {chat} нет меню, которое можно нажать"
-        return found[-1]
+        return found[-1] if found else None
+
+    def live(self, chat: int) -> int:
+        """Живое меню чата; оно обязано быть."""
+        found = self.menu(chat)
+        assert found is not None, f"в чате {chat} нет меню, которое можно нажать"
+        return found
 
     async def press(self, chat: int, data: str, mid: int | None = None) -> int:
         """Нажатие кнопки `data` под сообщением `mid` (по умолчанию — живое меню); номер сообщения."""

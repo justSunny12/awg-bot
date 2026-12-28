@@ -80,6 +80,12 @@ def _stays(button: InlineKeyboardButton) -> bool:
     return bool(button.url) or (button.callback_data or "").split(":", 1)[0] in _STAYS
 
 
+async def spent(cb: CallbackQuery) -> None:
+    """У нажатого уведомления — только «Скрыть» и двери: действие его кнопок исполнено."""
+    bot, place, mid = show.origin(cb)
+    await show.dim(bot, place.chat, mid, kept(getattr(cb.message, "reply_markup", None), _stays))
+
+
 async def done_anew(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str, Any], *, toast: str = "",
                     alert: bool = False, mark: str = "", **extra: Any) -> None:
     """Действие удалось, форма «новым»: цель (или главная) новым меню ниже, затем исход (`done_here`). Нажатое
@@ -95,7 +101,7 @@ async def done_anew(cb: CallbackQuery, db: Db, target: Target, data: Mapping[str
             await show.mute(bot, db, place.chat, mid)
         await answers.outcome(cb, toast, alert=alert)
     if note:
-        await show.dim(bot, place.chat, mid, kept(getattr(cb.message, "reply_markup", None), _stays))
+        await spent(cb)
 
 
-__all__ = ["Target", "done_anew", "done_here"]
+__all__ = ["Target", "done_anew", "done_here", "spent"]

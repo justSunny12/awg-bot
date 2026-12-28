@@ -265,7 +265,7 @@ async def run(shot: Shot, s: Stand) -> Record:
     for kind, arg in shot.ready:
         await _step(s, None, shot.me, kind, arg)
         if kind == "press":
-            seen = s.bot.live(shot.me)
+            seen = s.bot.menu(shot.me)            # нажатие, начавшее ход обновления, меню из чата убирает
     last = own[-1] if own else None              # шаг другого чата меню снимка не открывает
     menu = seen if last == "press" else None
     known: tuple[int, ...] = ()

@@ -22,7 +22,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.bot import errors, live, screens
-from awgbot.bot.callbacks import HideCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import HideCB, Menu, SetCB, UpdateCB
 from awgbot.bot.events.compose import Note
 from awgbot.bot.fleet import running
 from awgbot.bot.handlers.admin.settings.updates_acts import SCREEN
@@ -30,6 +30,7 @@ from awgbot.bot.keyboards.settings import fleet
 from awgbot.bot.middleware import ADMIN
 from awgbot.bot.place import Place
 from awgbot.bot.store import live as records
+from awgbot.bot.store import nav
 from awgbot.bot.store import report as windows
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.proto import events as ev
@@ -102,6 +103,16 @@ def _marks(h) -> list[tuple[int, list[str]]]:
             for m in h.s.tg.sent if m.__api_method__ == "editMessageReplyMarkup"]
 
 
+def _deleted(h) -> set[int]:
+    out: set[int] = set()
+    for m in h.s.tg.sent:
+        if m.__api_method__ == "deleteMessage":
+            out.add(m.message_id)
+        elif m.__api_method__ == "deleteMessages":
+            out |= set(m.message_ids)
+    return out
+
+
 async def _note(h, run: str = RUN) -> int | None:
     return await h.s.db.run(records.of, running.key(run), UID)
 
@@ -136,7 +147,8 @@ async def test_the_start_is_answered_at_once_and_its_message_becomes_the_live_on
         assert _upd(h).calls_of("fleet_start") == [{"tag": TAG}], "ставится тот выпуск, что на кнопке"
         note = await _note(h)
         assert note is not None and note != MID
-        assert h.shown == SHOWN, "меню — экран обновлений"
+        assert MID in _deleted(h) and SHOWN not in _sent(h) + _edits(h), "меню повторяет сообщение хода"
+        assert await h.s.db.run(nav.live, Place(UID)) is None
         await _line(h, variant="step")
         assert _edits(h, note)[-1] == "tpl-step" and _sent(h) == [words.STARTING]
 
@@ -243,12 +255,24 @@ async def test_a_start_without_its_release_and_the_old_cancel_are_stale(sockdir,
         assert h.answers == [STALE] and _upd(h).calls_of("fleet_start") == [] and words.STARTING not in _sent(h)
 
 
-async def test_a_start_from_a_message_dims_its_buttons_and_brings_the_screen_as_a_new_menu(sockdir):
+async def test_a_start_from_a_message_dims_its_buttons_and_takes_the_menu_away(sockdir):
     async with _on(sockdir) as h:
         hide = HIDE
         await _press_with(h, BEGIN.pack(), BEGIN.pack(), hide)
-        assert _sent(h)[0] == words.STARTING and _sent(h)[-1] == SHOWN
+        assert _sent(h) == [words.STARTING] and MID in _deleted(h) and NOTICE not in _deleted(h)
         assert (NOTICE, [hide]) in _marks(h), "у нажатого остаётся «Скрыть»"
+
+
+async def test_a_person_who_moved_on_during_the_start_keeps_the_menu(sockdir):
+    entered, release, slow = _slow(RUN)
+    async with _on(sockdir) as h:
+        _upd(h).reset("fleet_start").answer_with("fleet_start", slow)
+        pressed = asyncio.create_task(h.press(BEGIN))
+        await until(entered.is_set)
+        await h.press(Menu(action="main"))
+        release.set()
+        await pressed
+        assert await _note(h) is not None and MID not in _deleted(h)
 
 
 # ── повторить ────────────────────────────────────────────────────────────────
@@ -257,7 +281,7 @@ async def test_a_retry_with_a_run_goes_as_the_start(sockdir, press):
     async with _on(sockdir) as h:
         await h.press(press)
         assert len(_upd(h).calls_of("fleet_retry")) == 1 and _upd(h).calls_of("fleet_start") == []
-        assert await _note(h) is not None and h.shown == SHOWN and h.answers == [("", False)]
+        assert await _note(h) is not None and MID in _deleted(h) and h.answers == [("", False)]
 
 
 @pytest.mark.parametrize("press", [RETRY, OLD_RETRY], ids=["retry", "old-section"])
@@ -328,6 +352,6 @@ async def test_menu_brings_the_main_anew_and_takes_the_menu_button_off_the_other
         await h.s.db.run(windows.turn, UID, 600, "2026-11-01T11:00:00+00:00")
         menu = UpdateCB(action=fleet.MENU).pack()
         await _press_with(h, menu, menu)
-        assert (600, []) in _marks(h) and (NOTICE, []) in _marks(h)
+        assert (600, []) in _marks(h) and NOTICE in _deleted(h) and 600 not in _deleted(h), "итог прочитан — уходит он один"
         assert _sent(h) == [MAIN], "главная новым меню"
         assert await h.s.db.run(windows.turn, UID, None, "") == [], "окон чата больше не помнится"

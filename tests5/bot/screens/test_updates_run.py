@@ -230,7 +230,7 @@ REMOVED = {
 }
 PAIR_SHOTS = (
     _shot("adm.upd.go", (press(GO),), OPENED,
-          title="«⬆️ Обновить» — сообщение хода под меню без звука, экран «идёт обновление»"),
+          title="«⬆️ Обновить» — сообщение хода без звука, меню из чата уходит"),
     _shot("adm.fleet.live", (STEPPED,), (*OPENED, press(GO)),
           title="ход: шлюз обновляется, второй и сервер AWG ждут"),
     _shot("adm.ev.fleet.tick", (call("такт набора", _act(_server_step)),), RAN),
