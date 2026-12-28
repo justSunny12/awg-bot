@@ -25,10 +25,10 @@ from typing import Annotated, Final, Literal
 
 from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.slots.model import Label, SlotId
+from awgbot.agent.users.model import Title
 from awgbot.common import conflayout
 from awgbot.proto.types import Addr4, Count, Fingerprint, Hidden, Max, Min, Moment, SysText, Version
 
-Name = Annotated[str, Max(64)]                           # имя шлюза, профиля, устройства — как в базе
 Host = Annotated[str, Max(253)]                          # адрес сервера из настроек; пусто — не задан
 Text = Annotated[str, Max(40)]                           # момент из метки копии — как записан: файл чужой, формы не обещает
 # отпечаток присланного файла (`Fingerprint` провода) — начало sha256, 12 знаков hex: из него строится имя файла
@@ -100,7 +100,7 @@ class GatewayRef:
     """Шлюз в подписи копии. `live` — слот есть сейчас (снятый называется без
     ссылки на карточку)."""
     slot: SlotId
-    name: Name
+    name: Title
     label: Label
     live: bool = True
 
@@ -161,7 +161,7 @@ class SlotPlan:
     """Слот в плане: имя, подпись и линк — из копии или текущие."""
     slot: SlotId
     case: SlotCase
-    name: Name = ""
+    name: Title = ""
     label: Label = ""
     link_if: Annotated[str, Max(15)] = ""
 
@@ -222,8 +222,8 @@ class RestoreReady:
 @dataclass(frozen=True)
 class LostDevice:
     """Устройство копии, которое не встало: его адрес уже занят."""
-    device: Name
-    profile: Name
+    device: Title
+    profile: Title
     address: Annotated[str, Max(43)]
 
 

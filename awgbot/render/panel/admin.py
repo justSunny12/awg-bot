@@ -21,7 +21,7 @@ from awgbot.render.overview import month
 from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
-from awgbot.render.timeutil.fmt import brief_units, fmt_remaining_short
+from awgbot.render.timeutil import brief_units, fmt_remaining_short
 from awgbot.render.units import disk_lines, online_value, pair, plural_ru, volume
 from awgbot.render.words import ver
 

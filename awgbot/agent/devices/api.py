@@ -29,9 +29,10 @@ import builtins  # в классе `Api` имя `list` занято операц
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, CHAT, HANDS, USERS, DeviceId, ProfileId, internal, rule
-from awgbot.agent.devices.model import (Addresses, Device, Held, Lent, Moved, Name, Named, Owners,
+from awgbot.agent.devices.model import (Addresses, Device, Held, Lent, Moved, Named, Owners,
                                         PageLimit, Parties, Removed, Seat, Secret, Target, Wire)
 from awgbot.agent.identity.model import Issued
+from awgbot.agent.users.model import Name
 from awgbot.proto.ops import act, read
 from awgbot.proto.types import Addr4, IfName, Page, WgKey, WgPriv
 

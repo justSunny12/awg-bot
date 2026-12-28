@@ -13,6 +13,7 @@ from typing import Annotated, Final, Literal
 from awgbot.agent.access.model import DeviceId
 from awgbot.agent.gw.mon.model import TEMP_ALERT_C as TEMP_ALERT_C
 from awgbot.agent.settings.model import Limits, Setting
+from awgbot.agent.users.model import Title
 from awgbot.agent.wire.gwchan.doc import Print, SectionName
 from awgbot.agent.wire.gwchan.reasons import ReasonFamily
 from awgbot.proto.types import Addr4, Bytes, IfName, Max, Min, Moment, Net4, Port, SysText
@@ -21,7 +22,6 @@ from awgbot.proto.types import KeyPrint, Version
 # ── идентификаторы и слова ───────────────────────────────────────────────────
 SlotId = Annotated[int, Min(1), Max(64)]
 Label = Annotated[str, Max(32)]                          # подпись места; пусто — нет
-Name = Annotated[str, Max(64)]                           # имя устройства слота, как его назвал администратор
 JoinId = Annotated[str, Min(16), Max(16)]                # номер заявки сопряжения: 8 случайных байт, hex
 Value = Annotated[str, Max(512)]                         # значение настройки обвязки (адреса, подсети, «0»/«1»)
 LanText = Annotated[str, Max(4096)]                      # подсети одним сообщением; пусто или «—» — убрать все
@@ -79,7 +79,7 @@ class Slot:
     наборы обновлений и документ его не берут; подробности — `Channel.other`)."""
     id: SlotId
     device: DeviceId
-    name: Name
+    name: Title
     label: Label
     link: IfName
     lan_mode: bool
@@ -293,7 +293,7 @@ class DriftItem:
     key: DriftKey
     mine: Value
     theirs: Value
-    name: Name
+    name: Title
 
 
 @dataclass(frozen=True)

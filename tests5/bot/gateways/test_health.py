@@ -248,6 +248,7 @@ async def test_a_busy_gateway_is_said_in_words(sockdir, why):
         await h.press(ASK)
         await h.press(YES)
         assert h.answers[-1] == (toast_cap(words.not_repaired(words.BUSY[why])), True)
+        assert words.head(HOST) in h.shown and YES not in h.shown, "экран, с которого спросили, без вопроса"
         assert chat.INTERNAL not in "".join(a for a, _ in h.answers)
 
 
@@ -259,6 +260,7 @@ async def test_a_link_lost_mid_repair_is_unknown_not_failed(sockdir):
         await h.press(YES)
         said = h.answers[-1][0]
         assert said == toast_cap(chat.TIMED_OUT) and "не восстановлен" not in said.lower()
+        assert words.head(HOST) in h.shown and YES not in h.shown, "экран, с которого спросили, без вопроса"
 
 
 async def test_a_repair_that_outlives_the_answer_marks_the_head_row(sockdir, monkeypatch):

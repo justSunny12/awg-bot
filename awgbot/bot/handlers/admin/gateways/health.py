@@ -260,16 +260,12 @@ async def on_repair_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMCo
             await reads.tried(_mon(link, slot).refresh(), limit=LIVE_S)
         toast, fail = _said(got)
     except RemoteError as e:
-        if common.gone(e):
-            await common.lost(cb, db, e, state, ctx)
-            return
         busy = words.BUSY.get(str(e.data.get("why") or "")) if e.name == "busy" and not e.data.get("retry") else None
-        unsure = errors.unsure(e)
-        if busy is None and unsure is None:
+        # исход неизвестен — могло и начаться: вопрос закрыт, второе «да» перезапустило бы обвязку снова
+        if not await common.refused(cb, db, state, ctx, e, (keys.BACKS[back], slot),
+                                    None if busy is None else words.not_repaired(busy), trace=True):
             raise
-        if unsure is not None:             # могло и начаться: вопрос закрыт, второе «да» перезапустило бы обвязку снова
-            errors.note(e, unsure)
-        toast, fail = "", errors.said(unsure) if unsure is not None else words.not_repaired(str(busy))
+        return
     await state.clear()
     target, label = await _back(link, slot, back, clock)
     await outcome.done_here(cb, db, target, ctx, toast=toast, mark=label if toast else "", fail=fail, trace=toast or fail,

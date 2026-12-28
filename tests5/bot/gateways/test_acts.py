@@ -23,7 +23,7 @@ import pytest
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Active, Deploy, SlotHealth
 from awgbot.agent.slots.model import NO_SLOT
-from awgbot.bot import errors, live
+from awgbot.bot import errors, live, screens
 from awgbot.bot.callbacks import CancelCB, SetCB
 from awgbot.bot.events.compose import Note
 from awgbot.bot.handlers.admin.gateways import provision
@@ -269,6 +269,15 @@ async def test_a_refused_switch_is_said_over_the_screen_it_was_asked_from(sockdi
         assert h.answers[-1] == (toast_cap(said), True) and list_words.WORKING in h.shown
         assert not any(d.startswith("gws:switch_yes") for d in datas(h.shown))
         assert (sw.switched(VEGA_NAME), False) not in h.answers
+
+
+async def test_a_refusal_stays_in_the_chat_when_no_screen_can_be_drawn(sockdir, monkeypatch):
+    async with _on(sockdir) as h:
+        _routing(h).reset("switch").refuse("switch", "busy", {"why": "switching"})
+        await h.press(_ask(VEGA.id))
+        monkeypatch.setattr(screens, "_BUILDERS", {})
+        await h.press(_yes(VEGA.id))
+        assert h.shown == sw.SWITCHING and h.answers[-1] == (toast_cap(sw.SWITCHING), True)
 
 
 @pytest.mark.parametrize("at_yes", [False, True], ids=["ask", "yes"])

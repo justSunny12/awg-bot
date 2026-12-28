@@ -74,15 +74,16 @@ class Toggle:
 
 @dataclass(frozen=True)
 class Field:
-    """Поле ввода: `row` — подпись строки с новым значением, `ask` — приглашение по прочитанному разделом, `parse` —
-    введённое в значение (`Bad` — переспрос), `put` — запись; отказывает и она: `Bad` — ввод жив, `Shut` — закрыт; ответ —
-    подписи строк, которые подсветить вместо `row`. `refused` — отказы владельца ключа словами. `hide` — подпись кнопки
-    «➕ …» раздела, которую ввод заменяет."""
+    """Поле ввода (приём — `bot/typed.py`): `row` — подпись строки с новым значением, `ask` — приглашение по прочитанному
+    разделом, `parse` — введённое в значение (`Bad` — переспрос), `put` — запись; номер в ней — чьё поле: у раздела он всегда
+    0. Отказывает и она: `Bad` — ввод жив, `Partly` — записано не всё, `Shut` — закрыт; ответ — подписи строк, которые
+    подсветить вместо `row`. `refused` — отказы владельца ключа словами. `hide` — подпись кнопки «➕ …» раздела, которую ввод
+    заменяет."""
     setting: Setting[Any]
     row: str
     ask: Callable[..., Blocks]
     parse: Callable[[str], Any]
-    put: Callable[[Link, Any], Awaitable[Marks]]
+    put: Callable[[Link, int, Any], Awaitable[Marks]]
     refused: Refused = field(default_factory=dict)
     after: After | None = None
     hide: str = ""
@@ -212,8 +213,8 @@ def refusal(e: RemoteError, words: Refused) -> str | None:
 
 
 # ── виды полей ───────────────────────────────────────────────────────────────
-def _put(s: Setting[Any]) -> Callable[[Link, Any], Awaitable[None]]:
-    async def put(link: Link, word: Any) -> None:
+def _put(s: Setting[Any]) -> Callable[[Link, int, Any], Awaitable[None]]:
+    async def put(link: Link, _ref: int, word: Any) -> None:
         await values.put(link, s, str(word))
     return put
 

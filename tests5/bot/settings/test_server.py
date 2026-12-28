@@ -58,7 +58,7 @@ async def test_the_first_address_not_written_brings_the_second_back(sockdir, ref
         h.settings.answer_with("set", lambda key, value: h.settings.get([key])[0])
         await h.say("1.1.1.1")
         assert h.written == [(DNS2, "1.1.1.1"), (DNS1, "1.1.1.1")] + ([(DNS2, "10.8.1.1")] if back else [])
-        assert await h.waiting()
+        assert await h.waiting() is back, "повтор — только когда известно, что не записано"
 
 
 async def test_a_silent_host_service_leaves_the_server_screen_open(sockdir):

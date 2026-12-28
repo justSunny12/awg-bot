@@ -15,6 +15,7 @@ from awgbot.bot import screens
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.keyboards.settings import terms as kb
 from awgbot.bot.settings import section, values
+from awgbot.render.gateways import terms as gw
 from awgbot.render.settings import terms
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import Toast, toast_cap
@@ -23,6 +24,7 @@ from tests5.bot.settings._stand import stand
 
 SEC, ROW, CODE = "probe", "опрос", "код"
 LAYER = "выбери"
+LEFT = [f"<code>w{i}</code> — нет" for i in range(gw.SHOWN + 2)]
 DONE: list[object] = []
 
 
@@ -35,9 +37,11 @@ def _parts(v, _gateways):
                                              (CODE, kb.value(SEC, CODE_LEN, str(v.num(CODE_LEN))))], "слова"), None
 
 
-async def _put(_link, word):
+async def _put(_link, _ref, word):
     if word == 6:
         raise section.Bad("занято")
+    if word == 9:
+        raise section.Partly("не всё", LEFT, title="остаток", marks=ROW)
     if word == 7:
         raise section.Shut("не здесь")
     DONE.append(word)
@@ -101,6 +105,17 @@ async def test_a_write_that_refuses_keeps_the_input_or_closes_it(sockdir, said, 
         await h.say(said)
         assert why[1:] in h.shown and await h.waiting() is waits and DONE == []
         assert ("код?" in h.shown) is waits
+
+
+async def test_what_was_taken_is_marked_and_what_was_not_is_named_and_the_rest_is_a_door_away(sockdir):
+    async with stand(sockdir) as h:
+        await h.press(SetCB(sec=SEC, act="edit", key=CODE_LEN.key))
+        await h.say("9")
+        assert await h.waiting() and "код?" in h.shown and all(row in h.shown for row in LEFT[:gw.SHOWN])
+        assert h.shown.partition(ROW)[2].startswith('</td><td align="right"><mark>')
+        assert gw.rest(len(LEFT)) in h.shown
+        await h.press(next(d for d in _card.datas(h.shown) if d.startswith("go:")))
+        assert f"<code>w{len(LEFT) - 1}</code>" in h.shown, "не поместившееся — в списке за дверью"
 
 
 async def test_a_write_names_the_rows_it_changed(sockdir):

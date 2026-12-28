@@ -25,7 +25,7 @@ from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.own.model import NO_HELPER, NOT_WRITTEN, Cmd, Domains, Edited, Item
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Slot
-from awgbot.bot import dialog, errors, outcome, show
+from awgbot.bot import dialog, outcome, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.gateways import entry
@@ -136,18 +136,10 @@ async def _remove(cb: CallbackQuery, db: Db, state: FSMContext, link: Link, slot
     try:
         done: Edited = await own.edit("del", (gone,))
     except RemoteError as e:
-        unsure = errors.unsure(e)
-        if unsure is not None:                   # правка могла и пройти: «не убран» было бы неправдой
-            errors.note(e, unsure)
-            await outcome.done_here(cb, db, target, data, fail=errors.said(unsure), state=state, link=link)
-            return
-        if common.gone(e):
-            await common.lost(cb, db, e, state, ctx)
-            return
         why = _why(e)
-        if why is None:
+        if not await common.refused(cb, db, state, ctx, e, target,
+                                    None if why is None else dw.not_removed(gone, dw.reason(*why)), close=False):
             raise
-        await outcome.done_here(cb, db, target, data, fail=dw.not_removed(gone, dw.reason(*why)), state=state, link=link)
         return
     if any(r.outcome == "absent" for r in done.results):
         await outcome.done_here(cb, db, target, data, fail=Toast.list_changed, state=state, link=link)

@@ -19,6 +19,7 @@ from awgbot.bot.handlers.admin import settings as _  # noqa: F401 — разде
 from awgbot.bot.keyboards.settings import terms as kb
 from awgbot.bot.settings import section
 from awgbot.bot.store import meta
+from awgbot.render import chat
 from awgbot.render.settings import mailbox, subs, terms
 from awgbot.render.settings import server as server_words
 from awgbot.render.textfmt.atoms import Toast, toast_cap
@@ -91,6 +92,23 @@ async def test_a_refusal_with_words_leaves_the_input_open(sockdir, sec, key, ref
         assert html.escape(why, quote=False) in h.shown and await h.waiting()
         await h.say("11")                                  # ввод жив: повтор доходит до агента
         assert [v for _, v in h.written] == ["10", "11"]
+
+
+@pytest.mark.parametrize("refusal, said", [
+    (("timeout", {}), chat.TIMED_OUT), (("unavailable", {"why": "closed"}), chat.TIMED_OUT),
+    (("failed", {"why": "interrupted"}), chat.INTERRUPTED)], ids=["timeout", "closed", "interrupted"])
+async def test_an_unknown_outcome_closes_the_input_and_says_so_over_the_section(sockdir, refusal, said):
+    """Значение могло и записаться: ввод закрыт, раздел перечитан — в нём то, что стоит, — и следующее сообщение не пишет."""
+    async with stand(sockdir, **{QUIET: "true"}) as h:      # строка часов видна, пока тумблер включён
+        await h.press(SetCB(sec="notify", act="edit", key=START))
+        h.stored[START] = "5"
+        h.settings.reset("set")
+        h.settings.refuse("set", *refusal)
+        await h.say("5")
+        assert said.lower() in h.shown.lower() and not await h.waiting()
+        assert SetCB(sec="notify", act="edit", key=START).pack() in _card.datas(h.shown), "под словами — сам раздел"
+        await h.say("6")
+        assert h.written == [(START, "5")]
 
 
 async def test_two_messages_at_once_write_once(sockdir):

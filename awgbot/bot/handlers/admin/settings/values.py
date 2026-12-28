@@ -7,21 +7,19 @@
 Выбор — так же: кнопка несёт слово, которое запишет; без слова она открывает слой выбора. Прежнее значение читается перед
 записью: всплывашка называет «было → стало».
 
-Ввод: приглашение со значением, которое стоит сейчас, — слой на разделе; слова приглашения помнит диалог, и переспрос
-показывает их без второго чтения. Введённое не годится или запись отказана словами — ввод жив, причина над подсказкой;
-иной отказ говорит вход, ввод тоже жив: запись — перезапись, повтор безвреден. Второе сообщение, пришедшее вместе с
-первым, уходит мимо: диалог уже взят (`bot/dialog.py`).
+Ввод: приглашение со значением, которое стоит сейчас, — слой на разделе; как он принимает введённое и чем кончается —
+`bot/typed.py`.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, Final
+from typing import Any
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from awgbot.bot import dialog, errors, outcome, show
+from awgbot.bot import errors, outcome, show, typed
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import SetCB
 from awgbot.bot.keyboards.settings import terms as kb
@@ -33,10 +31,6 @@ from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render import toggle as words
 from awgbot.render.textfmt.atoms import Toast
-
-VALUE: Final = "setting"                 # вид диалога ввода
-FIELD: Final = "setting_field"           # какое поле вводят: (раздел, ключ)
-ASK: Final = "setting_ask"               # блоки приглашения — переспросу
 
 
 async def on_open(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, gateways: bool = False,
@@ -121,46 +115,16 @@ async def on_edit(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
         await errors.tell(cb, Toast.stale)
         return
     seen = await s.seen(link)
-    prompt = section.prompt(s, f, seen, data.get("clock"))
-    await state.clear()
-    await state.set_state(SettingsInput.value)
-    await dialog.opened(state, VALUE)
     host = section.draw(s, seen, gateways, data.get("clock"), show.origin(cb)[1], arrows_of(data))
-    await show.ask_over(cb, db, state, prompt, s.kind, 0, data, host, ctx_hide=f.hide,
-                        **{FIELD: (s.sec, f.setting.key), ASK: prompt})
-    await cb.answer()
+    await typed.ask(cb, db, state, SettingsInput.value, f, (s.sec, f.setting.key), (s.kind, 0),
+                    section.prompt(s, f, seen, data.get("clock")), data, host, door=SetCB(sec=s.sec, act="open").pack())
 
 
 async def on_input(message: Message, state: FSMContext, db: Db, link: Link, **ctx: Any) -> None:
-    memo = await dialog.alive(state, VALUE)
-    f = section.entry(*memo[FIELD])
+    memo = await typed.held(state)
+    f = section.entry(*memo[typed.FIELD])
     assert f is not None                                   # поле взято из перечня при открытии ввода
-    ctx = dict(ctx, link=link)
-    await show.keep_input(db, message)
-
-    async def again(why: str, *, shut: bool = False) -> None:
-        await show.back_to_context(message, db, memo, fail=why, again=() if shut else memo[ASK], state=state, **ctx)
-    try:
-        got = f.parse((message.text or "").strip())
-    except section.Bad as bad:
-        await again(str(bad))
-        return
-    try:
-        async with dialog.acting(state, VALUE):
-            marks = await f.put(link, got)
-    except section.Bad as bad:
-        await again(str(bad), shut=isinstance(bad, section.Shut))
-        return
-    except RemoteError as e:
-        said = section.refusal(e, f.refused)
-        if said is None:
-            raise
-        await again(said)
-        return
-    if f.after is not None:
-        ctx.update(await f.after(dict(ctx, db=db)))
-    await state.clear()
-    await show.back_to_context(message, db, memo, mark=marks or f.row, state=state, **ctx)
+    await typed.accept(message, db, state, f, memo, dict(ctx, link=link), after=f.after)
 
 
 def make_router() -> Router:

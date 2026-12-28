@@ -25,7 +25,6 @@ from typing import Final, Protocol
 from awgbot.agent.access.model import ADMINS, CHAT, ON_HOST, USERS, ProfileId, rule
 from awgbot.agent.blocks.model import Blocked, ManualProfile, ManualProfiles
 from awgbot.agent.devices.model import Device
-from awgbot.agent.devices.model import Name as DeviceName
 from awgbot.agent.people.model import Bootstrap, PauseDays, Recipient, Removed
 from awgbot.agent.subscription.model import Kind
 from awgbot.agent.users.model import DeviceLimit, Name, Profile, ProfileSet
@@ -89,7 +88,7 @@ class Api(Protocol):
 
     @act
     @rule(USERS, owning="profile", arg="profile", via=CHAT, target="profile")
-    def device_limited(self, profile: ProfileId, name: DeviceName, limit: Bytes = Bytes(0)) -> Device:
+    def device_limited(self, profile: ProfileId, name: Name, limit: Bytes = Bytes(0)) -> Device:
         """Устройство с пределом трафика — одной операцией; кода передачи не выпускает (это
         `devices.handover`: повтор заведения тем же ключом отдаёт то же устройство).
 

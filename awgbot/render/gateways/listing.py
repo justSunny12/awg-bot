@@ -15,7 +15,7 @@ from awgbot.render.panel.client import RF_NAME
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e, num
 from awgbot.render.textfmt.fit import Step
-from awgbot.render.timeutil.fmt import age_short
+from awgbot.render.timeutil import age_short
 
 # доступ целиком: разворачивается / не развёрнут / ждёт перезапуска бота / выключен / включён
 Fn = Literal["deploying", "unprov", "sleep", "off", "on"]

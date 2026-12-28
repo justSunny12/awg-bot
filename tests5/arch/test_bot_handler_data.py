@@ -21,8 +21,9 @@ from tests5.kit.arch import ROOT, parsed
 
 BOT = ROOT / "awgbot" / "bot"
 NAMES = frozenset({"link", "clock", "who", "role", "arrows", "gateways", "actor"})    # кладёт вход, берут сборщики
-SHOWS = ("show.", "outcome.", "ongoing.", "screens.", "common.lost", "common.opened", "common.no_profile")
-HOST = {"show.over": 6, "show.over_typed": 6, "show.ask_over": 7}                       # место `host` среди позиционных
+SHOWS = ("show.", "outcome.", "ongoing.", "screens.", "typed.", "common.lost", "common.opened", "common.no_profile",
+         "common.refused")
+HOST = {"show.over": 6, "show.over_typed": 6, "show.ask_over": 7, "typed.ask": 9}                       # место `host` среди позиционных
 
 
 def _added(value: ast.expr, data: str) -> set[str] | None:

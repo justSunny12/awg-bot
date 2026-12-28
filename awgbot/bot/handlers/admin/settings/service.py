@@ -128,7 +128,7 @@ def _zone_word(text: str) -> str:
     return f"UTC{'-' if shift.group(1) in ('-', '−') else '+'}{shift.group(2)}"
 
 
-async def _put_zone(link: Link, word: str) -> section.Marks:
+async def _put_zone(link: Link, _ref: int, word: str) -> section.Marks:
     await values.put(link, TIMEZONE, word)
     return None
 

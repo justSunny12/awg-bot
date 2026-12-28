@@ -30,8 +30,10 @@ import logging
 import time
 import weakref
 from collections import OrderedDict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable, Final
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Final
 
 from aiogram import Bot
 from aiogram.exceptions import ClientDecodeError, TelegramAPIError
@@ -123,6 +125,12 @@ def cancel(db: Db, chat: int, prefix: str) -> bool:
     """Действие отказало — ожидание снято. `False` — сообщение уже занято: пока действие шло, в него легла строка того же
     вида, начатая другим человеком; отказ говорится отдельно, а не поверх чужого хода."""
     return _taken(_of(db), chat, prefix) is not None
+
+
+def moment(data: Mapping[str, Any]) -> str:
+    """Момент действия для `bind`: часы показа из данных обновления, нет их — часы процесса."""
+    shown = data.get("clock")
+    return (datetime.now(timezone.utc) if shown is None else shown.now).isoformat()
 
 
 async def bind(db: Db, key: str, chat: int, message: int, *, at: str) -> None:
@@ -250,4 +258,4 @@ async def reports(bot: Bot, db: Db, chat: int, message: int | None, *, at: str, 
         await _strip(bot, chat, stale, pace)
 
 
-__all__ = ["Builder", "UNEDITED", "WAIT_S", "bind", "cancel", "deliver", "expect", "kind_of", "register", "reports"]
+__all__ = ["Builder", "UNEDITED", "WAIT_S", "bind", "cancel", "deliver", "expect", "kind_of", "moment", "register", "reports"]

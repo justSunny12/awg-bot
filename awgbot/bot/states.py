@@ -63,7 +63,7 @@ class AdminSelfAddDevice(StatesGroup):
 
 class SettingsInput(StatesGroup):
     """Ввод значения настройки любого раздела. В данных — раздел с ключом и блоки приглашения
-    (`handlers/admin/settings/values.py`)."""
+    (`bot/typed.py`)."""
     value = State()
 
 
@@ -74,7 +74,7 @@ class GatewayJoinCode(StatesGroup):
 
 
 class GatewayInput(StatesGroup):
-    """Ввод значения шлюза с любого его экрана. В данных — поле, слот и блоки приглашения (`bot/gateways/entry.py`)."""
+    """Ввод значения шлюза с любого его экрана. В данных — поле, слот и блоки приглашения (`bot/typed.py`)."""
     value = State()
 
 

@@ -1,5 +1,5 @@
-"""common.py — общее экранов шлюзов: панель, открыть экран шлюза, шлюза или профиля больше нет, ответ шлюза, без
-которого экран всё равно открывается."""
+"""common.py — общее экранов шлюзов: панель, открыть экран шлюза, шлюза или профиля больше нет, отказ действия,
+ответ шлюза, без которого экран всё равно открывается."""
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
@@ -59,6 +59,27 @@ async def lost(cb: CallbackQuery, db: Db, e: RemoteError, state: FSMContext, dat
     await outcome.done_here(cb, db, LIST, data, fail=Toast.no_slot, state=state)
 
 
+async def refused(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str, Any], e: RemoteError,
+                  target: outcome.Target, said: str | None = None, *, trace: bool = False, close: bool = True) -> bool:
+    """Отказ действия над шлюзом — на экране `target`. Исход неизвестен — так и сказано, «не вышло» не говорится; шлюза
+    нет — список шлюзов (`lost`); прочее — слова раздела `said`. Диалог закрыт; `False` — слов нет, ничего не тронуто:
+    отказ решает вызывающий. `trace` — слова остаются и следом, когда экрана не собрать; `close=False` — своего диалога
+    у нажатия нет, открытый рядом не закрывается. `data` — данные обновления как есть, с `link`."""
+    if gone(e):
+        await lost(cb, db, e, state, data)
+        return True
+    unsure = errors.unsure(e)
+    if unsure is not None:
+        errors.note(e, unsure)
+        said = errors.said(unsure)
+    if not said:
+        return False
+    if close:
+        await state.clear()
+    await outcome.done_here(cb, db, target, data, fail=said, trace=said if trace else "", state=state)
+    return True
+
+
 async def no_profile(cb: CallbackQuery, db: Db, target: outcome.Target, data: Mapping[str, Any], state: FSMContext,
                      **extra: Any) -> None:
     """Профиля, по которому нажали, уже нет: диалог закрыт, экран `target` перечитан, и это сказано."""
@@ -90,4 +111,4 @@ async def opened(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str
     await cb.answer()
 
 
-__all__ = ["LIST", "NO_DEVICE", "SLOW_READ", "far", "gone", "lost", "lost_typed", "no_profile", "opened", "under"]
+__all__ = ["LIST", "NO_DEVICE", "SLOW_READ", "far", "gone", "lost", "lost_typed", "no_profile", "opened", "refused", "under"]

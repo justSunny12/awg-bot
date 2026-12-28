@@ -106,16 +106,8 @@ async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
             if not was:
                 await slots.lan_mode(slot, on)
     except RemoteError as e:
-        if common.gone(e):
-            await common.lost(cb, db, e, state, ctx)
-            return
-        unsure = errors.unsure(e)
-        if unsure is not None:
-            errors.note(e, unsure)
-            await state.clear()
-            await outcome.done_here(cb, db, vpn, ctx, fail=errors.said(unsure), state=state)
-            return
-        await errors.refused(cb, e, REFUSED)
+        if not await common.refused(cb, db, state, ctx, e, vpn):
+            await errors.refused(cb, e, REFUSED)           # вопрос жив: причина — окном над ним
         return
     await state.clear()
     if not row.usable:

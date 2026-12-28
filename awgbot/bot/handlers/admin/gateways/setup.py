@@ -21,11 +21,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.devices.model import Name
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import LAN_NEEDED, LAN_REFUSED, LAN_SUBNETS_MAX, NO_DEVICE, NO_SLOT, SWITCH, Lan, Peers, Slot
+from awgbot.agent.users.model import Name
 from awgbot.bot import dialog, errors, outcome, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
@@ -218,29 +218,21 @@ async def on_remove(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContex
 async def _refused(cb: CallbackQuery, db: Db, state: FSMContext, ctx: dict[str, Any], slot: int, held: Mapping[str, Any],
                    e: RemoteError) -> None:
     """Отказ снятия: шлюз на месте — его экран и причина; снят уже — список; исход неизвестен — тот экран, что есть."""
-    unsure, kind = errors.unsure(e), errors.kind_of(e)
-    if unsure is not None:
-        errors.note(e, unsure)
-        await state.clear()
-        _, place, _ = show.origin(cb)
-
-        async def where() -> screens.Parts | None:
-            return (await screens.render(terms.SETUP_KIND, slot, ctx, place=place, db=db, state=state)
-                    or await screens.render(terms.LIST_KIND, 0, ctx, place=place, db=db, state=state))
-        await outcome.done_here(cb, db, where, ctx, fail=errors.said(unsure), state=state)
-        return
     if common.gone(e):
         await state.clear()
         await outcome.done_here(cb, db, common.LIST, ctx, toast=words.ALREADY, trace=words.ALREADY, state=state)
         return
-    why = errors.why(e)
-    fail = (words.NOT_SWITCHED if why == SWITCH else common.NO_DEVICE if why == NO_DEVICE
+    why, kind, place = errors.why(e), errors.kind_of(e), show.origin(cb)[1]
+
+    async def where() -> screens.Parts | None:
+        return (await screens.render(terms.SETUP_KIND, slot, ctx, place=place, db=db, state=state)
+                or await screens.render(terms.LIST_KIND, 0, ctx, place=place, db=db, state=state))
+    said = (words.NOT_SWITCHED if why == SWITCH else common.NO_DEVICE if why == NO_DEVICE
             else errors.said(kind) if kind in ("host", "host_busy") else "")
-    if not fail:
+    target: outcome.Target = where if errors.unsure(e) is not None else (terms.SETUP_KIND, slot)
+    if not await common.refused(cb, db, state, ctx, e, target, said):
         await dialog.reopen(state, held, REMOVING, slot)
         raise e
-    await state.clear()
-    await outcome.done_here(cb, db, (terms.SETUP_KIND, slot), ctx, fail=fail, state=state)
 
 
 def make_router() -> Router:

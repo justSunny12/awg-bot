@@ -25,7 +25,7 @@ from typing import Final
 from awgbot.proto.types import Moment
 from awgbot.render import moment as _m
 from awgbot.render.textfmt.rich import when
-from awgbot.render.timeutil.fmt import fmt_remaining_short
+from awgbot.render.timeutil import fmt_remaining_short
 
 YEARS: Final = (2000, 2199)                      # годы, в которых ввод даты — дата, а не опечатка
 INFINITY: Final = "∞"                            # конец бессрочного периода

@@ -117,7 +117,7 @@ def _when(text: str) -> tuple[int, int]:
     return _within(parts[0], DAY), _within(parts[1], HOUR)
 
 
-async def _put_when(link: Link, when: tuple[int, int]) -> None:
+async def _put_when(link: Link, _ref: int, when: tuple[int, int]) -> None:
     before = (await values.read(link, DAY)).num(DAY)
     await values.put(link, DAY, str(when[0]))
     try:

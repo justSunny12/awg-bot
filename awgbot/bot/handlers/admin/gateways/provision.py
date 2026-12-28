@@ -12,8 +12,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, Final, Mapping
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -47,11 +46,6 @@ def _refused(e: RemoteError) -> str:
     return errors.line(kind)
 
 
-def _now(ctx: Mapping[str, Any]) -> str:
-    clock = ctx.get("clock")
-    return (clock.now if clock is not None else datetime.now(timezone.utc)).isoformat()
-
-
 async def _provision(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, ctx: dict[str, Any]) -> None:
     bot, place, _ = show.origin(cb)
     await cb.answer()
@@ -68,7 +62,7 @@ async def _provision(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, c
         await tg.settle(bot, place, mid, _refused(e), hide_only(), pace=pace)
     else:
         if mid is not None:
-            await live.bind(db, KEY, place.chat, mid, at=_now(ctx))
+            await live.bind(db, KEY, place.chat, mid, at=live.moment(ctx))
     if answers.latest(cb):
         await state.clear()
         await outcome.done_here(cb, db, common.LIST, ctx, state=state)

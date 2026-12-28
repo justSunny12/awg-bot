@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from awgbot.agent.access.model import DeviceId
-from awgbot.agent.slots.model._base import (JoinId, JoinKind, JoinResult, JoinState, Name, Rekey,
+from awgbot.agent.slots.model._base import (JoinId, JoinKind, JoinResult, JoinState, Rekey,
                                             SlotId)
+from awgbot.agent.users.model import Title
 from awgbot.proto.types import Addr4, Max, Min, Moment, SysText, Version
 
 
@@ -28,7 +29,7 @@ class Join:
     id: JoinId
     kind: JoinKind
     state: JoinState
-    name: Name
+    name: Title
     row: bool
     version: Version
     kit: bool
@@ -78,14 +79,14 @@ class JoinPeek:
     """Что получит следующая команда нового подключения: номер слота и имя нового устройства шлюза, если своё
     устройство не выбрано (`Candidate`) — то же, что запишет заявка и с которым устройство заведёт верный код."""
     slot: SlotId
-    name: Name
+    name: Title
 
 
 @dataclass(frozen=True)
 class Candidate:
     """Устройство администратора, выпущенное ботом и не занятое слотом: может стать шлюзом."""
     id: DeviceId
-    name: Name
+    name: Title
     address: Addr4
 
 
@@ -94,7 +95,7 @@ class Candidate:
 class Removed:
     """Слот снят: бывшее устройство слота и его имя."""
     device: DeviceId
-    name: Name
+    name: Title
 
 
 @dataclass(frozen=True)

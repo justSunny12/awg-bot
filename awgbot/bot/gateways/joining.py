@@ -168,7 +168,7 @@ async def issue(cb: CallbackQuery, db: Db, link: Link, state: FSMContext, data: 
     if mid is None or not await put(bot, place.chat, mid, text):
         mid = (await tg.persist(bot, place, text, None, pace=tg_pace.of(bot))).message
     if mid is not None:
-        await live.bind(db, key(join.slot, join.id), place.chat, mid, at=(now or datetime.now(timezone.utc)).isoformat())
+        await live.bind(db, key(join.slot, join.id), place.chat, mid, at=live.moment(data))
     else:                                                   # сообщения нет вовсе: ожидание не должно достаться чужой заявке
         live.cancel(db, place.chat, PREFIX)
     if answers.latest(cb):                                  # список нарисован до выдачи: заявки в нём ещё нет

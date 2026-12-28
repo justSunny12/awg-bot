@@ -211,22 +211,12 @@ async def on_yes(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db:
     try:
         started = await link.of(slots_api.Api, "slots").rekey(slot)
     except RemoteError as e:
-        unsure = errors.unsure(e)
-        if unsure is not None:
-            errors.note(e, unsure)
-            await state.clear()
-            await outcome.done_here(cb, db, (host, 0), ctx, fail=errors.said(unsure), state=state)
-            return
-        if common.gone(e):
-            await common.lost(cb, db, e, state, ctx)
-            return
         said = _why(e, slot, held.get(NAMES) or {})
-        if not said:
+        if said:
+            errors.note(e, errors.kind_of(e))
+        if not await common.refused(cb, db, state, ctx, e, (host, 0), said):
             await dialog.reopen(state, held, ASK, slot)
             raise
-        errors.note(e, errors.kind_of(e))
-        await state.clear()
-        await outcome.done_here(cb, db, (host, 0), ctx, fail=said, state=state)
         return
     await state.clear()
     said = words.SENT if started.sent else words.WAITING
@@ -257,6 +247,7 @@ async def on_recall_yes(cb: CallbackQuery, callback_data: SetCB, state: FSMConte
     slot, ctx = _slot(callback_data), dict(data, link=link)
     held = await dialog.claim(state, RECALL, slot)
     kind, ref = held.get(HOST) or (kb.HOME, 0)
+    target = (str(kind), int(ref))
     slots = link.of(slots_api.Api, "slots")
     fail = ""
     try:
@@ -264,17 +255,16 @@ async def on_recall_yes(cb: CallbackQuery, callback_data: SetCB, state: FSMConte
         if (await slots.rekey_state(slot)).busy:           # сервер перешёл на новые ключи раньше отзыва
             fail = words.RECALL_LATE
     except RemoteError as e:
-        if common.gone(e):
-            await common.lost(cb, db, e, state, ctx)
-            return
-        unsure, what = errors.unsure(e), errors.kind_of(e)
-        if unsure is None and what not in ("host", "host_busy"):
+        what, said = errors.kind_of(e), ""
+        if what in ("host", "host_busy"):
+            errors.note(e, what)
+            said = words.not_recalled(errors.said(what))
+        if not await common.refused(cb, db, state, ctx, e, target, said, trace=True):
             await dialog.reopen(state, held, RECALL, slot)
             raise
-        errors.note(e, unsure or what)
-        fail = errors.said(unsure) if unsure is not None else words.not_recalled(errors.said(what))
+        return
     await state.clear()
-    await outcome.done_here(cb, db, (str(kind), int(ref)), ctx, toast="" if fail else words.RECALLED, fail=fail,
+    await outcome.done_here(cb, db, target, ctx, toast="" if fail else words.RECALLED, fail=fail,
                             trace=fail or words.RECALLED, state=state)
 
 

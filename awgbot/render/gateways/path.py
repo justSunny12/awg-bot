@@ -20,7 +20,7 @@ from awgbot.render.gateways.terms import REFRESH
 from awgbot.render.remarks import routing_layer
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import num
-from awgbot.render.timeutil.fmt import age_short
+from awgbot.render.timeutil import age_short
 
 
 class Nums(Protocol):

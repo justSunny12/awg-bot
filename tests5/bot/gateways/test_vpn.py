@@ -301,6 +301,16 @@ async def test_a_refused_removal_says_why_in_a_window(sockdir, refusal, why):
         assert _alerts(h) == [toast_cap(dw.not_removed(item.domain, why))]
 
 
+@pytest.mark.parametrize("refusal", [("busy", {"why": "job"}), ("timeout", {})], ids=["words", "unsure"])
+async def test_a_refused_removal_leaves_an_input_opened_beside_it(sockdir, refusal):
+    """Своего диалога у «убрать» нет: открытый рядом ввод — не его, и отказ его не закрывает."""
+    async with _stand(sockdir) as h:
+        h.modules["gw.own"].reset("edit").refuse("edit", *refusal)
+        await h.press(GwSlotCB(action=kb.IN_TUNNEL, slot=1))
+        await h.press(_del(0, owned.ordered(ITEMS)[0]))
+        assert len(_alerts(h)) == 1 and await h.waiting()
+
+
 async def test_a_lost_answer_is_not_called_a_refusal(sockdir):
     async with _stand(sockdir) as h:
         h.modules["gw.own"].reset("edit").refuse("edit", "unavailable", {"via": "gateway", "why": "closed"})

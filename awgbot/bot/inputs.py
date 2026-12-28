@@ -6,7 +6,7 @@
 только ASCII-цифры не длиннее девяти знаков и потолок по месту.
 
 Потолки чисел и длины, которые уходят в договор агента, — из его аннотаций (`DEVICES_MAX` —
-`users.model.DeviceLimit`, `NAME_MAX` — `users.model.Name`, `DEVICE_NAME_MAX` — `devices.model.Name`): ввод не по форме агенту не уходит (провод отверг бы
+`users.model.DeviceLimit`, `NAME_MAX` — `users.model.Name`, `DEVICE_NAME_MAX` — он же): ввод не по форме агенту не уходит (провод отверг бы
 его до операции, и вместо переспроса человек увидел бы внутреннюю ошибку). Прочие потолки — защита от опечатки,
 а не граница договора.
 """
@@ -15,7 +15,6 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from awgbot.agent.devices import model as devices_model
 from awgbot.agent.users.model import DeviceLimit, Name
 from awgbot.proto.types import most
 
@@ -25,7 +24,7 @@ TRAFFIC_GB_MAX: Final = 1_000_000     # лимит трафика, ГБ: бол�
 GB: Final = 2 ** 30                   # ГБ ввода → байты договора
 DEVICES_MAX: Final[int] = most(DeviceLimit)
 NAME_MAX: Final[int] = most(Name)                            # имя профиля, знаков
-DEVICE_NAME_MAX: Final[int] = most(devices_model.Name)       # имя устройства
+DEVICE_NAME_MAX: Final[int] = most(Name)                     # имя устройства
 
 
 def parse_uint(raw: object, lo: int = 0, hi: int | None = None) -> int | None:

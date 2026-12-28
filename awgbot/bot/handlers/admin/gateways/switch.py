@@ -104,10 +104,6 @@ async def on_ask(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
 
 def _refusal(e: RemoteError) -> str | None:
     """Отказ переключения словами: экран, откуда спросили, его скажет окном; своих слов нет — `None`."""
-    unsure = errors.unsure(e)
-    if unsure is not None:
-        errors.note(e, unsure)
-        return errors.said(unsure)
     if errors.why(e) == LINE:
         return errors.said("gateway_line")
     if e.name == "busy" and e.data.get("why") == SWITCHING:
@@ -122,21 +118,17 @@ def _refusal(e: RemoteError) -> str | None:
 async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     slot, val = callback_data.slot, callback_data.val
     ctx: dict[str, Any] = dict(data, link=link)
-    toast, fail = "", ""
+    target = _host(slot, val)
     try:
         async with dialog.acting(state, ASK, slot) as memo:
             await link.of(routing_api.Api, "routing").switch(slot)
-        toast = words.switched(str(memo.get(NAME) or ""))
     except RemoteError as e:
-        if common.gone(e):
-            await common.lost(cb, db, e, state, ctx)
-            return
-        said = _refusal(e)
-        if said is None:
+        if not await common.refused(cb, db, state, ctx, e, target, _refusal(e), trace=True):
             raise
-        fail = said
+        return
     await state.clear()
-    await outcome.done_here(cb, db, _host(slot, val), ctx, toast=toast, fail=fail, trace=toast or fail, state=state)
+    toast = words.switched(str(memo.get(NAME) or ""))
+    await outcome.done_here(cb, db, target, ctx, toast=toast, trace=toast, state=state)
 
 
 def make_router() -> Router:

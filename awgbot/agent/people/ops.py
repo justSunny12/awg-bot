@@ -11,7 +11,6 @@ from typing import Final
 from awgbot.agent.access.model import ProfileId
 from awgbot.agent.blocks.model import Blocked, ManualProfile, ManualProfiles
 from awgbot.agent.devices.model import Device
-from awgbot.agent.devices.model import Name as DeviceName
 from awgbot.agent.identity.model import Claimed
 from awgbot.agent.people import _block, _bootstrap, _claim, _device, _profile, _recipients
 from awgbot.agent.people._ctx import Ctx
@@ -38,7 +37,7 @@ class People:
     def unblock(self, profile: ProfileId, reasons: ManualProfiles) -> Blocked:
         return _block.unblock(self._ctx, profile, reasons)
 
-    def device_limited(self, profile: ProfileId, name: DeviceName, limit: Bytes = Bytes(0)) -> Device:
+    def device_limited(self, profile: ProfileId, name: Name, limit: Bytes = Bytes(0)) -> Device:
         return _device.device_limited(self._ctx, profile, name, limit)
 
     def admin_bootstrap(self) -> Bootstrap:

@@ -54,7 +54,7 @@ def _typed(text: str) -> str:
     return text
 
 
-async def _put_bonus(link: Link, word: str) -> None:
+async def _put_bonus(link: Link, _ref: int, word: str) -> None:
     await values.put(link, BONUS_SETTING, word)
 
 

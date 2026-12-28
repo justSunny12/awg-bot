@@ -18,7 +18,6 @@ from awgbot.agent.settings.model import Limits, Setting
 from awgbot.agent.users.model import Title
 from awgbot.proto.types import Addr4, IfName, Max, Min, Moment, WgKey, WgPriv
 
-Name = Annotated[str, Min(1), Max(64)]                   # имя, которое даёт человек (ввод)
 Addresses = Annotated[list[Addr4], Max(1024)]
 PageLimit = Annotated[int, Min(1), Max(200)]
 
@@ -211,6 +210,6 @@ SETTINGS: Final = (IP_HOST_START, IP_HOST_END)
 
 __all__ = ["ADDRESS_BUSY", "ADMIN", "Addresses", "BLOCKED", "ByAdmin", "Device", "Failed", "GATEWAY", "HELD",
            "HOLDER", "Held", "IP_HOST_END", "IP_HOST_START", "ISSUED", "Lane", "Lent", "Moved", "Moving", "NO_DEVICE",
-           "NO_HANDOVER", "NO_KEY", "NO_PROFILE", "NO_SEAT", "Name", "Named", "OTHER_DONOR", "OWN_DEVICE", "Owners",
+           "NO_HANDOVER", "NO_KEY", "NO_PROFILE", "NO_SEAT", "Named", "OTHER_DONOR", "OWN_DEVICE", "Owners",
            "POOL_FULL", "PageLimit", "Parties", "Party", "RESTART", "Relocating", "Removed", "SETTINGS", "Seat",
            "Secret", "TARGET_GONE", "Target", "WITHHELD", "Wire"]

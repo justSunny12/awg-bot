@@ -7,7 +7,7 @@ from typing import Final
 
 from awgbot.render import chat
 from awgbot.render.textfmt import rich
-from awgbot.render.timeutil.fmt import age_short
+from awgbot.render.timeutil import age_short
 
 HERE: Final = "Шлюзы"                       # корень раздела — шаг пути
 SETUP: Final = "⚙️ Настройки шлюза"

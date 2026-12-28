@@ -111,7 +111,7 @@ def _addresses(text: str) -> tuple[str, str]:
     return parts[0], parts[-1]
 
 
-async def _put_dns(link: Link, pair: tuple[str, str]) -> None:
+async def _put_dns(link: Link, _ref: int, pair: tuple[str, str]) -> None:
     before = (await values.read(link, DNS2)).text(DNS2)
     await values.put(link, DNS2, pair[1])
     try:

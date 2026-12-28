@@ -21,7 +21,7 @@ from awgbot.render.settings import service as settings_service
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.fit import Step
-from awgbot.render.timeutil.fmt import age_short
+from awgbot.render.timeutil import age_short
 from awgbot.render.units import Split, disk_lines, pair, volume_split
 from awgbot.render.words import esc_q, ver
 

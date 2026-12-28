@@ -22,8 +22,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
-from typing import Any, Final, Mapping
+from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
@@ -84,11 +83,6 @@ async def _not_ready(link: Link, e: RemoteError, tag: str) -> str | None:
     return "\n".join(host_words.not_ready(tag, who)) if who else None
 
 
-def _now(ctx: Mapping[str, Any]) -> str:
-    clock = ctx.get("clock")
-    return (clock.now if clock is not None else datetime.now(timezone.utc)).isoformat()
-
-
 def _without(cb: CallbackQuery) -> InlineKeyboardMarkup | None:
     """Кнопки нажатого сообщения без нажатой."""
     return kept(getattr(cb.message, "reply_markup", None), lambda b: b.callback_data != cb.data)
@@ -132,7 +126,7 @@ async def _launch(cb: CallbackQuery, state: FSMContext, db: Db, ctx: dict[str, A
         await _shown(cb, db, state, ctx, anew, words.AGAIN)
         return
     if note is not None:
-        await live.bind(db, running.key(str(run)), place.chat, note, at=_now(ctx))
+        await live.bind(db, running.key(str(run)), place.chat, note, at=live.moment(ctx))
     if not early:
         await cb.answer()
     await _shown(cb, db, state, ctx, anew)

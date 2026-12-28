@@ -20,8 +20,9 @@ from __future__ import annotations
 import logging
 
 from awgbot.agent.access.model import ProfileId
-from awgbot.agent.devices.model import Device, Name
+from awgbot.agent.devices.model import Device
 from awgbot.agent.people._ctx import Ctx
+from awgbot.agent.users.model import Name
 from awgbot.proto.types import Bytes
 
 log = logging.getLogger("awgbot.agent.people")

@@ -1,12 +1,15 @@
-"""fmt.py — часть пакета timeutil (см. __init__): возраст и остаток срока из готовых секунд, склонения."""
+"""timeutil.py — остаток срока и возраст словами из готовых секунд агента.
 
+Моменты, пояс показа и «сейчас» — у часов экранов (`render/clock.Clock`) и общих правил момента
+(`render/moment`); здесь только числа секунд: ни пояса, ни чтения часов нет.
+"""
 from __future__ import annotations
 
 import math
 import re
 from typing import Any
 
-from awgbot.render.units import plural_ru as _plural
+from awgbot.render.units import plural_ru
 
 
 def ceil_days(delta_seconds: float) -> int:
@@ -31,11 +34,6 @@ def age_short(seconds: Any) -> str:
     return f"{d} дн {h} ч" if h else f"{d} дн"
 
 
-def _plural_ru(n: int, forms: tuple[str, str, str]) -> str:
-    """Русские склонения: forms=(1, 2-4, 5+). Напр. ('день','дня','дней')."""
-    return _plural(n, forms[0], forms[1], forms[2])
-
-
 def left_brief(seconds: int) -> str:
     """Остаток коротко по готовым секундам агента (`Sub.left_s`): «18 дн.» (дни — вверх), меньше суток — «11 ч»,
     меньше часа — «40 мин»."""
@@ -55,12 +53,12 @@ def fmt_remaining_short(seconds: int) -> str:
     hours = rem // 3600
     parts: list[str] = []
     if days:
-        parts.append(f"{days} {_plural_ru(days, ('день', 'дня', 'дней'))}")
+        parts.append(f"{days} {plural_ru(days, 'день', 'дня', 'дней')}")
     if hours:
-        parts.append(f"{hours} {_plural_ru(hours, ('час', 'часа', 'часов'))}")
+        parts.append(f"{hours} {plural_ru(hours, 'час', 'часа', 'часов')}")
     if not parts:
         minutes = max(1, seconds // 60)
-        return f"{minutes} {_plural_ru(minutes, ('минута', 'минуты', 'минут'))}"
+        return f"{minutes} {plural_ru(minutes, 'минута', 'минуты', 'минут')}"
     return " ".join(parts)
 
 
@@ -70,3 +68,6 @@ def brief_units(text: str) -> str:
     text = re.sub(r"\b(дней|дня|день)\b", "дн", text)
     text = re.sub(r"\b(часов|часа|час)\b", "ч", text)
     return re.sub(r"\b(минут|минуты|минута)\b", "мин", text)
+
+
+__all__ = ["age_short", "brief_units", "ceil_days", "fmt_remaining_short", "left_brief"]

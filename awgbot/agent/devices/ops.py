@@ -13,10 +13,11 @@ from typing import Final
 from awgbot.agent.access.model import DeviceId, ProfileId
 from awgbot.agent.devices import _add, _handover, _move, _rekey, _remove, _twin
 from awgbot.agent.devices._core import Core, Pairs, View, failed
-from awgbot.agent.devices.model import (NO_DEVICE, Addresses, Device, Held, Lent, Moved, Name, Named, Owners,
+from awgbot.agent.devices.model import (NO_DEVICE, Addresses, Device, Held, Lent, Moved, Named, Owners,
                                         PageLimit, Parties, Party, Removed, Seat, Secret, Target, Wire)
 from awgbot.agent.devices.store import Row
 from awgbot.agent.identity.model import BindingRef, Issued
+from awgbot.agent.users.model import Name
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Addr4, IfName, Page, WgKey, WgPriv, one_line
 

@@ -105,13 +105,13 @@ async def _put_filter(link: Link, on: bool) -> str | None:
     return await inbound.put_filter(_fw(link), on)
 
 
-async def _put_entries(link: Link, entries: list[str]) -> section.Marks:
+async def _put_entries(link: Link, _ref: int, entries: list[str]) -> section.Marks:
     """Подсвечены названные записи, что стоят в списке, — и уже бывшие в нём: добавить их ещё раз не ошибка."""
     now = set((await inbound.add(_fw(link), entries)).entries)
     return tuple(words.entry(e) for e in entries if e in now) or None
 
 
-async def _put_port(link: Link, port: int) -> section.Marks:
+async def _put_port(link: Link, _ref: int, port: int) -> section.Marks:
     """Смена принята — итог придёт событием."""
     await inbound.put_port(_ssh(link), port)
     return None

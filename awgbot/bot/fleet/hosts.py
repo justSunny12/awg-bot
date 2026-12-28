@@ -167,16 +167,18 @@ def guarded(run: Run) -> bool:
     return run.failed_main and run.reason is not None and run.reason.why == "server_silent"
 
 
+def _tried(run: Run) -> set[int]:
+    """Шлюзы, которых ход обновлял, и тот, на ком он не удался: прежнюю версию тот вернул сам, шагом хода не став."""
+    slots = {int(s.slot) for s in run.steps if s.slot is not None}
+    return slots if run.failed_slot is None else slots | {int(run.failed_slot)}
+
+
 def touched(run: Run, without: Container[int] = (), *, main: bool = True) -> tuple[bool, int]:
-    """Кого ход обновлял: (сервер AWG, сколько шлюзов) — и того, на ком он не удался: прежнюю версию тот вернул сам, шагом
-    хода не став. `without`, `main=False` — кроме названных: так узнают, кто вернулся."""
-    tried = {int(s.slot) for s in run.steps if s.slot is not None}
-    if run.failed_slot is not None:
-        tried.add(int(run.failed_slot))
-    slots = {n for n in tried if n not in without}
+    """Кого ход обновлял: (сервер AWG, сколько шлюзов). `without`, `main=False` — кроме названных: так узнают, кто
+    вернулся."""
     # ступень не запустилась или не применилась — сервер не менялся, и возвращаться ему неоткуда
     server_too = main and (guarded(run) or any(s.slot is None for s in run.steps))
-    return server_too, len(slots)
+    return server_too, sum(n not in without for n in _tried(run))
 
 
 def gone(run: Run, fleet: Iterable[FleetGw]) -> list[int]:
@@ -200,8 +202,7 @@ def back_to(run: Run, fleet: Iterable[FleetGw]) -> str:
     """На какой выпуск вернулись те, кого ход обновлял: у шлюза прежний — свой (парк мог стоять вразнобой); выпуски
     разные — пусто."""
     server_too, _ = touched(run)
-    slots = {int(s.slot) for s in run.steps if s.slot is not None} | ({int(run.failed_slot)} if run.failed_slot is not None
-                                                                     else set())
+    slots = _tried(run)
     was = [str(run.prev)] if server_too or not slots else []
     was += [str(g.step.prev) for g in fleet
             if int(g.slot) in slots and g.step is not None and g.step.run == run.id and g.step.prev]

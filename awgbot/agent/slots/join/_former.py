@@ -19,7 +19,7 @@ from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.slots")
 
-NAME_MAX: Final = 64                                     # предел имени устройства (`devices.model.Name`)
+NAME_MAX: Final = 64                                     # предел имени устройства (`users.model.Name`)
 _MARK: Final = " (прежнее"                               # закрывается скобкой, со второго — с номером: « (прежнее 2)»
 
 
