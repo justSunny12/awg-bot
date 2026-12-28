@@ -3,7 +3,8 @@
 
 1. всё, что модули роли шлюза выпускают администратору шлюза и что не помечено `side = "server"`, годно приёму —
    модуль из модулей шлюза, без полей-ссылок, администратор среди адресатов, поля образца по схеме;
-2. ни у одной годной приёму записи каталог не называет кнопок: кнопка действует на установку, чей бот её показал, и
+2. ни у одной годной приёму записи каталог не называет кнопок, кроме тех, что ведут нажатие самому шлюзу
+   (`adopt.ROUTED`): прочая кнопка действует на установку, чей бот её показал, и
    под событием шлюза исполнилась бы на сервере — появилась кнопка у записи шлюза, нужно решение, как вести нажатие
    к шлюзу;
 3. годно приёму только то, что объявляет хоть один модуль роли шлюза: запись, которую выпускает только сервер, шлюз с
@@ -19,7 +20,7 @@
 from __future__ import annotations
 
 from awgbot.agent.kernel.events import KERNEL
-from awgbot.agent.kernel.events.adopt import fit
+from awgbot.agent.kernel.events.adopt import ROUTED, fit
 from awgbot.agent.roles import defs
 from awgbot.agent.roles.server import voices
 from awgbot.proto import events_load
@@ -77,7 +78,8 @@ def test_every_record_the_gateway_emits_passes_the_rule_of_the_server_adoption()
 def test_no_record_the_server_adopts_names_buttons():
     pairs = _fit_pairs()
     assert len(pairs) >= 40, "годных приёму записей нет — проверка пуста"
-    buttons = [f"{kind}.{variant}: {', '.join(r.actions)}" for kind, variant, r in pairs if r.actions]
+    buttons = [f"{kind}.{variant}: {', '.join(r.actions)}" for kind, variant, r in pairs
+               if not ROUTED.issuperset(r.actions)]
     assert not buttons, f"у события шлюза кнопки — решить, как нажатие дойдёт до шлюза: {buttons}"
 
 

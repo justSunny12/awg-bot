@@ -82,7 +82,7 @@ owner = "agent.gw.mon"
 side = "gateway"
 audience = ["admin"]
 ttl = "2h"
-actions = ["open:gateway", "do:retry", "do:skip"]
+actions = ["open:gateway", "do:retry", "do:skip", "do:remarks_mute"]
 
 [evt_gateway_closed]
 owner = "agent.gw.mon"
@@ -532,15 +532,15 @@ def test_a_source_row_of_a_record_without_the_letter_always_is_not_mailed_at_rec
     assert w.letters == [], "письмо при приёме строки без «всегда» или с изъяном"
 
 
-def test_a_source_only_lowers_the_urgency_and_its_row_has_no_buttons_whatever_the_catalog_says(w):
+def test_a_source_only_lowers_the_urgency_and_its_row_keeps_only_the_buttons_that_reach_it(w):
     w.take(1, "a", "evt_gateway_alarm", {"n": 1}, quiet=True)
     assert w.last().urgency == "silent"
     w.take(1, "b", "evt_gateway_alarm", {"n": 2})
     assert w.last().urgency == "critical"
     w.take(1, "c", "evt_gateway_ask")
-    assert w.last().actions == (), "кнопка каталога под событием шлюза исполнилась бы на сервере"
+    assert w.last().actions == ("do:remarks_mute",), "прочая кнопка каталога под событием шлюза исполнилась бы на сервере"
     w.q.emitter.emit("evt_gateway_ask")
-    assert w.last().actions == ("open:gateway", "do:retry", "do:skip"), "своё событие лишилось кнопок"
+    assert w.last().actions == ("open:gateway", "do:retry", "do:skip", "do:remarks_mute"), "своё событие лишилось кнопок"
 
 
 def test_a_laid_row_wakes_the_subscriber_after_the_commit_and_a_rolled_back_one_does_not(w):

@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from awgbot.agent.kernel.events.adopt import ROUTED
 from awgbot.bot.callbacks import DeviceCB, GraceCB, GuideCB, HideCB, NoteCB, RemarksCB, SetCB, UpdateCB
 from awgbot.bot.events import actions, compose
 from awgbot.proto import events_load as el
@@ -61,6 +62,13 @@ def test_the_startup_remarks_button_names_who_said_them_and_which(slot):
     m = compose.keyboard(row, {"remarks": [], "mark": "0123456789ab"})
     assert _layout(m) == [[notice.REMARKS_MUTE], [chat.HIDE]]
     assert RemarksCB.unpack(_data(m)[0][0]) == RemarksCB(slot=slot or 0, mark="0123456789ab")
+
+
+def test_a_button_kept_under_a_gateway_event_carries_its_slot():
+    """Сервер оставляет событию шлюза только эти кнопки: без номера шлюза нажатие исполнилось бы на сервере."""
+    for action in ROUTED:
+        own, far = (_data(actions.markup((action,), {actions.BY: slot, "mark": "a1"}))[0][0] for slot in (0, 3))
+        assert own != far, action
 
 
 def test_grace_shows_the_days_of_the_event():

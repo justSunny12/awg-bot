@@ -11,8 +11,8 @@
   событие шлюза не вытесняет, не гасит и не закрывает события сервера и другого шлюза; такое же событие (имя и
   ключ «один раз»), ещё ждущее администратора от того же источника, — ответ `same`, строки нет и ключ повтора не
   запомнен;
-- срочность — каталога сервера, источник вправе только понизить её до «без звука» (`quiet`); кнопок у строки
-  источника нет: кнопка действует на установку, чей бот её показал, и под событием шлюза исполнилась бы на сервере
+- срочность — каталога сервера, источник вправе только понизить её до «без звука» (`quiet`); из кнопок
+  каталога у строки источника остаются только те, что ведут нажатие ему самому (`ROUTED`): прочая действует на установку, чей бот её показал, и под событием шлюза исполнилась бы на сервере
   с полями шлюза;
 - момент события `at` — приём минус возраст, который назвал источник; срок жизни — приём плюс названный остаток
   (не назван — без срока); момент приёма — `got` (от него считаются срок письма и уборка);
@@ -88,6 +88,10 @@ def _refers(kind: str) -> bool:
     return any(base_of(part) in REFS for part in RECORDS.get(base, {}).values())
 
 
+# кнопки, которым известно, чьё событие: нажатие бот ведёт тому, кто его сказал (`bot/events/actions.BY`)
+ROUTED: Final = frozenset({"do:remarks_mute"})
+
+
 def fit(records: Mapping[str, Record], kind: str, variant: str, fields: Mapping[str, object],
         owners: Collection[str]) -> tuple[Resolved | None, str, str]:
     """Годна ли запись событию источника: `(решения варианта, "", "")` либо `(None, код изъяна, причина)` — причина
@@ -153,10 +157,10 @@ def take(kernel: Kernel, outbox: Outbox, clock: Clock, records: Mapping[str, Rec
         urgency = "silent" if quiet and resolved.urgency != "silent" else resolved.urgency
         seqs = outbox.put(at=at, kind=kind, variant=variant, urgency=urgency,
                           fields=json.dumps(data, ensure_ascii=False, sort_keys=True), thread=thread, dedup=dedup,
-                          until=until, flaw="", to=(To(ADMIN),), actions=(),
+                          until=until, flaw="", to=(To(ADMIN),), actions=tuple(a for a in resolved.actions if a in ROUTED),
                           live=live, live_end=resolved.live_end, src=src, src_key=key, got=got)
     log.info("событие %s от шлюза %d → admin (поля: %s)", resolved.name, src, ", ".join(sorted(data)) or "нет")
     return "put", (seqs[0] if resolved.mail_always else None)
 
 
-__all__ = ["AGE_MAX", "HELD_MAX", "HELD_SPAN", "LEFT_MIN", "check_form", "check_source", "fit", "take"]
+__all__ = ["AGE_MAX", "HELD_MAX", "HELD_SPAN", "LEFT_MIN", "ROUTED", "check_form", "check_source", "fit", "take"]
