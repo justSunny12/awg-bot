@@ -59,7 +59,7 @@ def _shot(sid: str, steps: tuple, title: str, ready: tuple = READY) -> Shot:
     return Shot(sid, "admin", steps, None, title, me=ADMIN, ready=ready)
 
 
-OWN = OwnLists(vpn=("youtube.com", "chatgpt.com"), ru=("sberbank.ru",))
+OWN = OwnLists(vpn=("youtube.com", "reddit.com"), ru=("sberbank.ru",))
 # раздел жил у бота шлюза; у сервера 4.2.0 его не было
 ADDED = {"adm.gw.vpn", "adm.gw.vpn.on", "adm.gw.vpn.add.bad", "adm.gw.vpn.offline"}
 REMOVED: set[str] = set()

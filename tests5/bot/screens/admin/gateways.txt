@@ -912,7 +912,7 @@
 </table>
 <table compact striped>
 <tr><td>🇷🇺 sberbank.ru</td><td align="right">напрямую · <tg-button type="callback_data" style="link" data="gws:own_del:1:0.f58750f5">убрать</tg-button></td></tr>
-<tr><td>🌍 chatgpt.com</td><td align="right">в туннель · <tg-button type="callback_data" style="link" data="gws:own_del:1:1.6cbe1c1a">убрать</tg-button></td></tr>
+<tr><td>🌍 reddit.com</td><td align="right">в туннель · <tg-button type="callback_data" style="link" data="gws:own_del:1:1.226f3a1a">убрать</tg-button></td></tr>
 <tr><td>🌍 youtube.com</td><td align="right">в туннель · <tg-button type="callback_data" style="link" data="gws:own_del:1:2.06ed030b">убрать</tg-button></td></tr>
 </table>
 <tg-button-row><tg-button type="callback_data" data="gws:own_vpn:1:">➕ 🌍 В туннель</tg-button><tg-button type="callback_data" data="gws:own_ru:1:">➕ 🇷🇺 Напрямую</tg-button></tg-button-row>
