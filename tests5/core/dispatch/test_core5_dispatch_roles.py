@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import gc
 import importlib
 import os
 
@@ -43,9 +44,10 @@ def _refused_untouched(system, caller, op):
         args = contract.sample_args(op, fd=fd)
         caller.hello()
         before = (len(system.calls()), system.tree("/"))
+        gc.collect()                          # мусор соседних тестов закрыл бы свои дескрипторы между замерами
         fds = _open_fds()
         err = caller.refused(op, **args)
-        assert _open_fds() == fds, f"{op}: присланный дескриптор остался открытым у службы хоста"
+        assert _open_fds() <= fds, f"{op}: присланный дескриптор остался открытым у службы хоста"
     finally:
         for one in opened:
             os.close(one)
