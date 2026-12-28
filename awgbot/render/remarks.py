@@ -55,9 +55,8 @@ def gw_unit_disabled(unit: str) -> str:
 
 # ── сервер AWG ───────────────────────────────────────────────────────────────
 
-FIREWALL_UNMANAGED: Final = ("файервол хоста не под управлением бота: SSH из туннеля не "
-                             "фильтруется по устройствам администратора. Включить — ⚙️ Настройки → "
-                             "🛡 SSH-доступ → «🛡 Фильтр снаружи»")
+SSH_FILTER_OFF: Final = ("SSH-доступ снаружи открыт для любых адресов (вход только по ключам). Ограничить: ⚙️ Настройки → "
+                         "🛡 SSH-доступ → «➕ Адрес», затем «🛡 Фильтр снаружи»")
 SSH_OPEN_UNRESOLVED: Final = ("ни одно доменное имя из списка адресов для SSH не резолвится, сохранённых IP-адресов "
                               "нет. SSH-доступ временно открыт для любых адресов (вход только по ключам). Проверь DNS "
                               "сервера или добавь адрес: ⚙️ Настройки → 🛡 SSH-доступ → «➕ Адрес»")
@@ -296,7 +295,7 @@ WORDS: Final[Mapping[str, Callable[[Data], str]]] = {
     "silent": _plain(lambda d: awg_silent(_s(d, "iface"))),
     "conf_unreadable": _plain(_conf_unreadable),
     # firewall
-    "filter_off": _plain(lambda d: FIREWALL_UNMANAGED),
+    "filter_off": _plain(lambda d: SSH_FILTER_OFF),
     "open_unresolved": _plain(lambda d: SSH_OPEN_UNRESOLVED),
     "open_empty": _plain(lambda d: SSH_OPEN_EMPTY),
     "unresolved": _plain(lambda d: ssh_unresolved(_list(d, "names"))),
