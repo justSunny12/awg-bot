@@ -9,7 +9,7 @@
 
 Что видит тест: кто звал какую операцию (`actors` — пары «операция, актор», в порядке прихода), какие ключи
 действий пришли (`keys` — `актор|ключ`, как их видит диспетчер), сколько пачек, какого размера и с каким
-сроком (`batches`, `batch_dls`), запросы с адресатом (`targets` — операции и слоты по вызову крюка),
+сроком (`batches`, `batch_dls`), какими строками провода пришли вызовы (`lines_of`), запросы с адресатом (`targets` — операции и слоты по вызову крюка),
 что бот ответил на `bot.identity` при каждом приветствии (`named`). Ключи держит `MemoryIdem` — повтор под тем
 же ключом получает прежний исход, а подставной модуль второй раз не зовётся. Класс соединения — `bot` для своего
 uid (бот в тесте — тот же процесс); правила акторов и доли потоков — те же, что у агента (`agent/serve.py`).
@@ -17,13 +17,14 @@ uid (бот в тесте — тот же процесс); правила акт
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import functools
 import os
 import shutil
 import tempfile
 import threading
-from typing import Any, Callable, Iterator, Sequence
+from typing import Any, Awaitable, Callable, Iterator, Sequence
 
 import pytest
 
@@ -106,15 +107,35 @@ class _Greeter(Greeter):
 
 
 class _Dispatcher(Dispatcher):
-    def __init__(self, batches: list[int], dls: list[int | None], **kwargs: Any) -> None:
+    def __init__(self, batches: list[int], dls: list[int | None], lines: list[tuple[str, ...]], **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._batches = batches
         self._dls = dls
+        self._lines = lines
+        self._inside = threading.local()
+
+    @contextlib.contextmanager
+    def _line(self, reqs: Sequence[Request]) -> Iterator[None]:
+        """Строка провода — внешний вызов: пачка исполняет свои запросы тем же `handle`, пересланное шлюзу — тоже."""
+        if getattr(self._inside, "line", False):
+            yield
+            return
+        self._lines.append(tuple(r.method for r in reqs))
+        self._inside.line = True
+        try:
+            yield
+        finally:
+            self._inside.line = False
+
+    def handle(self, session: Session, req: Request, fds: Sequence[int] = ()) -> tuple[Response | None, list[int]]:
+        with self._line([req]):
+            return super().handle(session, req, fds)
 
     def handle_batch(self, session: Session, reqs: Sequence[Request]) -> list[Response]:
         self._batches.append(len(reqs))
         self._dls.append(reqs[0].meta.dl if reqs else None)
-        return super().handle_batch(session, reqs)
+        with self._line(reqs):
+            return super().handle_batch(session, reqs)
 
 
 class Agent:
@@ -125,6 +146,7 @@ class Agent:
         self.keys: list[str] = []
         self.batches: list[int] = []
         self.batch_dls: list[int | None] = []                    # срок, с которым пришла каждая пачка, мс
+        self.lines: list[tuple[str, ...]] = []                   # строки провода: операции каждой, в порядке прихода
         self.targets: list[list[tuple[str, int | None]]] = []    # запросы с адресатом: по вызову крюка — операции и слоты
         self.named: list[Any] = []                               # ответ бота на `bot.identity` или его отказ
         self.peers: list[Peer] = []
@@ -139,11 +161,19 @@ class Agent:
         self._modules.append((name, api, found))
         return found
 
+    async def lines_of(self, act: Callable[[], Awaitable[Any]]) -> list[tuple[str, ...]]:
+        """Строки провода, которых стоит действие человека, без порядка (чтения идут рядом): второй его раз — первый
+        узнаёт ещё и самого человека; отметка «был» у каждого обновления своя и сюда не входит."""
+        await act()
+        self.lines.clear()
+        await act()
+        return sorted(one for one in self.lines if one != ("identity.seen",))
+
     def _authorize(self, session: Session, actor: str | None, op: Op) -> None:
         self.actors.append((op.name, actor))
 
     def _dispatcher(self) -> Dispatcher:
-        out = _Dispatcher(self.batches, self.batch_dls, classes=frozenset({"bot"}), primary=frozenset({"bot"}), greeter=self.greeter,
+        out = _Dispatcher(self.batches, self.batch_dls, self.lines, classes=frozenset({"bot"}), primary=frozenset({"bot"}), greeter=self.greeter,
                           actor_rules={"bot": ACTORS["bot"]}, authorize=self._authorize, idem=self._idem,
                           forward=lambda session, actor, reqs, rid: self._forward(out, session, reqs))
         for name, api, found in self._modules:

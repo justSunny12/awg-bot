@@ -390,3 +390,13 @@ async def test_new_keys_that_wait_for_the_gateway_are_a_line_with_the_recall(soc
         await h.press(CARD1)
         assert (words.KEYS in h.shown) is shown
         assert (SetCB(sec=gw.KEYS, act="do", key=gw.RECALL, val="1").pack() in h.shown) is shown
+
+
+async def test_the_card_costs_four_lines_and_only_long_readings_go_alone(sockdir):
+    """Мгновенное — двумя пачками, серверу и шлюзу; отдельно — то, за чем ходят к службе хоста: в пачке оно держало бы
+    весь экран."""
+    async with _stand(sockdir) as h:
+        got = await h.s.agent.lines_of(lambda: h.press(CARD1))
+    assert got == sorted([("slots.get", "routing.active", "slots.link", "slots.lan", "slots.smb", "traffic.of_gateways",
+                           "updates.gateway", "updates.installed"),
+                          ("health.resources", "gw.mon.hardware"), ("gw.mon.state",), ("slots.cfg",)])

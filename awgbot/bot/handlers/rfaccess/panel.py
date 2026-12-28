@@ -105,19 +105,25 @@ async def on_open(cb: CallbackQuery, callback_data: RoutingCB, state: FSMContext
 
 async def _target(link: Link, who: Who, role: str, n: int) -> tuple[int, Device] | str:
     """(профиль, устройство) касания или слова отказа. Профиль — у администратора по самому устройству, у прочих —
-    свой: держит устройство другой — управляет он."""
-    try:
-        d = await read.device(link, n)
-    except RemoteError as e:
-        if not read.gone(e):
-            raise
+    свой: держит устройство другой — управляет он. Доступ своего профиля читается вместе с устройством; отдельно —
+    только когда устройство администратору не своё."""
+    own = common.profile_of(who, role)
+    calls = [link.of(devices_api.Api, "devices").get.call(n)]
+    if own is not None:
+        calls.append(common.routing(link).subject.call(own))
+    d, *mine = await link.batch(*calls)
+    if isinstance(d, RemoteError):
+        if not read.gone(d):
+            raise d
         return Toast.list_changed if role == ADMIN else common.closed_words(role)
     if d.holder is not None and (role == ADMIN or d.holder not in (who.profile, who.holder)):
         return Toast.held_by_other
-    profile = int(d.profile) if role == ADMIN else common.profile_of(who, role)
+    profile = int(d.profile) if role == ADMIN else own
     if profile is None:
         return common.closed_words(role)
-    subject: Subject = await common.routing(link).subject(profile)
+    subject = mine[0] if profile == own else await common.routing(link).subject(profile)
+    if isinstance(subject, RemoteError):
+        raise subject
     if not common.visible(subject):
         return common.closed_words(role)
     if n not in {int(s.device) for s in _shown(subject)}:

@@ -3,7 +3,8 @@
 Режим, подсети и службы знает сервер — они на экране всегда. Остальное говорит сам шлюз одной пачкой; не ответил —
 экран открывается и говорит, что связи нет: «не узнать» не выглядит ни «работает», ни нулём. Свои домены и проверки
 шлюз читает у своей службы хоста — рядом с пачкой и с пределом: зависший шлюз не держит экран. У выключенного своих
-доменов не спрашивают: их скрипта на шлюзе нет, и ни «не прочитан», ни «нет» о них не правда. Шлюз на другой версии
+доменов не спрашивают: их скрипта на шлюзе нет, и ни «не прочитан», ни «нет» о них не правда. Не спрашивают и того, чего
+экран не покажет: проверок у выключенного, помех SMB — когда служб за шлюзами нет. Шлюз на другой версии
 команд сервера не принимает: действий ему экран не предлагает и говорит, что его сначала обновить.
 
 «включить» без подсетей — окно, а не вопрос: без них VPN за шлюзом некуда пускать. Свои домены правят ввод и
@@ -52,7 +53,7 @@ TUNNEL_SHOWN: Final = 2                  # адресов в туннеле по
 
 @dataclass(frozen=True)
 class Far:
-    """Ответ шлюза; `items`, `health` — со слов его службы хоста: `None` — не прочитаны (у выключенного `items` не
+    """Ответ шлюза; `items`, `health` — со слов его службы хоста: `None` — не прочитаны (у выключенного их не
     спрашивали)."""
     transit: Transit | None
     own: Own
@@ -63,7 +64,8 @@ class Far:
 
 @dataclass(frozen=True)
 class Seen:
-    """`far` — `None`: шлюз не ответил; `blocked` — что мешает SMB в туннеле (код), пусто — ничего или не узнать."""
+    """`far` — `None`: шлюз не ответил; `blocked` — что мешает SMB в туннеле (код), пусто — ничего, не узнать или
+    служб за шлюзами нет."""
     slot: Slot
     lan: Lan
     smb: Smb
@@ -84,8 +86,8 @@ async def _seen(link: Link, slot: int) -> Seen:
         link.batch(link.of(lan_api.Api, "gw.lan", to=slot).state.call(), own.state.call(),
                    link.of(channel_api.Api, "gw.channel", to=slot).server.call(), to=slot),
         reads.tried(own.items(), limit=common.SLOW_READ) if row.lan_mode else _nothing(),
-        reads.tried(link.of(mon_api.Api, "gw.mon", to=slot).state(), limit=common.SLOW_READ),
-        reads.tried(slots.smb_tunnel(), limit=common.SLOW_READ))
+        reads.tried(link.of(mon_api.Api, "gw.mon", to=slot).state(), limit=common.SLOW_READ) if row.lan_mode else _nothing(),
+        reads.tried(slots.smb_tunnel(), limit=common.SLOW_READ) if smb.own or smb.peer else _nothing())
     got = [common.far(one) for one in there]
     far = None if any(one is None for one in got[1:]) else Far(got[0], got[1], got[2], common.far(items), common.far(health))
     block = common.far(tunnel)
@@ -155,7 +157,7 @@ def _details(s: Seen) -> str:
     if t is not None:
         rows.append((vw.DNS, vw.dns(t.resolver, t.uplink)))
     rows.append((vw.SMB, vw.smb(int(s.smb.own), int(s.smb.peer), s.smb.delivery.state == "none")))
-    why = vw.smb_blocked(s.blocked) if s.smb.own or s.smb.peer else ""
+    why = vw.smb_blocked(s.blocked)
     if why:
         rows.append((vw.SMB_TUNNEL, why))
     return rich.fold(vw.DETAILS, rich.facts(rows))

@@ -348,3 +348,11 @@ async def test_an_entry_the_gateway_refuses_is_named_escaped(sockdir):
         await h.say(f"{A} <b>x</b>")
         assert html.escape(same.not_entry("<b>x</b>"), quote=False) in h.shown and "<b>x</b>" not in h.shown
         assert await h.waiting()
+
+
+async def test_the_screen_costs_four_lines_and_only_long_readings_go_alone(sockdir):
+    """Строка слота — у сервера, мгновенное — одной пачкой шлюзу; отдельно — то, за чем шлюз ходит к службе хоста."""
+    async with _stand(sockdir) as h:
+        got = await h.s.agent.lines_of(lambda: h.press(OPEN))
+    assert got == sorted([("slots.get",), ("firewall.filter", "sshaccess.port", "firewall.resolved", "firewall.rivals"),
+                          ("gw.sshaccess.always",), ("sshaccess.owner",)])

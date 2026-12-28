@@ -21,7 +21,7 @@ from awgbot.bot.callbacks import CancelCB, PageCB, RoutingCB
 from awgbot.bot.handlers.rfaccess import add, common
 from awgbot.bot.keyboards.common import entry_tag
 from awgbot.bot.keyboards.rfaccess import panel as kb
-from awgbot.proto.errors import RemoteError
+from awgbot.proto.errors import ApiError, RemoteError
 from awgbot.render import chat
 from awgbot.render.rfaccess import add as add_words
 from awgbot.render.rfaccess import clear as clear_words
@@ -301,6 +301,57 @@ async def test_a_lost_answer_of_the_switch_keeps_the_screen(sockdir):
         fakes.rt.reset("subject_put").refuse("subject_put", "timeout", {})
         await press(s, dispatcher(s), RoutingCB(action="on", ref=22))
         assert answers(s) == [(errors.toast("timeout"), True)] and edits(s) == []
+
+
+SEEN = ("devices.get", "routing.subject")
+AFTER = ("devices.get", "devices.get")
+
+
+@pytest.mark.parametrize("who, n, lines", [
+    (USER, 21, [SEEN, ("routing.subject", "routing.domains", "devices.lent"), AFTER]),
+    (ADMIN, 41, [SEEN, ("routing.subject", "routing.domains", "devices.lent"), AFTER]),
+    (ADMIN, 21, [SEEN, ("routing.subject",), ("routing.subject", "routing.domains", "devices.lent", "users.get"), AFTER]),
+], ids=["user", "admin-own", "admin-foreign"])
+async def test_a_switch_reads_the_device_with_the_access_in_one_line(sockdir, who, n, lines):
+    """Отдельно доступ читается, только когда устройство администратору не своё: чьё оно, скажет само устройство."""
+    mine = {41: device_of(41, A, "Mac"), 42: device_of(42, A, "TV")}
+    async with entry(sockdir, who) as s:
+        fakes = await section(s)
+        fakes.dev.reset("get").answer_with("get", lambda device: {**DEVICES, **mine}[device])
+        fakes.rt.reset("subject").answer_with("subject", lambda profile: SUBJECT if profile == P else replace(
+            SUBJECT, profile=A, devices=[switch(41, True, A), switch(42, False, A)]))
+        dp = dispatcher(s)
+        got = await s.agent.lines_of(lambda: press(s, dp, RoutingCB(action="off", ref=n)))
+        assert got == sorted([*lines, ("routing.subject_put",)])
+        assert _puts(fakes) == [(A if n in mine else P, [(n, False)])] * 2
+
+
+@pytest.mark.parametrize("who, n, want", [
+    (USER, 21, None), (USER, 77, UNAVAILABLE), (USER, 31, Toast.held_by_other), (ADMIN, 77, Toast.list_changed), (ADMIN, 21, ""),
+], ids=["own", "gone", "held", "admin-gone", "admin-foreign"])
+async def test_an_unread_access_matters_only_where_it_is_needed(sockdir, who, n, want):
+    """Доступ своего профиля не прочитан: что решает само устройство — сказано им; где доступ нужен — отказ чтения, а не
+    «нет»; чужому администратору профилю он не нужен вовсе."""
+    async with entry(sockdir, who) as s:
+        fakes = await section(s)
+
+        def get(device):
+            if device not in DEVICES:
+                raise ApiError("failed", {"why": "no_device"})
+            return DEVICES[device]
+
+        def subject(profile):
+            if profile == (A if who is ADMIN else P):
+                raise ApiError("timeout", {})
+            return SUBJECT
+        fakes.dev.reset("get").answer_with("get", get)
+        fakes.rt.reset("subject").answer_with("subject", subject)
+        await press(s, dispatcher(s), RoutingCB(action="off", ref=n))
+        if want == "":
+            assert _puts(fakes) == [(P, [(n, False)])] and len(edits(s)) == 1
+        else:
+            said = errors.toast("timeout") if want is None else toast_cap(want)
+            assert answers(s) == [(said, True)] and _puts(fakes) == [] and edits(s) == []
 
 
 async def test_the_devices_are_read_by_the_page(sockdir):

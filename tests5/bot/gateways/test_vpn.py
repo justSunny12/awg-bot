@@ -417,3 +417,18 @@ async def test_without_smb_servers_or_an_answer_nothing_is_said_of_smb_in_the_tu
         h.modules["slots"].reset("smb_tunnel").refuse("smb_tunnel", "unavailable", {"via": "core", "code": "unavailable"})
         await h.press(OPEN)
         assert vw.SMB in h.shown and vw.SMB_TUNNEL not in h.shown, "не узнать — не «мешает» и не отказ экрана"
+
+
+@pytest.mark.parametrize("on, smb, alone", [
+    (True, SMB, ["gw.own.items", "gw.mon.state", "slots.smb_tunnel"]),
+    (True, replace(SMB, own=0), ["gw.own.items", "gw.mon.state", "slots.smb_tunnel"]),
+    (True, replace(SMB, own=0, peer=0), ["gw.own.items", "gw.mon.state"]),
+    (False, SMB, ["slots.smb_tunnel"]),
+    (False, replace(SMB, own=0, peer=0), []),
+], ids=["on", "on-peer-smb", "on-no-smb", "off", "off-no-smb"])
+async def test_the_screen_asks_the_host_services_only_for_what_it_shows(sockdir, on, smb, alone):
+    """Мгновенное — двумя пачками, серверу и шлюзу; долгое — отдельно и только если его строка на экране есть."""
+    async with _stand(sockdir, replace(ON, lan_mode=on), slots__smb=smb) as h:
+        got = await h.s.agent.lines_of(lambda: h.press(OPEN))
+    assert got == sorted([("slots.get", "slots.lan", "slots.smb"), ("gw.lan.state", "gw.own.state", "gw.channel.server"),
+                          *((op,) for op in alone)])
