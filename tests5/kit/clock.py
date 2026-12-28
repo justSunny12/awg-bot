@@ -1,7 +1,8 @@
 """Подставные часы: время идёт только по слову теста.
 
 `FakeClock().clock` — часы ядра (`kernel.clock.Clock`) над стоящим «сейчас»; `shift(minutes=5)`
-двигает его вперёд; `monotonic` — монотонные часы над тем же «сейчас». Назад время не идёт: тест,
+двигает его вперёд; `monotonic` — монотонные часы над тем же «сейчас»; `turn(-600)` — перевод часов хоста:
+монотонные его не видят. Назад время не идёт: тест,
 который «отматывает» часы, проверяет то, чего у хоста не бывает (сдвиг назад — отказ теста, а не
 тихая подмена).
 """
@@ -22,6 +23,7 @@ class FakeClock:
         if start.tzinfo is None:
             raise ValueError("момент часов — с поясом")
         self._now = start
+        self._turned = timedelta(0)
         self.clock = Clock(now=self.now)
 
     def now(self) -> datetime:
@@ -44,6 +46,13 @@ class FakeClock:
         self._now = self._now - step
         return self._now
 
+    def turn(self, seconds: float) -> datetime:
+        """Перевести часы хоста (меньше нуля — назад): «сейчас» другое, монотонные часы идут, как шли."""
+        step = timedelta(seconds=seconds)
+        self._turned += step
+        self._now += step
+        return self._now
+
     def set(self, at: datetime) -> None:
         """Поставить «сейчас» на момент не раньше нынешнего."""
         if at.tzinfo is None:
@@ -59,7 +68,7 @@ class FakeClock:
     def monotonic(self) -> float:
         """Монотонные часы над тем же «сейчас» (секунды от начала тестов) — модулю, которому сборка
         передаёт `monotonic`: срок ожидания идёт по `shift`, а не по настоящему времени."""
-        return (self._now - T0).total_seconds()
+        return (self._now - self._turned - T0).total_seconds()
 
 
 __all__ = ["FakeClock", "T0"]

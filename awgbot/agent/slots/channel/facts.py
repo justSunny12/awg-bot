@@ -5,9 +5,8 @@
 узнать (`peers.show` отказал) — `link_fresh = None`, «на связи» — по сессии. Открытая сессия — живая по реестру И
 записанная в снимке базы: «на связи» всегда с моментом открытия (`since`). Выпуск шлюза — приветствие открытой
 сессии, без неё — последний снимок; прочие факты шлюза — из последнего снимка; «нет данных» — `None`, а не «нет».
-Расхождение часов — `ts`
-снимка по часам шлюза против момента приёма по часам сервера (доставка внутри линка — доли секунды); меньше двух
-минут — не показывается.
+Расхождение часов —
+последнее записанное (`skew.py`: его меряет каждое слово шлюза); меньше двух минут — не показывается.
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ from typing import Final
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _bare
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.channel import record
+from awgbot.agent.slots.channel import record, skew
 from awgbot.agent.slots.channel.session import Sess
 from awgbot.agent.slots.model import Channel, SlotId
 from awgbot.agent.slots.store import SlotRow
@@ -31,7 +30,6 @@ from awgbot.proto.types import VERSION_MAX, Addr4, IfName, Moment, Version
 log = logging.getLogger("awgbot.agent.slots")
 
 FRESH_S: Final = 180                    # с — рукопожатие линка не старше: шлюз «на связи»
-SKEW_S: Final = 120                     # с — расхождение часов меньше — не показывается
 
 
 def _no_iface(e: Exception) -> bool:
@@ -97,18 +95,6 @@ def _addr(text: str | None) -> Addr4 | None:
         return None
 
 
-def _skew(ctx: Ctx, slot: int) -> int | None:
-    """Часы шлюза минус часы сервера, с: `ts` снимка против момента приёма; меньше `SKEW_S` — `None`."""
-    ts, at = ctx.store.state.text("gwlink_snap_ts", slot), ctx.store.state.text("gwlink_snap_at", slot)
-    if not ts or not at:
-        return None
-    try:
-        got = int(ctx.clock.parse(ts).timestamp() - ctx.clock.parse(at).timestamp())
-    except ValueError:
-        return None
-    return got if abs(got) >= SKEW_S else None
-
-
 def _srv_ep(ctx: Ctx, slot: int) -> Addr4 | None:
     try:
         return ctx.parts.gw.srv_ep(SlotId(slot))
@@ -143,9 +129,9 @@ def channel(ctx: Ctx, sess: Sess | None, row: SlotRow) -> Channel:
         ever=bool(seen or snap is not None), has_snap=snap is not None,
         snapshot_at=_moment(ctx.store.state.text("gwlink_snap_at", slot)), version=Version(version[:VERSION_MAX]),
         awg_generation=snap.awg_generation if snap is not None else None, outdated=outdated, other=other,
-        clock_skew=_skew(ctx, slot), egress_ok=snap.egress_ok if snap is not None else None,
+        clock_skew=skew.shown(ctx, slot), egress_ok=snap.egress_ok if snap is not None else None,
         lan_addr=_addr(snap.lan_addr if snap is not None else None), srv_ep=_srv_ep(ctx, slot),
         fault=record.fault_of(ctx, slot))
 
 
-__all__ = ["FRESH_S", "SKEW_S", "Shakes", "age", "channel"]
+__all__ = ["FRESH_S", "Shakes", "age", "channel"]

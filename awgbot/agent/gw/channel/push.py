@@ -1,10 +1,16 @@
 """push.py — что канал шлёт серверу сам: снимок (целиком или дельтой) и слова, которые обязаны дойти.
 
 Снимок. Канал помнит последний снимок от монитора и отправленный в этой сессии. Первый в сессии — целиком (`snap`,
-`rev` = 1), дальше — дельтой (`delta`, `rev` растёт на единицу); дельта пуста — не уходит ничего. Снимки ставятся по
+`rev` = 1), дальше — дельтой (`delta`, `rev` растёт на единицу); дельта пуста — не уходит ничего,
+кроме одного случая: часы шлюза перевели. Снимки ставятся по
 одному под замком `Live.snap_lock` (его берёт вызывающий): два снимка вперемешку завершались бы в обратном порядке, и
 сервер держал бы устаревшее до следующего. Адрес `srv_ep` читается живьём для отправки: адрес из снимка
 предыдущей сессии мог бы вернуть линк на прежний Endpoint.
+
+Перевод часов. Расхождение своих часов с часами шлюза сервер меряет по моменту в конверте слова, а тихий шлюз молчит
+минутами (до пробы жизни сервера): карточка всё это время называла бы прежнее расхождение. Перевод виден по стенным
+часам против монотонных; с последнего отправленного снимка они разошлись на `CLOCK_S` — уходит дельта с одним `rev`,
+её конверт и несёт новый момент.
 
 Снимок не собран (поле не по словарю) — строка журнала, и только: снимок, положенный монитором, проверяется до того,
 как канал его запомнит (прежний хороший остаётся), а сбой сборки в сессии (открытие, просьба сервера) не рвёт её —
@@ -16,7 +22,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Mapping, cast
+from typing import Final, Mapping, cast
 
 from awgbot.agent.gw.channel import snap
 from awgbot.agent.gw.channel._ctx import Ctx
@@ -28,6 +34,8 @@ from awgbot.common import srvaddr
 from awgbot.proto.errors import ApiError
 
 log = logging.getLogger("awgbot.agent.gw.channel")
+
+CLOCK_S: Final = 10                     # с — часы перевели на столько и больше: серверу об этом — дельтой
 
 
 def gateway_kind(text: str) -> Kind | None:
@@ -58,17 +66,18 @@ def snapshot(ctx: Ctx, sess: Sess, *, full: bool, endpoint: str) -> bool:
         return False
     if endpoint:
         cur = {**cur, "srv_ep": endpoint}
+    clock = ctx.now() - ctx.monotonic()                   # меняет только перевод часов
     if full or live.snap_sent is None:
         if not sess.put("snap", kinds.build("snap", {**cur, "rev": 1})):
             return False
-        live.rev, live.snap_sent = 1, cur
+        live.rev, live.snap_sent, live.snap_clock = 1, cur, clock
         return True
     patch = snap.delta(live.snap_sent, cur)
-    if not patch:
+    if not patch and abs(clock - live.snap_clock) < CLOCK_S:
         return False
     if not sess.put("delta", kinds.build("delta", {**patch, "rev": live.rev + 1})):
         return False
-    live.rev, live.snap_sent = live.rev + 1, cur
+    live.rev, live.snap_sent, live.snap_clock = live.rev + 1, cur, clock
     return True
 
 
@@ -113,4 +122,4 @@ def flush(ctx: Ctx, sess: Sess) -> None:
         ctx.store.queue_pop(head.n)
 
 
-__all__ = ["flush", "gateway_kind", "guarded", "server_endpoint", "snapshot", "unfit", "why"]
+__all__ = ["CLOCK_S", "flush", "gateway_kind", "guarded", "server_endpoint", "snapshot", "unfit", "why"]

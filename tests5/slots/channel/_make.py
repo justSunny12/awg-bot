@@ -284,5 +284,5 @@ def alive_word(w: Chan, conn: GwConn, gw: Gw) -> bool:
 
 
 __all__ = ["Chan", "Conn", "FAULT_BAD_NONCE", "HOST_ACTS", "Listener", "STALE", "TASK", "TcpEnd", "WAIT_S",
-           "again", "alive_word", "events", "fault", "fields", "free_port", "listen_addrs", "listening", "loop_cidr", "loop_ok",
+           "Gw", "again", "alive_word", "events", "fault", "fields", "free_port", "listen_addrs", "listening", "loop_cidr", "loop_ok",
            "need_loop", "raw_word", "SESSION_THREAD", "sessions_done", "until"]

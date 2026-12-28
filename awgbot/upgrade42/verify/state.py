@@ -73,7 +73,6 @@ SERVER: Final[Mapping[str, Form]] = {
     "gwlink_i1_<N>": Form("st_slots", e.first_line, point=20),
     "gwlink_snap_<N>": Form("st_slots", e.snap, soft=True),
     "gwlink_snap_at_<N>": Form("st_slots", e.moment, soft=True, point=20),
-    "gwlink_snap_ts_<N>": Form("st_slots", e.moment, soft=True, point=20),
     "gwlink_seen_<N>": Form("st_slots", e.moment, soft=True),
     "gwkeep_<N>": Form("st_slots", e.keep, soft=True),
     "gwlink_lists_<N>": Form("st_slots", e.ack, soft=True),
@@ -133,9 +132,8 @@ def _wanted(s: Seen, about: About) -> tuple[dict[Place, tuple[int, str, Want]], 
 def _server(s: Seen, about: About, out: dict[Place, tuple[int, str, Want]]) -> None:
     for n in about.slots:
         out["st_slots", f"gwlink_line_{n}"] = (21, "gwlink_line_<N>", e.behind(s.at))
-        if ("st_slots", f"gwlink_snap_{n}") not in out:    # моменты снимка — только вместе с ним
-            for what in ("at", "ts"):
-                out.pop(("st_slots", f"gwlink_snap_{what}_{n}"), None)
+        if ("st_slots", f"gwlink_snap_{n}") not in out:    # момент снимка — только вместе с ним
+            out.pop(("st_slots", f"gwlink_snap_at_{n}"), None)
     bot = (s.site.env.get("BOT_TOKEN") or "0").partition(":")[0]
     out["st_channel_telegram", "bot_identity"] = (21, "bot_identity", e.Rec({"on": True, "number": int(bot), "handle": "", "name": ""}))
     if str(s.site.conf.get("updates.poll_schedule")).lower() == "never":

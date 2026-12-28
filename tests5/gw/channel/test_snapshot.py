@@ -1,4 +1,5 @@
-"""Снимок шлюза в канале: целиком в новой сессии после приветствия, дальше — только дельта, пустая дельта не уходит,
+"""Снимок шлюза в канале: целиком в новой сессии после приветствия, дальше — только дельта, пустая дельта не уходит
+(кроме перевода часов),
 два `push` не идут вперемешку; собственные байты канала.
 
 Цена ошибки: тихий шлюз шлёт по снимку каждый такт монитора — канал говорит, когда сказать нечего (маячок, трафик
@@ -14,6 +15,7 @@ from datetime import timedelta
 import pytest
 
 from awgbot.agent.gw.channel.model import MSG_OVERHEAD
+from awgbot.agent.gw.channel.push import CLOCK_S
 from awgbot.agent.gw.host.model import LinkPeer
 from awgbot.agent.wire.gwchan import snapshot
 from awgbot.proto.errors import ApiError
@@ -67,6 +69,41 @@ def test_the_same_snapshot_again_sends_nothing(ch):
     for _ in range(5):
         assert ch.api.snapshot_put(snap()) is False, "пустая дельта «ушла»"
     assert ch.mark() == [], "без изменений в канал ушли слова"
+
+
+def test_an_hour_of_rest_sends_nothing(ch):
+    ch.open()
+    ch.api.snapshot_put(snap())
+    ch.mark()
+    for _ in range(60):
+        ch.advance(60)
+        assert ch.api.snapshot_put(snap()) is False
+    assert ch.mark() == []
+
+
+@pytest.mark.parametrize("step", [-600, 600])
+def test_a_turned_clock_goes_as_a_bare_delta_once(ch, step):
+    """Перевод часов снимка не меняет, а расхождение сервер меряет по моменту конверта: уходит дельта без полей."""
+    ch.open()
+    ch.api.snapshot_put(snap())
+    rev = ch.mark()[0].body["rev"]
+    ch.clock.turn(step)
+    assert ch.api.snapshot_put(snap()) is True, "о переводе часов сервер не узнает до перемен в снимке"
+    assert [(m.kind, dict(m.body)) for m in ch.mark()] == [("delta", {"rev": rev + 1})]
+    ch.advance(60)
+    assert ch.api.snapshot_put(snap()) is False, "один перевод назван дважды"
+    ch.clock.turn(-step)
+    assert ch.api.snapshot_put(snap()) is True, "часы вернулись, а сервер об этом не узнает"
+
+
+def test_a_nudge_of_the_clock_is_not_told_and_nudges_add_up(ch):
+    ch.open()
+    ch.api.snapshot_put(snap())
+    ch.mark()
+    ch.clock.turn(CLOCK_S - 1)
+    assert ch.api.snapshot_put(snap()) is False
+    ch.clock.turn(CLOCK_S - 1)
+    assert ch.api.snapshot_put(snap()) is True
 
 
 def test_a_change_sends_only_the_changed_fields_with_the_next_rev(ch):

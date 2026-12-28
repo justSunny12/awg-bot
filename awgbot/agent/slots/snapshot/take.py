@@ -5,16 +5,15 @@
 разрыв (дельта потерялась, пришла не по порядку, снимка ещё не было) — `ask{snap}`: шлюз шлёт полный и счёт идёт
 заново. Нумерация живёт в сессии (её снимает закрытие сессии).
 
-Время — два, намеренно: возраст снимка считается от момента приёма по часам сервера (`gwlink_snap_at_N`), время
-отправки по часам шлюза (`gwlink_snap_ts_N`) — справочно, для расхождения часов. Шлюз без часов реального времени,
-поднявшийся раньше сети, нарисовал бы «состояние два часа назад» у свежего снимка.
+Возраст снимка считается от момента приёма по часам сервера (`gwlink_snap_at_N`), а не от времени отправки по часам
+шлюза (поле `ts`, справочно): шлюз без часов реального времени, поднявшийся раньше сети, нарисовал бы
+«состояние два часа назад» у свежего снимка.
 
 Вместе со снимком (одной записью) сохраняется подстановка адреса сервера по полю `srv_ep`.
 """
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 from typing import Mapping
 
 from awgbot.agent.slots._ctx import Ctx
@@ -61,10 +60,8 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
         stored = _apply(before, patch)
     snap = wsnap.of(stored)
     seen = srvep.judge(ctx, resolver, snap)               # имя собственного адреса — до записи
-    ts = body.get("ts")
-    sent_at = _sent_at(ctx, ts)
     now = ctx.clock.moment()
-    # снимок, момент приёма, время отправки и номер дельты — счётчики (реестр владения): такты-подписчики снимок не
+    # снимок, момент приёма и номер дельты — счётчики (реестр владения): такты-подписчики снимок не
     # читают — его получают прямым вызовом приёма документ, записи соседей и верхние модули канала; по делу будят
     # только смена подстановки адреса сервера (данные — в той же транзакции)
     with ctx.store.tx(immediate=True):
@@ -74,26 +71,15 @@ def take(ctx: Ctx, resolver: srvep.Resolver, row: SlotRow, body: Mapping[str, Js
             ctx.store.state.snap_put(slot, stored)
         ctx.store.state.put("gwlink_snap_rev", str(rev) if rev else "", slot)
         ctx.store.state.put("gwlink_snap_at", str(now), slot)
-        ctx.store.state.put("gwlink_snap_ts", sent_at, slot)
         if seen is not None:
             srvep.put(ctx, slot, seen, str(now))
     return True
 
 
 def _news(before: Mapping[str, Json], after: Mapping[str, Json]) -> bool:
-    """Есть ли в снимке новое помимо времени отправки: `ts` меняется в каждом слове и лежит ещё и отдельным ключом
-    (`gwlink_snap_ts_N`) — снимок, где сменилось только оно, не переписывается."""
+    """Есть ли в снимке новое помимо времени отправки: `ts` меняется в каждом слове — снимок,
+    где сменилось только оно, не переписывается."""
     return {k: v for k, v in before.items() if k != "ts"} != {k: v for k, v in after.items() if k != "ts"}
-
-
-def _sent_at(ctx: Ctx, ts: Json) -> str:
-    """Время отправки по часам шлюза строкой хранения (unix-число конверта); нет или не разобрать — пусто."""
-    if isinstance(ts, bool) or not isinstance(ts, (int, str)) or not str(ts).isdigit():
-        return ""
-    try:
-        return str(ctx.clock.moment(datetime.fromtimestamp(int(ts), tz=timezone.utc)))
-    except (OverflowError, OSError, ValueError):
-        return ""
 
 
 def riders(ctx: Ctx, slot: int, snap: Snapshot) -> None:

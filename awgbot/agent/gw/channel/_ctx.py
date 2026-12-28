@@ -48,6 +48,7 @@ class Live:
     tx: int = 0
     snap: dict[str, Json] | None = None          # последний снимок от монитора (тело без `rev`)
     snap_sent: dict[str, Json] | None = None     # отправленный в этой сессии
+    snap_clock: float = 0.0                      # стенные часы минус монотонные при его отправке, с
     rev: int = 0
     kick: threading.Event = field(default_factory=threading.Event)       # будит паузу цикла подключения
     stopping: bool = False

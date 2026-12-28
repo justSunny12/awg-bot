@@ -9,7 +9,8 @@
 шагом), затем верхние (`Rider.opened`:
 набор обновлений, резервная копия, переход). Порядок тот же, что у 4.2.0.
 
-Слова шлюза — по виду: проба `ping` — ответ `pong` самим каналом; ответ на вызов агента `ret` — самому каналу
+Каждое слово шлюза сначала меряет расхождение часов (`skew.py`), затем идёт по виду: проба `ping` — ответ `pong`
+самим каналом; ответ на вызов агента `ret` — самому каналу
 (`calls.py`); часть, назвавшая вид (`Words.kinds`; тело — с `ts`
 конверта), иначе верхний модуль семейства вида (`Rider.family`).
 Ответные слова уходят той же сессии сразу и по порядку. Незнакомый вид (и вид без исполнителя) — строка журнала раз на вид за сессию; обязательное поле не по форме — слово отброшено строкой
@@ -27,7 +28,7 @@ from awgbot.agent.slots._ports import Out, Words
 from awgbot.agent.slots.needs import Rider
 from awgbot.agent.slots.channel import line as line_state
 from awgbot.agent.slots.channel.calls import Calls
-from awgbot.agent.slots.channel import record
+from awgbot.agent.slots.channel import record, skew
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import Ended, Sess
 from awgbot.agent.slots.model import SlotId
@@ -125,6 +126,7 @@ def run(ctx: Ctx, reg: Registry, sess: Sess, hello: Message, role: Callable[[Ses
                 log.info("slots: слот %s снят, пока шлюз здоровался — закрываю", slot)
                 return
             sess.opened = True
+            skew.opened(ctx, sess)
             proto = hello.body.get("proto")
             log.info("slots: слот %s на связи (выпуск %s%s)", slot, sess.agent,
                      "" if proto == envelope.PROTO else f", конверт {proto!r} при своём {envelope.PROTO}")
@@ -190,6 +192,8 @@ def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Ride
             return
         if raw is None:
             continue
+        if not emit(ctx, sess, skew.heard(ctx, sess, raw)):
+            return
         msg = _parse(sess, raw)
         if msg is None:
             continue
@@ -216,8 +220,8 @@ def _loop(ctx: Ctx, sess: Sess, by_kind: Mapping[str, Words], ups: Sequence[Ride
 
 
 def stamped(msg: Message, raw: Mapping[str, Json]) -> Message:
-    """Слово части — с `ts` конверта в теле: момент отправки по часам шлюза (справочно — по нему считается
-    расхождение часов; у снимка это и есть его поле `ts`, как в 4.2.0). Разбор словаря поля конверта отбрасывает."""
+    """Слово части — с `ts` конверта в теле: момент отправки по часам шлюза (справочно; у снимка это и
+    есть его поле `ts`, как в 4.2.0). Разбор словаря поля конверта отбрасывает."""
     ts = raw.get("ts")
     if ts is None:
         return msg

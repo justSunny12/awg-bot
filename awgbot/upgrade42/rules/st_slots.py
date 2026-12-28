@@ -133,7 +133,6 @@ RULES: Final[dict[str, Rule]] = {
     "gwlink_i1_<N>": Rule("st_slots", _i1),
     "gwlink_snap_<N>": Rule("st_slots", snap, soft=True),
     "gwlink_snap_at_<N>": Rule("st_slots", as_moment, soft=True),
-    "gwlink_snap_ts_<N>": Rule("st_slots", as_moment, soft=True),
     "gwlink_seen_<N>": Rule("st_slots", as_moment, soft=True),
     "gwkeep_<N>": Rule("st_slots", keep, soft=True),
     "gwlink_lists_<N>": Rule("st_slots", ack, soft=True),
@@ -144,6 +143,8 @@ RULES: Final[dict[str, Rule]] = {
 LEFT: Final = frozenset({
     "gw_claim_nonces", "lanmap_text", "lanmap_error", "smb_tunnel_applied", "gw_drift_notified_<N>", "gw_token_push_<N>",
     "gwcfg_token_failed_told_<N>", "gw_bot_me_<N>", "gwcfg_uplink_declined_told_<N>", "gwcfg_ack_<N>",
+    # расхождение часов назовёт первое же приветствие шлюза
+    "gwlink_snap_ts_<N>",
     "gwlink_snap_rev_<N>", "gw_join_<N>", "gwlink_rekey_<N>", "gwlink_rekey_cancel_<N>", "gwlink_session_<N>",
     "gwlink_caps_<N>", "gwlink_error_<N>", "gwcfg_link_err_<N>", "gwcfg_uplink_err_<N>", "gwcfg_env_err_<N>",
     "gwcfg_hash_<N>", "gwcfg_backup_q_nudged_<N>", "gwlink_own_cap_<N>", "gwlink_ack_<N>", "gwlink_applied_<N>",
@@ -152,11 +153,11 @@ LEFT: Final = frozenset({
 
 
 def settled(puts: list[Put], fates: Fates) -> list[Put]:
-    """Моменты снимка без самого снимка ни о чём не говорят — вместе с ним и уходят."""
+    """Момент снимка без самого снимка ни о чём не говорит — вместе с ним и уходит."""
     have = {p.key for p in puts}
     out = []
     for p in puts:
-        about = re.fullmatch(r"(gwlink_snap_(?:at|ts)_)(\d+)", p.key)
+        about = re.fullmatch(r"(gwlink_snap_at_)(\d+)", p.key)
         if about and f"gwlink_snap_{about[2]}" not in have:
             fates.turn("moved", "unread", f"{about[1]}<N>")
         else:

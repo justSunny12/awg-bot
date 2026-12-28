@@ -11,8 +11,9 @@
 Соединение: слот — пара «на какой адрес пришли» и «каким ключом сошлась подпись». Адреса сторон /30 называют слот
 (строка) и заявку сопряжения; ключи — ключ канала заявки (`Pairing.key`) и ключ канала слота из шлюзовой стороны
 его линка (`link.slot_side`, читается заново на каждое соединение: после замены устройства номер тот же, ключ
-новый). Слот узнаётся по паре адресов соединения (адрес сервера и адрес шлюза в /30 линка, как в 4.2.0): адрес
-сервера линка слота при чужом адресе шлюза — не сессия, отказ `wrong_slot`. До первого слова шлюза сервер молчит;
+новый). Слот узнаётся по паре адресов соединения (адрес сервера и адрес шлюза в /30 линка, как в 4.2.0): шлюз
+слота на адресе линка другого слота — не сессия, отказ `wrong_slot` слоту этого шлюза (чей адрес слушали — ни при
+чём; живую сессию отказ не трогает); адрес шлюза ничей — отказа не пишется никому. До первого слова шлюза сервер молчит;
 нет его за `FIRST_LINE_S` по монотонным часам сборки — соединение закрыто, отказ `hello_timeout` (если живой сессии
 слота нет: живую сессию оно не трогает). Постоянная часть первого слова (`kinds.first`):
 - сошлось ключом заявки — сессия сопряжения (`join.py`); другая линия — `need_release` и заявке
@@ -42,7 +43,7 @@ from typing import Callable, Final
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.channel import inbound, join, line, record
+from awgbot.agent.slots.channel import inbound, join, line, record, skew
 from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel.registry import Registry
 from awgbot.agent.slots.channel.session import LINE_LIMIT, Sess
@@ -275,12 +276,12 @@ class Server:
 
     # ── соединение до первого слова ──────────────────────────────────────────
     def _where(self, local: str, peer: str) -> tuple[SlotRow | None, SlotRow | None, int | None]:
-        """(строка слота, строка слота с этим адресом сервера, но чужим адресом шлюза, номер заявки)."""
+        """(строка слота, строка слота этого шлюза, пришедшего на чужой адрес сервера, номер заявки)."""
         row = wrong = None
         for r in self._ctx.store.rows.all():
             srv, gw = link_hosts(r.link_cidr)
-            if srv == local:
-                if gw == peer:
+            if gw == peer:
+                if srv == local:
                     row = r
                 else:
                     wrong = r
@@ -331,7 +332,7 @@ class Server:
         ctx = self._ctx
         row, wrong, joined = self._where(conn.local, conn.peer)
         if row is None and joined is None:
-            if wrong is not None:
+            if wrong is not None and self._reg.live(wrong.id) is None:
                 record.fault(ctx, wrong.id, "wrong_slot")
             self._stranger_log(conn)
             conn.close()
@@ -352,6 +353,7 @@ class Server:
             log.info("slots: канал — слот %s не прислал первое слово", slot)
             conn.close()
             return
+        came = ctx.clock.now().timestamp()                # до чтения ключей: служба хоста может ответить не сразу
         ctx.live.channel_add(slot, rx=len(raw_line))
         tried: list[tuple[str, bytes]] = []
         jk = self._join_key(joined) if joined is not None else None
@@ -391,7 +393,7 @@ class Server:
                 conn.close()
                 return
             self._slot_first(Sess(slot=row.id, conn=conn, key=key, via=via, kind="slot", live=ctx.live,
-                                  last_in=envelope.seq_of(got)), row, got, first)
+                                  last_in=envelope.seq_of(got), ahead=skew.ahead(got, came)), row, got, first)
 
     def _barred(self, row: SlotRow) -> bool:
         try:

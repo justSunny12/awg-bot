@@ -43,6 +43,9 @@ class Sess:
     agent: str = ""                      # выпуск шлюза из приветствия
     line: str = ""                       # линия шлюза из приветствия
     opened: bool = False                 # обычная сессия записана, части и верхние знают о ней
+    ahead: int | None = None             # часы шлюза минус часы сервера по приветствию, с (`skew.py`)
+    skew: int = 0                        # то же, последнее записанное: с ним сверяется каждое слово
+    asked: float | None = None           # снимок ради расхождения попрошен и не пришёл (монотонные часы)
     role_sent: dict[str, Json] | None = None
     unknown: set[str] = field(default_factory=set)            # незнакомые виды, уже сказанные журналу
     closed: threading.Event = field(default_factory=threading.Event)

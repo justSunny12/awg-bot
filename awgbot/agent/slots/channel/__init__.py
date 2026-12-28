@@ -9,6 +9,7 @@
 - `inbound.py` — обычная сессия: открытие, порядок первых слов, раздача слов (`Words`, `Rider`), закрытие;
 - `join.py` — сессия сопряжения (`Pairing`); `line.py` — «голая карточка»; `deliver.py` — слово `role`; `facts.py`
   — канал чтением; `record.py` — записи о сессии в базе; `silent.py` — «шлюз молчит» и отбой, шаг такта живости;
+  `skew.py` — расхождение часов;
 - `calls.py` — вызов агента шлюза через сервер: слово `call` живой сессии слота, ожидание `ret`.
 
 **Как тест подаёт соединение слушателю.** Транспорт — аргумент сборки (`slots.build.build(…, transport=…)`, части —
@@ -35,10 +36,11 @@ import threading
 from typing import Callable, Final, Mapping
 
 from awgbot.agent.kernel.sched import Job, Task
+from awgbot.agent.kernel.scheddue import ClockWatch
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.channel import deliver, facts, record, silent
+from awgbot.agent.slots.channel import deliver, facts, record, silent, skew
 from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel.inbound import emit
 from awgbot.agent.slots.channel.registry import Registry
@@ -72,6 +74,8 @@ class Part:
         self._server: Final = Server(ctx, transport if transport is not None else Tcp(), self._reg, self._role_to,
                                      self._calls)
         self._silent: Final = silent.Watch(ctx)
+        self._clock: Final = ClockWatch(ctx.monotonic, lambda: ctx.clock.now().timestamp())
+        self._clock.step()                                # точка отсчёта — сборка, а не первый такт
         self._ticks = 0
 
     # ── чтения ───────────────────────────────────────────────────────────────
@@ -166,8 +170,8 @@ class Part:
 
     # ── такт живости ─────────────────────────────────────────────────────────
     def liveness(self) -> Moment | None:
-        """Порядок такта: состав слушателей → сессии → роли → каждый четвёртый такт, начиная с первого, молчание шлюзов
-        (`silent`) → каждый четвёртый такт сверка доставки
+        """Порядок такта: состав слушателей → сессии → роли → расхождение часов, если часы
+        сервера перевели → каждый четвёртый такт, начиная с первого, молчание шлюзов (`silent`) → каждый четвёртый такт сверка доставки
         (документ, затем фиды, службы соседей, свои списки) и «последний раз на связи». Сроки смены ключей и заявок
         и I1 — шаги над хостом, свой такт (`jobs.TERMS`). Сбой шага — строка журнала, следующие шаги идут."""
         p = self._ctx.parts
@@ -176,6 +180,7 @@ class Part:
         shakes = facts.Shakes(self._ctx)                  # одно чтение рукопожатия линка на такт
         self._step("сессии", lambda: self._sweep(shakes))
         self._step("роли", lambda: self.role(None))
+        self._step("расхождение часов", self._recheck)
         if (self._ticks - 1) % SILENT_EVERY == 0:         # первый такт процесса — уже суждение (отсчёт его)
             self._step("молчание шлюзов", lambda: self._silent.tick(self._reg.lives(), shakes))
         if self._ticks % DELIVER_EVERY == 0:
@@ -217,6 +222,12 @@ class Part:
             for sess in joins:
                 if sess.slot not in listen:
                     sess.close()
+
+    def _recheck(self) -> None:
+        """Часы сервера перевели — расхождение с каждым шлюзом другое, а шлюзы об этом не знают и молчат."""
+        if self._clock.step():
+            for sess in self._reg.lives().values():
+                emit(self._ctx, sess, skew.ask(self._ctx, sess))
 
     def _seen(self, shakes: facts.Shakes) -> None:
         c = self._ctx

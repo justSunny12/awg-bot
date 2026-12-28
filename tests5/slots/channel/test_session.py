@@ -206,7 +206,7 @@ def test_the_gateway_clock_is_not_checked_and_its_skew_shows_from_two_minutes(w,
     w.listen()
     off_gw = Gw(1, FakeClock(T0 + off), priv=gw.priv)
     conn, _ = w.session(1, off_gw)
-    conn.send(off_gw.snap())                           # расхождение — `ts` снимка против момента приёма (как 4.2.0)
+    conn.send(off_gw.snap())                           # расхождение — момент конверта против момента приёма
     assert _snapped(w)
     skew = w.slots.channel(1).clock_skew
     if want is None:

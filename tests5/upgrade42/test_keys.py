@@ -88,7 +88,7 @@ SAMPLES: dict[str, tuple[str, str, object]] = {
     "gwlink_snap_<N>": (j(SNAP), "st_slots", {
         **{k: v for k, v in SNAP.items() if k not in ("agent_bot", "adapters", "rsv", "quo")},
         "bundle": {k: v for k, v in SNAP["bundle"].items() if k != "gone"}, "cfg": {"gen": 3, "env": "a" * 16, "link": ""}}),
-    "gwlink_snap_at_<N>": ("2026-11-05T15:31:16.5", "st_slots", ISO), "gwlink_snap_ts_<N>": (ISO, "st_slots", ...),
+    "gwlink_snap_at_<N>": ("2026-11-05T15:31:16.5", "st_slots", ISO),
     "gwlink_seen_<N>": ("2026-11-05T12:31:16+00:00", "st_slots", ISO),
     "gwkeep_<N>": (j(KEEP), "st_slots", {
         "v": 1, "at": ISO, "got": ISO, "agent": "4.2.0", "dev": "pub", "traffic": KEEP["traffic"],
@@ -234,10 +234,10 @@ def test_what_comes_anew_is_dropped_and_counted(state, move_all, st, key, bad):
 
 
 def test_moments_of_a_snapshot_leave_with_it(state, move_all, st):
-    got = st(move_all(state({"gwlink_snap_1": "{", "gwlink_snap_at_1": ISO, "gwlink_snap_ts_1": ISO,
+    got = st(move_all(state({"gwlink_snap_1": "{", "gwlink_snap_at_1": ISO,
                              "gwlink_snap_2": j(SNAP), "gwlink_snap_at_2": ISO})))
     assert {k for _t, k in got if "snap" in k} == {"gwlink_snap_2", "gwlink_snap_at_2"}
-    assert (move_all.keys.count("moved"), move_all.keys.count("unread")) == (2, 3)
+    assert (move_all.keys.count("moved"), move_all.keys.count("unread")) == (2, 2)
 
 
 def test_a_key_of_the_other_role_stays_behind_and_is_counted(state, move_all, st):
