@@ -312,5 +312,5 @@ def synced(st: Stand, scene: Scene, part: Any, items: Mapping[str, str], ver: in
     scene.ru = {d for d, k in items.items() if k == "ru"}
 
 
-__all__ = ["ABSENT_PRINT", "EMPTY_PRINT", "GEN", "JOB_EDIT", "Scene", "handler", "own_set", "own_stand", "print_of", "refusal",
-           "restart", "server_now", "synced", "watch_tx"]
+__all__ = ["ABSENT_PRINT", "EMPTY_PRINT", "GEN", "JOB_EDIT", "JOB_FILL", "Scene", "handler", "own_set", "own_stand",
+           "print_of", "refusal", "restart", "server_now", "synced", "watch_tx"]

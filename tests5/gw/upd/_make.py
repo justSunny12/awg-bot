@@ -27,7 +27,6 @@
    `updates.installed().version` (`installed_as`); перезапуск — сборка заново над той же базой (`restart`).
 6. Отказ `apply` кодом `updates` (`fetch_failed`, `older`, …) уходит серверу кодом провода `UpdWhy`
    (`fetch_failed` → `fetch`).
-7. Поле `cause` состояния — по причине команды: `why: fleet` → `fleet`; догон (`catchup`) — `retry` или `final`.
 """
 from __future__ import annotations
 
@@ -69,9 +68,9 @@ def server_word(kind: str, body: Mapping[str, Any]) -> Mapping[str, Any]:
     return kinds.parse("server", {"t": kind, **body}).body                       # type: ignore[arg-type]
 
 
-def upd_word(uid: str = UPD_ID, target: str = TARGET, *, hold: bool = True, tries: int = 0,
+def upd_word(uid: str = UPD_ID, target: str = TARGET, *, hold: bool = True,
              why: str = "fleet", digest: str = DIGEST) -> Mapping[str, Any]:
-    return server_word("upd", {"id": uid, "target": target, "digest": digest, "hold": hold, "tries": tries,
+    return server_word("upd", {"id": uid, "target": target, "digest": digest, "hold": hold, "tries": 0,
                                "why": why})
 
 

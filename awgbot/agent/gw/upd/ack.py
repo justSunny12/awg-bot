@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from awgbot.agent.gw.upd.ctx import Ctx, log
-from awgbot.agent.gw.upd.model import RETRY_STEPS, AckState, Cause, State, Upd
+from awgbot.agent.gw.upd.model import AckState, State, Upd
 from awgbot.agent.gw.upd.store import Rec
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import Reason, UpdWhy, pack_reason
@@ -78,13 +78,6 @@ def current(ctx: Ctx, cmd: Rec) -> None:
         send(ctx, body(ctx, cmd, got))
 
 
-def cause_of(cmd: Rec) -> Cause:
-    if str(cmd.get("why") or "") != "catchup":
-        return "fleet"
-    tries = cmd.get("tries")
-    return "retry" if isinstance(tries, int) and tries < RETRY_STEPS else "final"
-
-
 def record(ctx: Ctx, cmd: Rec, state: AckState, why: Why | None = None, **extra: object) -> Rec:
     """Записать итог шага одной транзакцией, затем поставить ответ серверу. Ответ — после коммита: поток отправки канала
     читает очередь своим соединением и незакоммиченную строку не увидел бы до следующей сессии. Сбой между ними
@@ -111,11 +104,9 @@ def view(cmd: Rec) -> Upd:
     need = plain(cmd.get("k")) if code in ("older", "barrier", "no_step", "line") else ""
     gens = _generations(cmd) if code == "generation" else None
     rel_gen, gen = gens if gens is not None else (0, 0)
-    tries = cmd.get("tries")
     return Upd(state=state, target=plain(cmd.get("target"))[:VERSION_MAX], prev=plain(cmd.get("prev"))[:VERSION_MAX],
                why=why if why is not None else "", need=need[:VERSION_MAX], generation=gen, release_generation=rel_gen,
-               cause=cause_of(cmd),
-               tries=tries if isinstance(tries, int) and tries >= 0 else 0, detail=str(cmd.get("detail") or "")[:300])
+               detail=str(cmd.get("detail") or "")[:300])
 
 
 def _generations(cmd: Rec) -> tuple[int, int] | None:
@@ -132,5 +123,5 @@ _UPD: Final[tuple[UpdWhy, ...]] = ("busy", "rekey", "signature", "fetch", "insta
                                    "line", "not_release", "no_release", "meta", "barrier", "digest", "generation",
                                    "no_step", "not_applied", "revert", "silent", "unknown")
 
-__all__ = ["ACK_STATES", "ACTIVE", "STATES", "Why", "body", "cause_of", "current",
-           "installed", "plain", "record", "send", "tag", "view"]
+__all__ = ["ACK_STATES", "ACTIVE", "STATES", "Why", "body", "current", "installed",
+           "plain", "record", "send", "tag", "view"]

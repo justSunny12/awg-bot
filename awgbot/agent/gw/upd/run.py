@@ -324,7 +324,7 @@ def resume(ctx: Ctx, stop: threading.Event) -> None:
             if have == want:
                 ack.record(ctx, cur, "reverted")
             elif cur.get("why") == "back" and have and want and have < want:
-                # источник — снимок старше цели: шлюз вернулся ниже сервера, до цели его доведёт догон сервера
+                # источник — снимок старше цели: шлюз вернулся ниже сервера, до цели его доведёт следующий ход набора
                 ack.record(ctx, cur, "reverted", landed=ack.installed(ctx))
             else:
                 ack.record(ctx, cur, "revert_failed", Why("revert"))

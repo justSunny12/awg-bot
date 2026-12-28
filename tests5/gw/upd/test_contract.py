@@ -38,8 +38,6 @@ def test_terms_of_the_waits_are_the_contract_ones():
 def test_the_ack_states_are_the_states_of_the_wire_dictionary():
     assert tuple(get_args(upd_model.AckState)) == kinds.UPD_STATE
     assert set(get_args(upd_model.AckState)) <= set(get_args(upd_model.State))
-    assert set(get_args(upd_model.Cause)) == {"fleet", "retry", "final"}
-    assert kinds.UPD_WHY == ("fleet", "catchup")
 
 
 def test_only_forward_and_one_line_codes_and_no_newer_server_condition():
@@ -51,7 +49,7 @@ def test_only_forward_and_one_line_codes_and_no_newer_server_condition():
 
 def test_the_fields_of_the_command_read():
     assert [f.name for f in dataclasses.fields(upd_model.Upd)] == [
-        "state", "target", "prev", "why", "need", "generation", "release_generation", "cause", "tries", "detail"]
+        "state", "target", "prev", "why", "need", "generation", "release_generation", "detail"]
     got = upd_model.Upd(state="idle", target="", prev="")
     assert (got.generation, got.release_generation) == (0, 0)
 

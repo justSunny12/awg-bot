@@ -56,12 +56,13 @@ class Target:
 @dataclass(frozen=True)
 class ReleaseRef:
     """Выпуск для установки: где лежат архив и подпись, чем сверить архив, какое поколение
-    AmneziaWG он несёт (0 — не объявлено)."""
+    AmneziaWG он несёт (0 — не объявлено). `not_target` — снят или предварительный: ступенью вверх не служит."""
     tag: Tag
     asset_url: Url | None
     sha256: Sha256 | None
     sig_url: Url | None
     generation: Count
+    not_target: bool = False
 
 
 # ── своя установка ───────────────────────────────────────────────────────────

@@ -22,8 +22,6 @@ from awgbot.agent.wire.gwchan.reasons import Reason, pack_reason
 from awgbot.common.version import numbers
 from awgbot.proto.errors import ApiError
 
-TRIES_MAX = 9
-
 
 def upd_in(ctx: Ctx, body: Body) -> None:
     rid, target = str(body.get("id") or ""), str(body.get("target") or "")
@@ -41,11 +39,9 @@ def upd_in(ctx: Ctx, body: Body) -> None:
             refused["why"] = pack_reason("upd", Reason("busy", k=ack.tag(cur.get("target"))))
             ack.send(ctx, refused)
             return
-        tries = body.get("tries")
         cmd: Rec = {"id": rid, "target": ack.tag(target), "digest": str(body.get("digest") or "")[:64],
-               "why": "catchup" if body.get("why") == "catchup" else "fleet", "hold": bool(body.get("hold")),
-               "tries": min(max(tries, 0), TRIES_MAX) if isinstance(tries, int) and not isinstance(tries, bool) else 0,
-               "prev": ack.tag(ack.installed(ctx)), "step": "", "state": "checking", "at": str(ctx.clock.moment())}
+                    "why": "fleet", "hold": bool(body.get("hold")), "prev": ack.tag(ack.installed(ctx)), "step": "",
+                    "state": "checking", "at": str(ctx.clock.moment())}
         with ctx.store.tx():
             ctx.store.put(cmd)
     log.info("набор: команда сервера%s — обновиться до %s", _server(ctx), cmd["target"])
@@ -92,8 +88,8 @@ def revert_in(ctx: Ctx, body: Body) -> None:
                 ack.send(ctx, busy)
                 return
             have = ack.tag(ack.installed(ctx))
-            cmd = {"id": rid, "target": have, "digest": "", "why": "back", "hold": False, "tries": 0, "prev": have,
-                   "step": "", "state": "idle", "at": str(ctx.clock.moment())}
+            cmd = {"id": rid, "target": have, "digest": "", "why": "back", "hold": False, "prev": have, "step": "",
+                   "state": "idle", "at": str(ctx.clock.moment())}
         if cmd.get("state") in ("reverting", "reverted", "revert_failed") and cmd.get("revert_to") == to:
             ack.current(ctx, cmd)                         # повтор той же команды отката — второго не запускать
             return

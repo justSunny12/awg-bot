@@ -27,7 +27,7 @@ log = logging.getLogger("awgbot.agent.sshaccess")
 
 
 class Drift:
-    def __init__(self, *, ops: SshAccess, host: Host, firewall: firewall_api.Inbound, store: Store,
+    def __init__(self, *, ops: SshAccess, host: Host, firewall: firewall_api.Api, store: Store,
                  events: Emitter) -> None:
         self._ops: Final = ops
         self._host: Final = host

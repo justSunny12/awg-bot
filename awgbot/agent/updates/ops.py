@@ -35,7 +35,7 @@ def _ref(r: object) -> ReleaseRef:
     from awgbot.agent.updates.github.release import Release
     assert isinstance(r, Release)
     return ReleaseRef(tag=r.tag, asset_url=r.asset_url, sha256=r.sha256, sig_url=r.sig_url,
-                      generation=r.awg_generation())
+                      generation=r.awg_generation(), not_target=r.not_target)
 
 
 class Updates:

@@ -69,7 +69,7 @@ def busy() -> ApiError:
 
 
 class Change:
-    def __init__(self, *, host: Host, firewall: firewall_api.Inbound, store: Store, events: Emitter, timer: Timer,
+    def __init__(self, *, host: Host, firewall: firewall_api.Api, store: Store, events: Emitter, timer: Timer,
                  clock: Clock) -> None:
         self._host: Final = host
         self._fw: Final = firewall

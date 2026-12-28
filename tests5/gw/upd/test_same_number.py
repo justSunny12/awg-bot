@@ -24,7 +24,7 @@ def _put(w, state: str, reason: str = "") -> dict:
     """Запись команды UPD_ID к TARGET в состоянии `state`."""
     store = _store(w)
     with store.tx():
-        store.put({"id": UPD_ID, "target": TARGET, "digest": "", "why": "fleet", "hold": True, "tries": 0,
+        store.put({"id": UPD_ID, "target": TARGET, "digest": "", "why": "fleet", "hold": True,
                    "prev": "v" + STAND, "step": TARGET, "state": state, "reason": reason, "proc": "", "at": ""})
     return store.cmd()
 

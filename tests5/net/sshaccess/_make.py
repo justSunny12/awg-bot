@@ -7,8 +7,7 @@
 `job.wait` (задание `sshdport`).
 
 Догадки (на стыке правится только этот файл):
-- `sshaccess/build.py::build(base, *, host, firewall) -> Built[Api]`; `firewall` — договор `firewall.api.Inbound`
-  (половина «вход», её зовёт модуль);
+- `sshaccess/build.py::build(base, *, host, firewall) -> Built[Api]`; `firewall` — договор `firewall.api.Api`;
 - сторона хоста — `sshaccess._host.core.Core(host_client)`;
 - исполнение порта `firewall.Sshd` — `sshaccess/serves.py::Sshd(sshaccess_api)` (конструктор берёт исполнителя
   `Api` модуля, как у прочих `serves.py` области);
@@ -69,7 +68,7 @@ class Scene:
         h.answer_with("job.running", self._logged("job.running", self._running))
         h.answer_with("job.wait", self._logged("job.wait", self._wait))
         h.answer_with("host.port_put_result", self._logged("host.port_put_result", self._result))
-        self.firewall = fake(firewall_api.Inbound)
+        self.firewall = fake(firewall_api.Api)
         self.firewall.answer_with("filter", self._filter)
         self.firewall.answer_with("enabled", lambda: self.filter_on)
         self.firewall.answer_with("ssh_port_put", self._logged("firewall.ssh_port_put", self._port_put))

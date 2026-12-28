@@ -33,7 +33,7 @@ def owner_of(got: HostOwner, effective: Sequence[int] | None) -> SshdOwner:
 
 
 class SshAccess:
-    def __init__(self, *, host: Host, firewall: firewall_api.Inbound, change: Change) -> None:
+    def __init__(self, *, host: Host, firewall: firewall_api.Api, change: Change) -> None:
         self._host: Final = host
         self._fw: Final = firewall
         self._change: Final = change

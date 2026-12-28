@@ -8,7 +8,7 @@
   `sshd_owner`, `port_busy`, запуск `sshd_port_put`, ожидание задания до `PORT_PUT_S` и
   `port_put_result`, `job.running`; у `Core` есть `monotonic` — часы срока ожидания задания; тестам — по
   протоколу `_host.Host`);
-- `firewall` — половина договора `firewall.Inbound`: порт таблицы (`filter().ssh_port`), включён ли
+- `firewall` — договор `firewall` сервера: порт таблицы (`filter().ssh_port`), включён ли
   фильтр (`enabled`), смена порта таблицы (`ssh_port_put`).
 
 Модуль объявляет ядру: такт `sshaccess.drift` (период `monitor`, будится коммитом и правкой настроек
@@ -42,7 +42,7 @@ NAME = MODULE
 DRIFT_JOB = "sshaccess.drift"
 
 
-def build(base: Base, *, host: Host, firewall: firewall_api.Inbound) -> Built[Api]:
+def build(base: Base, *, host: Host, firewall: firewall_api.Api) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     change = Change(host=host, firewall=firewall, store=store, events=base.events, timer=base.timer,
                     clock=base.clock)

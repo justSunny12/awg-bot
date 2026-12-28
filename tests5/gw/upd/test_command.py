@@ -9,9 +9,12 @@
 """
 from __future__ import annotations
 
+import pytest
+
+from awgbot.agent.gw.upd.store import Store
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates.model import Gate
-from awgbot.agent.wire.gwchan import reasons
+from awgbot.agent.wire.gwchan import kinds, reasons
 from awgbot.proto.errors import HostRefusal
 
 from ._make import STAND, TARGET, TARGET_V, UPD_ID, UPD_ID2, bare, upd_word
@@ -43,7 +46,16 @@ def test_a_fresh_command_is_accepted_with_its_target_and_the_previous_version(w)
     assert w.scene.acks() == [(UPD_ID, "accepted", "")], "сервер не узнал, что команда принята"
     got = w.p.api.state()
     assert got.state in ("checking", "accepted", "applying")
-    assert (bare(got.target), bare(got.prev), got.cause, got.why) == (TARGET_V, STAND, "fleet", "")
+    assert (bare(got.target), bare(got.prev), got.why) == (TARGET_V, STAND, "")
+
+
+@pytest.mark.parametrize("why", kinds.UPD_WHY)
+def test_every_command_of_the_dictionary_is_a_step_of_the_run(w, why):
+    """Чем бы сервер ни назвал команду, шлюз ведёт её одинаково — как шаг хода набора."""
+    w.p.word("upd", upd_word(why=why))
+    assert w.p.until(lambda: bool(w.scene.applies()))
+    assert w.scene.acks() == [(UPD_ID, "accepted", "")]
+    assert Store(w.st.kernel, clock=w.st.base.clock).cmd()["why"] == "fleet"
 
 
 def test_the_ack_names_the_installed_version(w):

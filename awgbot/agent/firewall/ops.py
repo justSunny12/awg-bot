@@ -180,25 +180,6 @@ class Firewall:
         self._touch(moved=False)
         return Removed(allow=rest, applied=applied)
 
-    def ssh_port_put(self, port: Port, settled: bool = False) -> Port:
-        if not 1 <= int(port) <= 65535:
-            raise failed(PORT, port=int(port))
-        c = self._core
-        old = Port(c.ssh_port())
-        if int(port) == int(old):
-            return old
-        c.put(ssh_port=int(port))
-        try:
-            self._put()
-        except BaseException:
-            # `settled` — sshd на этом порту (прочитано или так сказал итог задания): настройка остаётся им, таблицу
-            # доведёт сверка. Без него шаг вперёд не встал — ничего не изменилось. Догадки по фактам здесь нет:
-            # при лежащей службе хоста она превращала «не узнал» в «sshd там нет»
-            if not settled:
-                c.put(ssh_port=int(old))
-            raise
-        return old
-
     # ── Table: чтение ────────────────────────────────────────────────────────
     def table(self) -> HostTable:
         c = self._core
@@ -220,5 +201,25 @@ class Firewall:
         if not self._core.host.put(spec).changed:
             return "ok"
         return "applied" if spec.filter else "nat"
+
+    def ssh_port_put(self, port: Port, settled: bool = False) -> Port:
+        if not 1 <= int(port) <= 65535:
+            raise failed(PORT, port=int(port))
+        c = self._core
+        old = Port(c.ssh_port())
+        if int(port) == int(old):
+            return old
+        c.put(ssh_port=int(port))
+        try:
+            self._put()
+        except BaseException:
+            # `settled` — sshd на этом порту (прочитано или так сказал итог задания): настройка остаётся им, таблицу
+            # доведёт сверка. Без него шаг вперёд не встал — ничего не изменилось. Догадки по фактам здесь нет:
+            # при лежащей службе хоста она превращала «не узнал» в «sshd там нет»
+            if not settled:
+                c.put(ssh_port=int(old))
+            raise
+        return old
+
 
 __all__ = ["Firewall", "checked"]

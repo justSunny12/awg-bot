@@ -151,25 +151,5 @@ class Entry:
             applied = sets.sync(c, c.host.local(), c.around())
         return Removed(allow=left, applied=applied)
 
-    # ── порт таблицы ─────────────────────────────────────────────────────────
-    def ssh_port_put(self, port: Port, settled: bool = False) -> Port:
-        c = self._ctx
-        with c.lock:
-            old = table_port(c.host.local())
-            if int(port) == old:
-                return Port(old)
-            c.host.local_put(GwLocal(ssh_port=Port(int(port))))
-            try:
-                got = c.reassert("ssh_port")
-            except (HostRefused, ApiError):
-                if not settled:                    # sshd на названном порту — файл остаётся им
-                    c.host.local_put(GwLocal(ssh_port=Port(old)))
-                raise
-            if got.state != "done":
-                if not settled:
-                    c.host.local_put(GwLocal(ssh_port=Port(old)))
-                raise reassert_refusal(got)
-            return Port(old)
-
 
 __all__ = ["Entry", "checked"]

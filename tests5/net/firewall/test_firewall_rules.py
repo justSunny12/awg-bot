@@ -19,11 +19,11 @@ INBOUND = {
     "disable": Want("act", ADMINS, ON_HOST),
     "allow_add": Want("act", ADMINS, ON_HOST),
     "allow_remove": Want("act", ADMINS, ON_HOST),
-    "ssh_port_put": Want("act"),
 }
 TABLE = {
     "table": Want("read", ADMINS),
     "sync": Want("act", ADMINS, TERMINAL),
+    "ssh_port_put": Want("act"),
 }
 
 

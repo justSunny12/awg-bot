@@ -4,8 +4,9 @@
 шлюз возвращается только по слову сервера `upd_revert`), свежий список выпусков (`updates.check`, GitHub), сборка из
 выпуска, выпуск есть и его метаданные прочитаны, та же линия выпусков, не за пропущенным выпуском, digest архива
 совпал с названным сервером, поколение AmneziaWG не ниже своего; ступень — сама цель, а если на неё ставится только
-с минимума (`requires`) — ступень своей линии к ней (`updates.pick`, не выше цели) или сам минимум. Условий «нужен
-сервер новее» и «нужен шлюз новее» нет: внутри линии выпуски совместимы.
+с минимума (`requires`) — ступень своей линии к ней (`updates.pick`, ниже цели) или сам минимум (на него не встать
+без его минимума — тот, и так по цепочке). Снятый и предварительный выпуск — не ступень. Условий «нужен сервер новее»
+и «нужен шлюз новее» нет: внутри линии выпуски совместимы.
 
 Почему на выпуск не встать, говорит `updates.gate`; выпуск без прочитанных метаданных он называет «другой линией»
 без линии (линии без метаданных не узнать) — это причина `meta` (у промежуточного выпуска — `barrier`).
@@ -110,15 +111,24 @@ def plan(ctx: Ctx, cmd: Rec) -> Plan:
 def _ladder(ctx: Ctx, rels: list[ReleaseRef], inst: tuple[int, ...], want: tuple[int, ...],
             need: str) -> ReleaseRef | None:
     """Ступень к цели, на которую ставится только с минимума `need`: ступень своей линии по списку (с цепочкой
-    минимумов), если она не выше цели; иначе — сам минимум, если на него встать можно."""
+    минимумов), если она ниже цели; иначе — сам минимум. Ступень линии ищется к новейшему выпуску, и выпуск выше цели
+    со своим недостижимым минимумом уводит её мимо цели — тогда цепочку минимумов вниз проходим сами: каждый
+    следующий ниже прежнего и выше стоящего."""
     u = ctx.updates
     picked = u.pick()
     if picked is not None and inst < numbers(picked.tag) < want and u.gate(picked.tag) is None:
         return picked
-    floor = numbers(need)
-    direct = next((r for r in rels if floor and numbers(r.tag) == floor), None)
-    if direct is not None and inst < floor < want and u.gate(direct.tag) is None:
-        return direct
+    top, floor = want, numbers(need)
+    while inst < floor < top:
+        direct = next((r for r in rels if numbers(r.tag) == floor), None)
+        if direct is None or direct.not_target:
+            return None
+        g = u.gate(direct.tag)
+        if g is None:
+            return direct
+        if g.why != "requires":
+            return None
+        top, floor = floor, numbers(g.need)
     return None
 
 
