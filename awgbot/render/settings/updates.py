@@ -12,7 +12,7 @@ from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import TEXT_MAX
 from awgbot.render.textfmt.base import _e
 from awgbot.render.units import plural_ru
-from awgbot.render.updates import changelog_lines, changelog_link
+from awgbot.render.updates import changelog_lines, changelog_link, changelog_title
 from awgbot.render.words import esc_q, ver
 
 NOTIFY: Final = "🔔 Уведомлять"
@@ -122,10 +122,6 @@ def visible(page: str) -> int:
     return len(html.unescape(_TAG.sub("", page)))
 
 
-def _title(tag: str) -> str:
-    return f"{_v(tag)} — список изменений"
-
-
 def _listed(body: str, tag: str, repo: str, taken: int) -> list[str]:
     return changelog_lines(body, TEXT_MAX - taken - _ROOM, tag, repo) or [changelog_link(tag, repo)]
 
@@ -133,14 +129,14 @@ def _listed(body: str, tag: str, repo: str, taken: int) -> list[str]:
 def release(body: str, tag: str, repo: str, taken: int) -> str:
     """Список изменений доступного выпуска — раскрыт и целиком: за ним сюда и пришли; длину держит предел сообщения
     (`taken`, как у `changes`)."""
-    return rich.fold(_title(tag), rich.para(*_listed(body, tag, repo, taken)), opened=True)
+    return rich.fold(changelog_title(tag), rich.para(*_listed(body, tag, repo, taken)), opened=True)
 
 
 def changes(body: str, tag: str, repo: str, taken: int) -> str:
     """Список изменений раскрываемым блоком, обрезанный так, чтобы весь экран (`taken` — видимые знаки остального)
     влез в предел сообщения; у выпуска списка нет — ссылка на страницу выпуска. Внутри — раскрываемая цитата: длинный
     список не растягивает раскрытый блок на несколько экранов."""
-    return rich.fold(_title(tag), rich.quote(*_listed(body, tag, repo, taken), more=True))
+    return rich.fold(changelog_title(tag), rich.quote(*_listed(body, tag, repo, taken), more=True))
 
 
 # ── срок проверки ────────────────────────────────────────────────────────────

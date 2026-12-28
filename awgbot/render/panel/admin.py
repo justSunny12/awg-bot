@@ -40,7 +40,6 @@ WHO_HAS_RF: Final = "👥 Кому доступен"
 RF_PARAMS: Final = "⚙️ Параметры"
 EXTEND: Final = "продлить"
 SWITCH: Final = "переключить"
-UPDATE: Final = "обновить"
 LINK: Final = "ссылка"
 QR: Final = "QR"
 FILE: Final = "файл"
@@ -266,15 +265,14 @@ def migration_facts(p: tuple[int, int, int, int, int, int] | None) -> list[tuple
     return [("🚚 Переезд", rich.go(links.MIGRATION, _of_profiles(p[0], p[1]) if p[1] else migration_counts(p)))]
 
 
-def tail_facts(t: Tail, update: str) -> list[tuple[str, str]]:
-    """Временные строки: ход набора — дверью в обновления, иначе доступная версия — дверью в её список изменений со
-    словом-кнопкой `update`; переезд."""
+def tail_facts(t: Tail) -> list[tuple[str, str]]:
+    """Временные строки: ход набора — дверью в обновления, иначе доступный выпуск — дверью на его экран; переезд."""
     rows = []
     if t.run is not None:
         tag, n, total = t.run
         rows.append((f"🟡 Обновление до {_e(ver(tag))}", rich.go(links.UPD, f"{n} из {total}")))
     elif t.available:
-        rows.append((f"⬆️ Доступна {rich.go(links.CHANGES, ver(t.available))}", update))
+        rows.append(("⬆️ Доступна версия", rich.go(links.CHANGES, ver(t.available))))
     return rows + migration_facts(t.migration)
 
 
@@ -285,6 +283,6 @@ def refreshed(clock: Clock, at: Moment | None) -> str:
 
 __all__ = ["ADD_PROFILE", "ALL_DEVICES", "ALL_PROFILES", "BROADCAST", "EXTEND", "FILE", "GATEWAYS", "Gateways", "Gw",
            "HOST_UNKNOWN", "LINK", "MY_DEVICES", "MY_RF", "Metrics", "PROFILES", "QR", "REFRESHING", "RF_PARAMS",
-           "RF_ROW", "Reserve", "Rf", "SETTINGS", "SWITCH", "Soon", "Tail", "Traffic", "UPDATE", "WHO_HAS_RF",
+           "RF_ROW", "Reserve", "Rf", "SETTINGS", "SWITCH", "Soon", "Tail", "Traffic", "WHO_HAS_RF",
            "gateway_facts", "host_head", "metrics_para", "migration_counts", "migration_facts", "mine_fold",
            "profiles_fold", "refreshed", "rf_fold", "rf_state", "tail_facts", "traffic_facts"]

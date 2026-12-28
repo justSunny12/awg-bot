@@ -19,11 +19,10 @@ from awgbot.render.fleet import WHO
 from awgbot.render.hosts import returned
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import clip
-from awgbot.render.updates import AGENT_JOURNAL, LOST, changelog_lines
+from awgbot.render.updates import AGENT_JOURNAL, LOST, changelog_lines, changelog_title
 from awgbot.render.words import OS_SHOWN, esc_q, ver
 
 GATEWAY: Final = "🛰"
-CHANGES: Final = "📋 Что нового"
 BEGAN: Final = "Причина отката — "
 # видимого текста на сообщение: запас до 4096 — на расхождение счёта (эмодзи вне BMP — две единицы) и на кнопки итога
 BUDGET: Final = 3500
@@ -135,7 +134,7 @@ def done(tag: str, server: bool, names: Sequence[str], body: str, repo: str) -> 
     if not str(body or "").strip():
         return text
     budget = BUDGET - seen(text) - _ROOM
-    return text + rich.fold(CHANGES, rich.para(*changelog_lines(body, budget, tag, repo)))
+    return text + rich.fold(changelog_title(tag), rich.para(*changelog_lines(body, budget, tag, repo)))
 
 
 def _stay(s: Stay, details: bool, *, inner: bool) -> list[str]:
@@ -175,5 +174,5 @@ def failed_back(stayed: Sequence[Stay], back: str, prev: str, absent: Sequence[s
     return _fit(make, len(stayed) + len(gone))
 
 
-__all__ = ["BEGAN", "BUDGET", "CHANGES", "GATEWAY", "Host", "Stay", "cancelled", "done", "door", "failed_back", "going",
+__all__ = ["BEGAN", "BUDGET", "GATEWAY", "Host", "Stay", "cancelled", "done", "door", "failed_back", "going",
            "gw_label", "more", "seen", "undoing"]

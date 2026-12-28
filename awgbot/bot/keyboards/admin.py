@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import AdminSelfCB, BroadcastCB, ClientCB, DeviceCB, GwSlotCB, Menu, RoutingCB, SetCB, UpdateCB
+from awgbot.bot.callbacks import AdminSelfCB, BroadcastCB, ClientCB, DeviceCB, GwSlotCB, Menu, RoutingCB, SetCB
 from awgbot.bot.keyboards import issue
 from awgbot.bot.keyboards.devices.terms import FROM_MAIN as ADD_DEVICE
 from awgbot.bot.keyboards.profiles.extend import FROM_MAIN
@@ -43,8 +43,4 @@ def mine_row(*, more: bool, rf_profile: int | None) -> str:
                   None if rf_profile is None else (words.MY_RF, RoutingCB(action="panel", ref=rf_profile)))
 
 
-def update(tag: str) -> str:
-    return ui.word(words.UPDATE, UpdateCB(action="install", tag=tag))
-
-
-__all__ = ["extend", "issue_words", "mine_row", "profiles_row", "rf_row", "switch", "update"]
+__all__ = ["extend", "issue_words", "mine_row", "profiles_row", "rf_row", "switch"]

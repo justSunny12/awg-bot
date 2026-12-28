@@ -34,7 +34,7 @@ from awgbot.render import links
 from awgbot.render import running as page
 from awgbot.render.fleet import why_words
 from awgbot.render.textfmt import rich
-from awgbot.render.updates import AGENT_JOURNAL, LOST
+from awgbot.render.updates import AGENT_JOURNAL, LOST, changelog_title
 from tests5.bot._agent import until
 from tests5.bot.events._kit import event
 from tests5.bot.fleet.test_hosts import NEW, OLD, RUN, gw, plan, run, step
@@ -184,7 +184,7 @@ async def test_done_names_only_those_it_updated(sockdir, world):
         head = re.search(r"<p>(.*?)</p>", shown)
         assert head is not None and gate(1) in head[1] and "сервер AWG" not in head[1]
         assert gate(2) not in shown
-        assert page.CHANGES in shown and "github.com/example/fork/releases/tag/" in shown
+        assert changelog_title(NEW) in shown and "github.com/example/fork/releases/tag/" in shown
         assert page.seen(shown) <= page.BUDGET
         assert [dict(c) for c in h.settings.calls_of("get")] == [{"keys": ["updates.repo"]}]
         assert h.s.tg.sent[-1].reply_markup == MENU, "кнопки итога — таблицы действий строки"
@@ -196,7 +196,7 @@ async def test_done_without_the_run_target_changes_shows_no_list(sockdir, world)
     async with stand(sockdir, served=SERVED) as h:
         _wire(h, world)
         await _deliver(h, "done")
-        assert page.CHANGES not in bodies(h.s)[-1]
+        assert changelog_title(NEW) not in bodies(h.s)[-1]
 
 
 async def test_rolled_back_shows_the_table_and_keeps_the_buttons(sockdir, world):

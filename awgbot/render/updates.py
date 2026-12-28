@@ -39,6 +39,11 @@ def release_url(tag: str, repo: str = "") -> str:
     return f"https://github.com/{repo or REPO}/releases/tag/{tag}"
 
 
+def changelog_title(tag: str) -> str:
+    """Заголовок раскрываемого блока со списком изменений — один на все экраны."""
+    return f"{esc_q(ver(tag))} — список изменений"
+
+
 def changelog_link(tag: str = "", repo: str = "") -> str:
     """Хвост обрезанного списка изменений — ссылка на страницу релиза; без
     тега — на журнал целиком."""

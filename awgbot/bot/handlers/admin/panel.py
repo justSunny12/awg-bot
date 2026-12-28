@@ -195,7 +195,7 @@ async def render(*, who: Who, link: Link, clock: Clock, state: FSMContext | None
                             soon=[(p, kb.extend(p.profile)) for p in soon], actions=kb.profiles_row()),
         mine,
         rich.facts([*words.traffic_facts(clock, t),
-                    *words.tail_facts(tail, kb.update(tail.available) if tail.available else "")]),
+                    *words.tail_facts(tail)]),
         words.refreshed(clock, None if res is None else res.at)])
     under = bar(ADMIN, "home", gateways=gateways, at_root=True)
     assert under is not None
