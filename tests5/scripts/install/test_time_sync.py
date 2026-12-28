@@ -116,6 +116,25 @@ def test_a_synchronized_host_is_left_alone_silently(tmp_path, ntp, can):
     assert _Host(tmp_path, sync="yes", ntp=ntp, can=can, omv=True, packages={"chrony": "installed"}).run() == ([], [])
 
 
+def test_a_service_turned_off_a_while_ago_is_turned_on_though_the_clock_is_still_called_synchronized(tmp_path):
+    """Ядро снимает признак сверки часами позже: молчание оставило бы хост без службы времени."""
+    said, calls = _Host(tmp_path, sync="yes", ntp="no", can="yes").run()
+    _one(said, "OK", "включил")
+    assert calls == ["timedatectl set-ntp true"], calls
+
+
+@pytest.mark.parametrize("kw", [{"active": ("ntpd.service",)}, {"virt": "lxc"}], ids=["own-program", "container"])
+def test_a_synchronized_clock_kept_by_someone_else_is_left_alone_silently(tmp_path, kw):
+    assert _Host(tmp_path, sync="yes", ntp="no", can="yes", **kw).run() == ([], [])
+
+
+@pytest.mark.parametrize("program", ["systemctl", "systemd-detect-virt"])
+def test_a_synchronized_clock_with_an_unread_neighbour_is_no_warning(tmp_path, program):
+    host = _Host(tmp_path, sync="yes", ntp="no", can="yes")
+    host.drop(program)
+    assert host.run() == ([], [])
+
+
 @pytest.mark.parametrize("can", ["yes", "no"])
 def test_a_container_is_left_alone_silently(tmp_path, can):
     assert _Host(tmp_path, can=can, virt="lxc").run() == ([], [])

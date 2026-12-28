@@ -226,6 +226,7 @@ u42_packages() {  # что 5.0.0 нужно от системы — сейчас
     ensure_venv_ready
     ensure_resolver_sets
     ensure_fw_tools "$U42_ROLE"
+    ensure_time_sync                    # прежняя версия за часами не следила; 4.2.0 ещё работает — ждать не страшно
     command -v dnsmasq >/dev/null 2>&1 && return 0
     log "ставлю dnsmasq-base (резолвер)…"
     apt-get update -q -o DPkg::Lock::Timeout=120 >/dev/null || true

@@ -18,11 +18,12 @@ TIME_OMV_CONFIG="/etc/openmediavault/config.xml"        # база OMV: есть
 TIME_PACKAGES="chrony ntp ntpsec openntpd"              # иные программы времени: пакеты…
 TIME_UNITS="chrony.service chronyd.service ntp.service ntpd.service ntpsec.service openntpd.service"   # …и их юниты
 # Потолки, с: чтение (timedated может подниматься по запросу), включение службы, списки пакетов, загрузка
-# пакета и его установка — последние две дольше ожидания замка dpkg (120 с)
+# пакета и его установка. Списки и загрузка — недолго: при обновлении части уже остановлены, а пакет мал;
+# установка — дольше ожидания замка dpkg (120 с)
 TIME_READ_S=10
 TIME_SET_S=30
-TIME_LISTS_S=120
-TIME_FETCH_S=180
+TIME_LISTS_S=60
+TIME_FETCH_S=60
 TIME_APT_S=300
 TIME_WAIT_N=5                           # сколько раз, по разу в секунду, спросить о сверке после включения
 
@@ -104,13 +105,18 @@ ensure_time_sync() {  # часы хоста сверяются — молча; �
     unread="не узнать, сверяются ли часы хоста, — ничего не меняю. Проверь: timedatectl (README, §2 «Время хоста»)"
     pending="часы ещё не сверились. Обычно это проходит само за минуту; не прошло — проверь, что наружу открыт UDP 123"
     read -r sync ntp can <<<"$(time_facts)"
-    [[ "$sync" != "yes" ]] || return 0
+    # «Сверены» ядро говорит ещё часами после того, как службу выключили: включаемая, но выключенная — смотрим дальше
+    [[ "$sync" != "yes" || "$ntp $can" == "no yes" ]] || return 0
     time_container || rc=$?
     [[ "$rc" -ne 0 ]] || return 0
-    if [[ "$rc" -ne 1 || "$sync $ntp $can" == *-* ]]; then warn "$unread"; return 0; fi
+    if [[ "$rc" -ne 1 || "$sync $ntp $can" == *-* ]]; then
+        [[ "$sync" == "yes" ]] || warn "$unread"
+        return 0
+    fi
     # после загрузки хоста — обычный вид: служба работает, ответа серверов времени ещё не было
     if [[ "$ntp" == "yes" ]]; then ok "служба времени хоста включена, $pending"; return 0; fi
     rc=0; time_other_runs || rc=$?
+    [[ "$sync" != "yes" || "$rc" -eq 1 ]] || return 0          # часы верны, и ведёт их иная программа — или не узнать
     case "$rc" in
         0) ok "служба времени хоста включена, $pending"; return 0 ;;
         1) ;;

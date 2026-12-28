@@ -59,7 +59,7 @@ SELF_DIR="{src}"; PYBIN="{bin}/python3.12"
 log() {{ echo "LOG $*"; }}; die() {{ echo "DIE $*"; exit 1; }}; require_root() {{ :; }}
 tty_here() {{ [[ ! -e "{state}/no-tty" ]]; }}
 confirm() {{ echo "ASK $1"; echo ask >> "{state}/steps"; [[ -e "{state}/yes" ]]; }}
-for f in ensure_python ensure_venv_ready ensure_resolver_sets; do eval "$f() {{ echo $f >> '{state}/needs'; }}"; done
+for f in ensure_python ensure_venv_ready ensure_resolver_sets ensure_time_sync; do eval "$f() {{ echo $f >> '{state}/needs'; }}"; done
 ensure_fw_tools() {{ echo "ensure_fw_tools $1" >> "{state}/needs"; [[ ! -e "{state}/no-nft" ]] || die "no nft"; }}
 {venv_path_ok}
 . "{lib}/upgrade42.sh"
@@ -219,6 +219,7 @@ def test_a_gateway_has_no_copy_to_make(tmp_path):
     rc, out = box.run()
     assert rc == 0 and "backup" not in box.read("steps") and not box.at("/var/backups").exists(), out
     assert "ensure_fw_tools gateway" in box.read("needs") and "Резервная копия" not in out
+    assert "ensure_time_sync" in box.read("needs"), "перенесённый хост остался бы без проверки часов"
 
 
 @pytest.mark.parametrize("step", ["inspect", "move", "verify"])
