@@ -131,7 +131,7 @@ async def test_a_number_above_the_profile_asks_again_under_the_live_dialog(tmp_p
         await _capped(s)
         s.bot.tg.calls.clear()
         await say(s, "50")
-        assert bodies(s)[-1].partition(rich.HR)[2].startswith(rich.para(fail(creation.over(30 * G)))) and int((await usage(s, 3)).limit) == 0
+        assert rich.split(bodies(s)[-1])[1].startswith(rich.para(fail(creation.over(30 * G)))) and int((await usage(s, 3)).limit) == 0
         await say(s, "20")
         assert int((await usage(s, 3)).limit) == 20 * G
 

@@ -334,11 +334,12 @@ def _closed(html: str) -> str:
 
 def layer_lines(html: str, before: str | None) -> list[str]:
     """Слой строками эталона: хозяин — именем, если над чертой то же, что стояло (`before`), иначе — весь."""
-    host, _, layer = html.partition(rich.HR)
-    if before is None or _closed(before.partition(rich.HR)[0]) != _closed(host):
+    host, layer, inside = rich.split(html)
+    if before is None or _closed(rich.split(before)[0]) != _closed(host):
         return page_lines(html)
     opened = [re.sub(r"<[^>]+>", "", name) for name in _FOLD_OPEN.findall(host)]
-    return [OVER + host_name(host) + (f" · раскрыто: {'; '.join(opened)}" if opened else ""), *page_lines(layer)]
+    return [OVER + host_name(host) + (f" · раскрыто: {'; '.join(opened)}" if opened else "")
+            + (f" · слой в блоке «{inside}»" if inside else ""), *page_lines(layer)]
 
 
 def body_lines(c: Call) -> list[str]:

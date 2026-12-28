@@ -227,6 +227,26 @@ def layered(host: str, *layer: str) -> str:
     return host + HR + "".join(layer)
 
 
+def split(html: str) -> tuple[str, str, str]:
+    """(хозяин, слой, имя раскрываемого блока хозяина, в котором слой стоит): слоя нет — он пуст, слой под всем экраном —
+    имени нет."""
+    for m in _FOLD.finditer(html):
+        if HR in m["body"]:
+            at, end = m.start("body") + m["body"].index(HR), m.end("body")
+            return html[:at] + html[end:], html[at + len(HR):end], m["name"]
+    host, _, layer = html.partition(HR)
+    return host, layer, ""
+
+
+def _laid(html: str, name: str) -> str:
+    """Слой тела — последним в раскрываемом блоке `name`; слоя, имени или такого блока нет — тело как есть."""
+    host, layer, at = split(html)
+    if not layer or not name or at:
+        return html
+    end = next((m.end("body") for m in _FOLD.finditer(host) if m["name"] == name), None)
+    return html if end is None else host[:end] + HR + layer + host[end:]
+
+
 def without(html: str, label: str) -> str:
     """Тело без кнопки ряда с подписью `label`; ряд опустел — и без него, опустел с ним и раскрываемый блок — остаётся
     его заголовок. Слова-кнопки в строках не трогаются."""
@@ -243,16 +263,18 @@ def without(html: str, label: str) -> str:
 
 def reopened(html: str, was: str, data: str = "") -> str:
     """Тело `html` на месте `was` после нажатия `data` (пусто — ввод текстом): раскрытым приходит блок, в котором
-    нажали; нажатое в слое и ввод оставляют раскрытым то, что было раскрыто под слоем. Блок узнаётся по
+    нажали; нажатое в слое и ввод оставляют раскрытым то, что было раскрыто под слоем. Слой `html` встаёт в тот блок, где
+    нажали (следующий шаг слоя — где слой стоял), нажали вне блоков — под весь экран. Блок узнаётся по
     постоянной части заголовка — до « · »."""
-    host, _, layer = was.partition(HR)
+    host, layer, inside = split(was)
     of_layer = bool(layer) and (not data or f'data="{data}"' in layer)
     names = {m["name"] for m in _FOLD.finditer(host)
              if (m["open"] if of_layer else data and f'data="{data}"' in m["body"])}
     if not names:
         return html
-    return _FOLD.sub(lambda m: m[0] if m["open"] or m["name"] not in names else "<details open" + m[0][len("<details"):],
+    page = _FOLD.sub(lambda m: m[0] if m["open"] or m["name"] not in names else "<details open" + m[0][len("<details"):],
                      html)
+    return _laid(page, inside if of_layer else next(iter(names)))
 
 
 def marked(html: str, label: str) -> str:
@@ -270,7 +292,7 @@ def has_fold(html: str) -> bool:
 
 def mute(html: str) -> str:
     """Тот же экран без кнопок: слой и ряды — прочь, слова-кнопки — своей подписью."""
-    return _WORD.sub(r"\1", _filled(_ROW.sub("", html.partition(HR)[0])))
+    return _WORD.sub(r"\1", _filled(_ROW.sub("", split(html)[0])))
 
 
 __all__ = ["DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "facts",

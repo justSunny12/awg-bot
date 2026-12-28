@@ -41,7 +41,7 @@ ALLOWED: dict[str, set[str]] = {
     "code": {"class"}, "tg-button": {"type", "style", "data", "text"}, "tg-time": {"unix", "format"}}
 VOID = frozenset({"br", "hr"})
 # что где лежит; строчное внутри строчного — свободно, кроме кнопки: в ней только текст
-INSIDE = {"": BLOCKS, "details": BLOCKS - {"details", "h3", "hr", "footer"} | {"summary"}, "table": {"tr"}, "tr": {"td"},
+INSIDE = {"": BLOCKS, "details": BLOCKS - {"details", "h3", "footer"} | {"summary"}, "table": {"tr"}, "tr": {"td"},
           "tg-button-row": {"tg-button"}, "summary": INLINE - {"tg-button"}, "tg-button": set(), "tg-time": set()}
 _COUNTED = BLOCKS | {"tr"}
 _LINES = ("p", "h3", "tr", "summary", "footer", "blockquote")        # где стоят слова
@@ -303,12 +303,13 @@ def page_problems(c: Call, *, viewer: bool = False, times: Collection[str] = (),
     out = telegram_problems(root, c.body)
     out += row_problems(root.nodes) + cell_problems(root.nodes)
     out += word_problems(root, c.body, viewer=viewer, times=times, used=set() if used is None else used)
-    cuts = [i for i, b in enumerate(root.nodes) if b.tag == "hr"]
-    if len(cuts) > 1:
+    if len(list(root.all("hr"))) > 1:
         out.append("черт в сообщении больше одной")
-    if cuts:
-        host, layer = root.nodes[:cuts[0]], root.nodes[cuts[0] + 1:]
-        out += host_problems(host) + layer_problems(layer, c.markup)
+    if rich.HR in c.body:
+        host, layer, inside = rich.split(c.body)          # слой — под экраном или последним в блоке, где нажали
+        if inside and f"<details open><summary>{inside}" not in host:
+            out.append(f"слой в закрытом блоке «{inside}»: человек его не увидит")
+        out += host_problems(tree(host).nodes) + layer_problems(tree(layer).nodes, c.markup)
     elif is_place(c.markup):
         out += host_problems(root.nodes)
     return out

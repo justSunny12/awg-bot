@@ -170,6 +170,23 @@ def test_a_press_in_the_layer_and_an_input_keep_what_was_open_under_it():
     assert rich.reopened(now, _folds("A", "B", "2")) == now, "слоя не было — не ввод"
 
 
+def test_a_layer_stands_in_the_fold_it_was_called_from_and_stays_there():
+    """Нажали в блоке — вопрос в нём же, последним, под чертой; шаги слоя и ввод текстом его не двигают; нажали вне
+    блоков или блока больше нет — под всем экраном."""
+    page, ask = _folds("A", "B") + rich.para("z"), (rich.quote("q"), rich.row(rich.button("n", "x:n")))
+    laid = rich.reopened(rich.layered(page, *ask), page, "x:a")
+    assert rich.split(laid) == (rich.reopened(page, page, "x:a"), "".join(ask), "A")
+    assert laid.endswith("</details>" + rich.para("z")) and laid.count(rich.HR) == 1
+    step = (rich.para("дальше"), rich.row(rich.button("m", "x:m")))
+    for data in ("x:n", ""):
+        assert rich.split(rich.reopened(rich.layered(page, *step), laid, data))[1:] == ("".join(step), "A"), data
+    assert rich.reopened(page, laid, "x:n") == rich.reopened(page, page, "x:a"), "слой закрыт — блок раскрыт"
+    assert rich.split(rich.reopened(rich.layered(page, *ask), laid, "x:b"))[2] == "B", "нажали в другом блоке"
+    assert rich.reopened(rich.layered(page, *ask), page, "x:else") == rich.layered(page, *ask)
+    assert rich.reopened(rich.layered(rich.para("z"), *ask), laid, "") == rich.layered(rich.para("z"), *ask)
+    assert rich.mute(laid) == rich.mute(rich.reopened(page, page, "x:a"))
+
+
 def test_a_fold_the_screen_opened_itself_stays_open():
     now = _folds("A", "B", "1")
     assert rich.reopened(now, _folds("A", "B"), "x:a") == now

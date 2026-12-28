@@ -30,7 +30,7 @@ def name(n: int = OWN) -> DeviceCB:
 
 def _layer(s) -> str:
     """Слой последней правки — под чертой."""
-    return edits(s)[-1].partition(rich.HR)[2]
+    return rich.split(edits(s)[-1])[1]
 
 
 def _refused(why: str, prompt: tuple[str, ...]) -> str:

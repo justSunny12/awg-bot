@@ -38,7 +38,7 @@ LISTED = rich.path(*steps(CLIENT, "devices"), tail="2 из 2")
 def _judged(s: Stand, why: str, *, host_is: str = NAMED, kind: str = "main") -> None:
     """Живое меню «Васи» — экран `kind`, который начинается с `host_is`, со слоем отказа `why`."""
     page = s.bot.tg.chats[PERSON][s.bot.live(PERSON)]["text"]
-    host, _, layer = page.partition(rich.HR)
+    host, layer, _ = rich.split(page)
     assert host.startswith(host_is) and page_problems(Call("= edit #1", page), viewer=True) == []
     assert layer.startswith(rich.para(fail(why)))
     assert layer.endswith(rich.row(rich.button(chat_words.CLOSE, CancelCB(kind=kind, ref=0).pack())))

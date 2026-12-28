@@ -93,7 +93,7 @@ async def _gone(bot: Bot, db: Db, place: Place, prev: int | None, keys: list[int
 
 async def _folds(db: Db, chat: int, mid: int, html: str, data: str) -> str:
     """Правка закрывает раскрываемые блоки, а о раскрытии бот не узнаёт: раскрытым приходит тот, в котором нажали
-    (`rich.reopened`). Что стояло в сообщении — из записи учёта; без блоков в новом теле её не читаем."""
+    (`rich.reopened`), и слой встаёт в него же. Что стояло в сообщении — из записи учёта; без блоков в новом теле её не читаем."""
     if not rich.has_fold(html):
         return html
     try:
@@ -124,8 +124,9 @@ async def _edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMark
     заходом, что и учёт правки."""
     bot, place, mid = origin(cb)
     chat, menu = place.chat, _is_menu(markup)
+    text = await _folds(db, chat, mid, text, cb.data or "")
     try:
-        await body.edit(bot, chat, mid, await _folds(db, chat, mid, text, cb.data or ""), markup)
+        await body.edit(bot, chat, mid, text, markup)
     except TelegramBadRequest as e:
         if _not_modified(e):
             if asked:
@@ -225,7 +226,7 @@ async def _lay(cb: CallbackQuery, db: Db, kind: str, ref: int, layer: Iterable[s
     if await db.run(nav.live, place) == mid:
         await _edit(cb, db, text, None, asked=asked)
     else:
-        await _send_menu(bot, db, place, text, None, asked=asked)
+        await _send_menu(bot, db, place, await _folds(db, place.chat, mid, text, cb.data or ""), None, asked=asked)
 
 
 def _cancel(kind: str, ref: int) -> str:

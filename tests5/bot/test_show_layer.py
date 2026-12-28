@@ -166,7 +166,8 @@ async def test_the_fold_pressed_in_comes_open_and_the_rest_closed(rig, data, ope
 async def test_the_fold_stays_open_under_the_layer_and_after_the_answer(rig):
     mid = await shown(rig)
     await rig.run(show.over(rig.tg.press(CHAT, mid, LIMIT), rig.db, "main", 0, ASK, {}))
-    assert rig.text(mid) == rich.layered(host(opened="d"), *ASK)
+    under, layer, inside = rich.split(rig.text(mid))
+    assert (under, layer) == (host(opened="d"), "".join(ASK)) and inside, "слой — не в блоке, где нажали"
     await rig.run(show.edit(rig.tg.press(CHAT, mid, YES), rig.db, host(4), MENU))
     assert rig.text(mid) == host(4, opened="d")
     await rig.run(show.edit(rig.tg.press(CHAT, mid, REFRESH), rig.db, host(5), MENU))

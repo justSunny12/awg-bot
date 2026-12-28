@@ -40,8 +40,8 @@ def preset(val: int) -> PresetCB:
 
 def _layer(s) -> str:
     """Слой последней правки — под чертой; без хозяина — тело целиком."""
-    host, line, layer = edits(s)[-1].partition(rich.HR)
-    return layer if line else host
+    host, layer, _ = rich.split(edits(s)[-1])
+    return layer or host
 
 
 def _asked(*blocks: str, why: str = "", back: str = "main") -> str:
@@ -62,7 +62,7 @@ async def test_the_name_is_asked_over_the_screen_it_was_started_from(start, back
         dp = dispatcher(s)
 
         def over() -> None:
-            assert terms.ADD not in edits(s)[-1].partition(rich.HR)[0], "над открытым добавлением — вторая такая же кнопка"
+            assert terms.ADD not in rich.split(edits(s)[-1])[0], "над открытым добавлением — вторая такая же кнопка"
         await press(s, dp, start)
         assert _layer(s) == _asked(*_name(), back=back)
         over()

@@ -34,8 +34,8 @@ async def test_a_refused_slot_goes_back_to_the_choice_and_the_move_is_still_open
         await press(s, DeviceCB(action="reassign", device_id=ALIEN))
         choice = bodies(s)[-1]
         await press(s, ReassignCB(device_id=ALIEN, client_id=BR, stage="go"))
-        host, line, layer = bodies(s)[-1].partition(rich.HR)
-        assert line and host == choice
+        host, layer, _ = rich.split(bodies(s)[-1])
+        assert layer and host == choice
         await press(s, datas(layer)[-1])
         assert bodies(s)[-1] == choice and (await seats(s, BR)).limit == was
         await press(s, ReassignCB(device_id=ALIEN, client_id=KS, stage="go"))
@@ -68,7 +68,7 @@ async def test_a_cancelled_layer_leaves_the_card_and_its_button_does_nothing(cas
 async def test_a_device_of_the_admin_is_blocked_without_the_toggle(tmp_path, monkeypatch, sockdir):
     async with admin_on(tmp_path, monkeypatch, sockdir) as s:
         await press(s, _bl("menu_block", MINE, "silent"))          # тумблер прежнего экрана: уведомлять всё равно некого
-        assert datas(bodies(s)[-1].partition(rich.HR)[2]) == [_bl("block", MINE, "notified").pack(),
+        assert datas(rich.split(bodies(s)[-1])[1]) == [_bl("block", MINE, "notified").pack(),
                                                               CancelCB(kind="dev", ref=MINE).pack()]
         await press(s, _bl("block", MINE, "notified"))
         closure = await s.world.wire(ADMIN, blocks_api.Api, "blocks", "device", MINE)

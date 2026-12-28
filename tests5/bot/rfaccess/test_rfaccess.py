@@ -399,7 +399,7 @@ async def test_what_was_not_added_stays_in_the_input_and_the_input_lives(sockdir
         assert ADD_SITE not in edits(s)[-1], "над открытым вводом — вторая такая же кнопка"
         fakes.rt.reset("domains_add").answer("domains_add", replace(ADDED, refused=refused, over_limit=3)).answer("domains_add", ADDED)
         await say(s, dp, "sber.ru 10.0.0.1")
-        host, _, layer = edits(s)[-1].partition(rich.HR)
+        host, layer, _ = rich.split(edits(s)[-1])
         assert _marked(host, site("sber.ru")), "принятое видно под слоем"
         assert ADD_SITE not in host
         assert fail(add_words.REFUSED) in layer and add_words.PROMPT[1] in layer
@@ -453,7 +453,7 @@ async def test_the_question_of_clearing_is_a_layer_with_a_way_back(sockdir):
     async with entry(sockdir, USER) as s:
         await section(s)
         await press(s, dispatcher(s), RoutingCB(action="clear", ref=P))
-        host, _, layer = edits(s)[-1].partition(rich.HR)
+        host, layer, _ = rich.split(edits(s)[-1])
         assert site(DOMAINS[0]) in host and clear_words.ask(len(DOMAINS)) in layer
         assert CancelCB(kind="sites", ref=P).pack() in layer and chat.NO in layer
 

@@ -174,7 +174,7 @@ async def test_the_choice_and_the_input_are_layers_over_the_card_read_once(sockd
         await press(s, dp, ASK)
         await press(s, dp, OTHER)
         assert len(fakes.sub.calls_of("get")) == reads + 2, "по одному чтению подписки на слой"
-        assert [e.partition(rich.HR)[0] for e in edits(s)] == [host, host], "под слоем — экран подписки как есть"
+        assert [rich.split(e)[0] for e in edits(s)] == [host, host], "под слоем — экран подписки как есть"
         s.tg.sent.clear()
         await press(s, dp, common.CANCEL)
         assert edits(s) == [host] and await fsm(s, dp).get_state() is None

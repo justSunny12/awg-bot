@@ -2138,7 +2138,7 @@ https://t.me/test_bot?start=CTEST0000004
 ### adm.cl.extend_main — продление с главной — слой над ней
 > press c:extend_main:4
 = edit #1
-══ над слоем: 🛠 AWG 🟢 работает · раскрыто: 👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1
+══ над слоем: 🛠 AWG 🟢 работает · раскрыто: 👥 Профили · онлайн 2 · 🟡 истекают 1 · без владельца 1 · слой в блоке «👥 Профили»
 <p>⏱ <b>Продление:</b> Боря<br>Продлю от 17.09 12:00 — остаток 2 дн. сохранится</p>
 <tg-button-row><tg-button type="callback_data" data="p:day:extend:4:1">День</tg-button><tg-button type="callback_data" data="p:week:extend:4:1">Неделя</tg-button><tg-button type="callback_data" data="p:month:extend:4:1">Месяц</tg-button><tg-button type="callback_data" data="p:year:extend:4:1">Год</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="p:keep_tgl:extend:4:0">✅ Остаток: сохранить</tg-button></tg-button-row>
