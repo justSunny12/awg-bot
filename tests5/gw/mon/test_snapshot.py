@@ -198,3 +198,13 @@ def test_the_snapshot_reads_the_tick_facts_once_and_hands_them_to_the_prints(tmp
     asked = [c[2] for c in scene.journal if c[:2] == ("gw.cfg", "prints")]
     assert len(reads) == 1, f"снимок читает факты такта {len(reads)} раз"
     assert [a["plumbing"] for a in asked] == [scene.plumbing()], asked
+
+
+def test_the_unit_lines_are_read_before_the_tick_facts(tmp_path):
+    """Документ, применённый между чтениями, не едет «применённым» с прежним адресом шлюза: новый отпечаток — только
+    вместе с обвязкой, прочитанной после него."""
+    st, scene = mon_stand(tmp_path)
+    tick(st, scene)
+    _push(st, scene)
+    order = [c[1] for c in scene.journal if c[:2] in (("gw.host", "env"), ("gw.host", "plumbing"), ("gw.cfg", "prints"))]
+    assert order == ["env", "plumbing", "prints"]
