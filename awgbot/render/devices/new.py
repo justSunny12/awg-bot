@@ -12,7 +12,7 @@ from awgbot.render.units import volume
 
 FOR_FRIEND: Final = "👤 Это для друга"
 FOR_ME: Final = "📱 Это для меня"
-FRIEND_HINT: Final = "Как назвать? Имя увидит друг"
+FRIEND_HINT: Final = "Как назвать? Пришли имя устройства сообщением — его увидит друг"
 
 
 def name(used: int, limit: int, *, friend: bool) -> tuple[str, ...]:

@@ -879,7 +879,7 @@ https://t.me/test_bot?start=CTEST0000004
 <p><tg-button type="callback_data" style="link" data="m:clients">Профили</tg-button> › <b>Новый профиль</b></p>
 <hr>
 <p>✏️ <b>Имя профиля</b></p>
-<p>Как назвать? Например: «Ксюша»</p>
+<p>Как назвать? Пришли имя профиля сообщением, например: «Ксюша»</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
@@ -1730,7 +1730,7 @@ https://t.me/test_bot?start=CTEST0000004
 ══ над слоем: Профили › Новый профиль
 <p>⚠️ Имя пустое — пришли ещё раз</p>
 <p>✏️ <b>Имя профиля</b></p>
-<p>Как назвать? Например: «Ксюша»</p>
+<p>Как назвать? Пришли имя профиля сообщением, например: «Ксюша»</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 
 ### adm.cl.traffic.other — лимит трафика: «✏️ Другое» — приглашение

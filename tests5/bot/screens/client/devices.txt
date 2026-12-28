@@ -896,7 +896,7 @@ https://t.me/test_bot?start=FTEST0000006
 = edit #1
 ══ над слоем: 👋 Вася
 <p>➕ <b>Новое устройство</b> · 1 из 3</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -912,7 +912,7 @@ https://t.me/test_bot?start=FTEST0000006
 </table>
 <hr>
 <p>➕ <b>Новое устройство</b> · 0 из 3</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -922,7 +922,7 @@ https://t.me/test_bot?start=FTEST0000006
 = edit #1
 ══ над слоем: 👋 Вася
 <p>➕ <b>Новое устройство</b></p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -936,7 +936,7 @@ https://t.me/test_bot?start=FTEST0000006
 </table>
 <hr>
 <p>➕ <b>Новое устройство</b> · 1 из 3</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:devices:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -946,7 +946,7 @@ https://t.me/test_bot?start=FTEST0000006
 = edit #1
 ══ над слоем: 👋 Вася
 <p>👤 <b>Устройство для друга</b> · 1 из 3 · займёт твой слот</p>
-<p>Как назвать? Имя увидит друг</p>
+<p>Как назвать? Пришли имя устройства сообщением — его увидит друг</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_self:0">📱 Это для меня</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -956,7 +956,7 @@ https://t.me/test_bot?start=FTEST0000006
 = edit #1
 ══ над слоем: 👋 Вася
 <p>➕ <b>Новое устройство</b> · 1 из 3</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -966,7 +966,7 @@ https://t.me/test_bot?start=FTEST0000006
 = edit #1
 ══ над слоем: 👋 Вася
 <p>➕ <b>Новое устройство</b> · 1 из 3</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -1006,7 +1006,7 @@ https://t.me/test_bot?start=FTEST0000006
 ══ над слоем: 👋 Вася
 <p>⚠️ Имя пустое — пришли ещё раз</p>
 <p>➕ <b>Новое устройство</b> · 1 из 3</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="d:add_friend:0">👤 Это для друга</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 

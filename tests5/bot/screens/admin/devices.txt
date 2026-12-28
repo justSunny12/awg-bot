@@ -20,7 +20,7 @@
 </table>
 <hr>
 <p>➕ <b>Новое устройство</b></p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 </details>
 <table compact striped>
@@ -590,7 +590,7 @@
 <tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
 <hr>
 <p>➕ <b>Устройство профилю</b> · 2 из 3</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="x:cl:3">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
@@ -650,7 +650,7 @@
 = edit #1
 ══ над слоем: Профили › Боря
 <p>➕ <b>Устройство профилю</b> · 1 из 1</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <p>Лимит вырастет на 1, когда устройство будет создано</p>
 <tg-button-row><tg-button type="callback_data" data="x:cl:4">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
@@ -704,7 +704,7 @@
 </table>
 <hr>
 <p>➕ <b>Новое устройство</b> · 2 из 5</p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="x:devices:0">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)
 
@@ -715,7 +715,7 @@
 ══ над слоем: 🛠 AWG 🟢 работает · раскрыто: 📱 Мои устройства · 2 · слой в блоке «📱 Мои устройства»
 <p>⚠️ Имя длиннее 64 знаков — пришли короче</p>
 <p>➕ <b>Новое устройство</b></p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 
 ### adm.dev.name.bad — имя устройства: пустое — тот же ввод
@@ -900,7 +900,7 @@
 <details open><summary>📱 Мои устройства · 0</summary>
 <!--layer-->
 <p>➕ <b>Новое устройство</b></p>
-<p>Как назвать? Например: «iPhone»</p>
+<p>Как назвать? Пришли имя устройства сообщением, например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
 </details>
 <table compact striped>

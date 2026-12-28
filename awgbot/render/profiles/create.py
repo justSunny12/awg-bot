@@ -39,7 +39,7 @@ def draft(steps: Sequence[Step], name: str | None, devices: int | None, gb: int 
 
 
 def ask_name() -> tuple[str, ...]:
-    return rich.para("✏️ <b>Имя профиля</b>"), rich.para("Как назвать? Например: «Ксюша»")
+    return rich.para("✏️ <b>Имя профиля</b>"), rich.para("Как назвать? Пришли имя профиля сообщением, например: «Ксюша»")
 
 
 def pick_devices() -> tuple[str, ...]:
