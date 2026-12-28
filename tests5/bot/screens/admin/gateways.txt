@@ -2129,11 +2129,9 @@
 ### adm.gw.lan_yes — включён без связи со шлюзом — применит, когда появится; команды с заглушкой
 > press gws:lan_yes:1:on
 = edit #1
-<b>Теперь настроим роутер</b>
-
-Готовые команды для терминала (подставь АДРЕС_ШЛЮЗА в локальной подсети роутера):
-
-<b>MikroTik RouterOS 7</b>
+<p><b>Теперь настроим роутер</b></p>
+<p>Готовые команды для терминала (подставь АДРЕС_ШЛЮЗА в локальной подсети роутера):</p>
+<tg-button-row><tg-button type="callback_data" data="gws:router_on:1:mt">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router_on:1:ow">OpenWrt</tg-button></tg-button-row>
 <pre>/routing table add disabled=no fib name=antiblock
 /ip firewall mangle
 add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
@@ -2143,25 +2141,18 @@ add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
 /ip firewall filter
 add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
-Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
-
-<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);
-разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;
-аппаратное ускорение (fasttrack, flow offloading) выключено;
-DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;
-IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
-  [• MikroTik | gws:router_on:1:mt] [OpenWrt | gws:router_on:1:ow]
-  [✅ Готово | gws:vpn:1:] [Отмена | gws:lan_undo:1:router_on]
+<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
+<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
+<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button><tg-button type="callback_data" data="gws:lan_undo:1:router_on">Отмена</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~! VPN за шлюзом включён — шлюз не на связи: применит, когда появится
 
 ### adm.gw.lan_yes.router — включён — сразу «🛜 Настройка роутера»: адрес шлюз называет, применив настройки
 > press gws:lan_yes:1:on
 = edit #1
-<b>Теперь настроим роутер</b>
-
-Готовые команды для терминала:
-
-<b>MikroTik RouterOS 7</b>
+<p><b>Теперь настроим роутер</b></p>
+<p>Готовые команды для терминала:</p>
+<tg-button-row><tg-button type="callback_data" data="gws:router_on:1:mt.192.168.88.20">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router_on:1:ow.192.168.88.20">OpenWrt</tg-button></tg-button-row>
 <pre>/routing table add disabled=no fib name=antiblock
 /ip firewall mangle
 add action=accept chain=prerouting comment=anti-loop src-address=192.168.88.20
@@ -2171,15 +2162,10 @@ add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
 /ip firewall filter
 add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip dhcp-server network set [find] dns-server=192.168.88.20</pre>
-Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
-
-<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);
-разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;
-аппаратное ускорение (fasttrack, flow offloading) выключено;
-DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;
-IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
-  [• MikroTik | gws:router_on:1:mt.192.168.88.20] [OpenWrt | gws:router_on:1:ow.192.168.88.20]
-  [✅ Готово | gws:vpn:1:] [Отмена | gws:lan_undo:1:router_on]
+<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
+<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
+<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button><tg-button type="callback_data" data="gws:lan_undo:1:router_on">Отмена</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ VPN за шлюзом включён — шлюз применит сам
 
 ### adm.gw.lan_yes.off — выключен — шлюз применит сам; экран VPN за шлюзом
@@ -2232,11 +2218,9 @@ IPv6 в локальной сети выключен (RA/DHCPv6): резолве
 ### adm.gw.router — настройка роутера: MikroTik, шлюз не на связи — адрес заглушкой
 > press gws:router:1:
 = edit #1
-<b>Настроим роутер</b>
-
-Готовые команды для терминала (подставь АДРЕС_ШЛЮЗА в локальной подсети роутера):
-
-<b>MikroTik RouterOS 7</b>
+<p><b>Настроим роутер</b></p>
+<p>Готовые команды для терминала (подставь АДРЕС_ШЛЮЗА в локальной подсети роутера):</p>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow">OpenWrt</tg-button></tg-button-row>
 <pre>/routing table add disabled=no fib name=antiblock
 /ip firewall mangle
 add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
@@ -2246,25 +2230,18 @@ add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
 /ip firewall filter
 add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
-Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
-
-<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);
-разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;
-аппаратное ускорение (fasttrack, flow offloading) выключено;
-DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;
-IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
-  [• MikroTik | gws:router:1:mt] [OpenWrt | gws:router:1:ow]
-  [✅ Готово | gws:vpn:1:]
+<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
+<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
+<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.gw.router.ow — настройка роутера: OpenWrt
 > press gws:router:1:ow
 = edit #1
-<b>Настроим роутер</b>
-
-Готовые команды для терминала:
-
-<b>OpenWrt</b>
+<p><b>Настроим роутер</b></p>
+<p>Готовые команды для терминала:</p>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt.192.168.88.20">MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow.192.168.88.20">• OpenWrt</tg-button></tg-button-row>
 <pre>echo '200 vpn' &gt;&gt; /etc/iproute2/rt_tables
 ip route add default via 192.168.88.20 table vpn
 ip rule add from 192.168.88.20 priority 100 lookup main
@@ -2275,25 +2252,18 @@ uci set firewall.@defaults[0].flow_offloading_hw='0'
 uci set firewall.@defaults[0].flow_offloading='0'
 uci add_list dhcp.lan.dhcp_option='6,192.168.88.20'
 uci commit</pre>
-Порядок важен: сначала исключается сам шлюз, затем трафик внутри сети, потом всё остальное уходит на шлюз. Чтобы правила пережили перезагрузку: <code>ip rule</code>/<code>ip route</code> — в <code>/etc/rc.local</code>, <code>iptables</code> — в <code>/etc/firewall.user</code>
-
-<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);
-разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;
-аппаратное ускорение (fasttrack, flow offloading) выключено;
-DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;
-IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
-  [MikroTik | gws:router:1:mt.192.168.88.20] [• OpenWrt | gws:router:1:ow.192.168.88.20]
-  [✅ Готово | gws:vpn:1:]
+<p>Порядок важен: сначала исключается сам шлюз, затем трафик внутри сети, потом всё остальное уходит на шлюз. Чтобы правила пережили перезагрузку: <code>ip rule</code>/<code>ip route</code> — в <code>/etc/rc.local</code>, <code>iptables</code> — в <code>/etc/firewall.user</code></p>
+<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
+<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.gw.router.addr — настройка роутера: MikroTik с адресом шлюза
 > press gws:router:1:
 = edit #1
-<b>Настроим роутер</b>
-
-Готовые команды для терминала:
-
-<b>MikroTik RouterOS 7</b>
+<p><b>Настроим роутер</b></p>
+<p>Готовые команды для терминала:</p>
+<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt.192.168.88.20">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow.192.168.88.20">OpenWrt</tg-button></tg-button-row>
 <pre>/routing table add disabled=no fib name=antiblock
 /ip firewall mangle
 add action=accept chain=prerouting comment=anti-loop src-address=192.168.88.20
@@ -2303,15 +2273,10 @@ add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
 /ip firewall filter
 add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip dhcp-server network set [find] dns-server=192.168.88.20</pre>
-Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить
-
-<blockquote expandable>весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based routing);
-разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше <code>drop invalid</code>;
-аппаратное ускорение (fasttrack, flow offloading) выключено;
-DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;
-IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл бы трафик мимо туннеля</blockquote>
-  [• MikroTik | gws:router:1:mt.192.168.88.20] [OpenWrt | gws:router:1:ow.192.168.88.20]
-  [✅ Готово | gws:vpn:1:]
+<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
+<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
+<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button></tg-button-row>
+  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.gw.tunnel — адреса в туннеле, какими их знает шлюз

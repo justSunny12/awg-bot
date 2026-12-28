@@ -3,14 +3,14 @@
 По командам люди настраивают роутер: их текст — тот, что проверен в работе, правка — только вместе с проверкой на
 роутере. Адрес шлюза или подсеть не узнаны — в командах заглушка, и строка над ними говорит, что подставить.
 
-Команды — обычным сообщением: их копируют многострочным блоком кода, а в богатом сообщении такой блок не
-встаёт ни по разметке, ни по высоте экрана.
+Команды — блоком кода в богатом сообщении: нажатием на телефоне он не копируется, но настраивают роутер с компьютера.
 """
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import Final
 
+from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 
 TITLE_ON: Final = "Теперь настроим роутер"     # сразу после включения режима
@@ -25,14 +25,11 @@ FIRST_ONLY: Final = "Подсетей несколько — VPN за шлюзо
 MIKROTIK: Final = "MikroTik"
 OPENWRT: Final = "OpenWrt"
 CURRENT: Final = "• "                     # нынешняя вкладка
-NOTE: Final = ("весь трафик локальной сети, кроме самого шлюза и трафика внутри сети, — на адрес шлюза (policy-based "
-               "routing);",
-               "разрешён асимметричный путь: ответ от шлюза к устройству идёт мимо роутера — правило выше "
-               "<code>drop invalid</code>;",
-               "аппаратное ускорение (fasttrack, flow offloading) выключено;",
-               "DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;",
-               "IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл "
-               "бы трафик мимо туннеля")
+NOTE: Final = ("весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;",
+               "ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;",
+               "fasttrack и flow offloading выключены;",
+               "адрес шлюза статический, DHCP раздаёт его как DNS;",
+               "IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля")
 
 
 def tab(label: str, current: bool) -> str:
@@ -51,8 +48,8 @@ def mikrotik(net: str, addr: str) -> str:
              "/ip firewall filter",
              f"add action=accept chain=forward comment=asym-via-gw src-address={n} dst-address=!{n}",
              f"/ip dhcp-server network set [find] dns-server={a}")
-    return _recipe("MikroTik RouterOS 7", lines,
-                   "Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить")
+    return _recipe(lines,
+                   "Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить")
 
 
 def openwrt(net: str, addr: str) -> str:
@@ -67,24 +64,24 @@ def openwrt(net: str, addr: str) -> str:
              "uci set firewall.@defaults[0].flow_offloading='0'",
              f"uci add_list dhcp.lan.dhcp_option='6,{a}'",
              "uci commit")
-    return _recipe("OpenWrt", lines,
+    return _recipe(lines,
                    "Порядок важен: сначала исключается сам шлюз, затем трафик внутри сети, потом всё остальное уходит на "
                    "шлюз. Чтобы правила пережили перезагрузку: <code>ip rule</code>/<code>ip route</code> — в "
                    "<code>/etc/rc.local</code>, <code>iptables</code> — в <code>/etc/firewall.user</code>")
 
 
-def _recipe(title: str, lines: Sequence[str], after: str) -> str:
-    """Обычное сообщение: заголовок, команды блоком кода (перевод строки — как есть) и что сделать вручную."""
-    return f"<b>{title}</b>\n<pre>" + "\n".join(lines) + f"</pre>\n{after}"
+def _recipe(lines: Sequence[str], after: str) -> str:
+    """Команды блоком кода (перевод строки в нём — как есть) и что сделать вручную."""
+    return "<pre>" + "\n".join(lines) + "</pre>" + rich.para(after)
 
 
-def page(title: str, known: bool, notes: Sequence[str], recipe: str, *, net: bool = True) -> str:
-    """Команды одним обычным сообщением: заголовок, что с ними делать, оговорки, рецепт и требования к роутеру свёрнутой
-    цитатой. `known` — адрес шлюза подставлен, `net` — подсеть; не узнано — сказано, что подставить."""
+def page(title: str, known: bool, notes: Sequence[str], tabs: str, recipe: str, answers: str, *, net: bool = True) -> str:
+    """Команды одним экраном: заголовок, что с ними делать, оговорки, вкладки `tabs`, рецепт, требования к роутеру свёрнутой
+    цитатой и ряд `answers`. `known` — адрес шлюза подставлен, `net` — подсеть; не узнано — сказано, что подставить."""
     stubs = [*([] if known else [f"{PLACEHOLDER} в локальной подсети роутера"]), *([] if net else [NET_PLACEHOLDER])]
     lead = COMMANDS + (f" (подставь {', '.join(stubs)})" if stubs else "") + ":"
-    return "\n\n".join([f"<b>{title}</b>", "\n".join([*map(_e, notes), lead]), recipe,
-                        "<blockquote expandable>" + "\n".join(NOTE) + "</blockquote>"])
+    return "".join([rich.para(f"<b>{title}</b>"), rich.para(*map(_e, notes), lead), tabs, recipe, rich.quote(*NOTE, more=True),
+                    answers])
 
 
 __all__ = ["COMMANDS", "CURRENT", "FIRST_ONLY", "MIKROTIK", "NET_PLACEHOLDER", "NOTE", "OPENWRT", "PLACEHOLDER", "READY",

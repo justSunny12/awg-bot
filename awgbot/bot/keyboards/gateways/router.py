@@ -1,4 +1,4 @@
-"""router.py — кнопки команд роутеру: вкладки MikroTik и OpenWrt одним рядом, нынешняя с точкой, под ними — «Готово» и,
+"""router.py — кнопки команд роутеру: вкладки MikroTik и OpenWrt одним рядом, нынешняя с точкой; последним рядом — «Готово» и,
 сразу после включения режима, «Отмена».
 
 Вкладка несёт адрес шлюза, который он уже назвал: переключение рисует те же команды другим рецептом и шлюз второй раз
@@ -8,8 +8,6 @@
 from __future__ import annotations
 
 from typing import Final
-
-from aiogram.types import InlineKeyboardMarkup
 
 from awgbot.bot import ui
 from awgbot.bot.keyboards.gateways import terms as kb
@@ -24,11 +22,14 @@ UNDO: Final = "lan_undo"                 # «Отмена»: выключить 
 OPENS: Final = (kb.ROUTER, kb.ROUTER_ON, kb.ROUTER_NET)
 
 
-def answers(slot: int, action: str, now: str, addr: str) -> InlineKeyboardMarkup:
+def tabs(slot: int, action: str, now: str, addr: str) -> str:
     """`action` — откуда открыты команды; `now` — нынешняя вкладка; `addr` — адрес шлюза, пусто — не узнан."""
-    tabs = [(words.tab(label, name == now), kb.at(action, slot, f"{name}{CARRIED}{addr}" if addr else name)) for name, label in TABS]
-    undo = None if action == kb.ROUTER else (chat.NO, kb.at(UNDO, slot, action))
-    return ui.rows(list(tabs), [(words.READY, kb.at(kb.VPN, slot)), undo])
+    return ui.row(*((words.tab(label, name == now), kb.at(action, slot, f"{name}{CARRIED}{addr}" if addr else name))
+                    for name, label in TABS))
 
 
-__all__ = ["CARRIED", "MT", "OPENS", "OW", "TABS", "UNDO", "answers"]
+def answers(slot: int, action: str) -> str:
+    return ui.row((words.READY, kb.at(kb.VPN, slot)), None if action == kb.ROUTER else (chat.NO, kb.at(UNDO, slot, action)))
+
+
+__all__ = ["CARRIED", "MT", "OPENS", "OW", "TABS", "UNDO", "answers", "tabs"]

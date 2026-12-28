@@ -1,8 +1,7 @@
-"""router.py — команды роутеру для VPN за шлюзом: одно обычное сообщение на месте нажатого, вкладки MikroTik и OpenWrt,
+"""router.py — команды роутеру для VPN за шлюзом: один экран на месте нажатого, вкладки MikroTik и OpenWrt,
 «Готово» — на экран VPN за шлюзом.
 
-Сообщение обычное, а не богатое: команды копируют блоком кода, а богатому он не по силам. Оно и есть живое меню — рядом
-ничего не остаётся, следующий экран встаёт на его место.
+Команды — в самом экране: рядом ничего не остаётся, следующий экран встаёт на его место.
 
 Открывают его два пути: сразу после включения режима (`issue`) и словом «настроить» экрана. Сразу после включения под
 командами есть «Отмена»: режим выключается, а подсеть, записанная вместе с ним, убирается — всё, как было до вопроса. У уже
@@ -66,7 +65,9 @@ def _shown(s: Seen, action: str, tab: str) -> screens.Parts:
     notes = [*([words.FIRST_ONLY] if len(s.nets) > 1 else []), *([] if s.slot.usable else [terms.OTHER_LINE])]
     recipe = (words.openwrt if tab == keys.OW else words.mikrotik)(net or words.NET_PLACEHOLDER, s.addr or words.PLACEHOLDER)
     title = words.TITLE if action == kb.ROUTER else words.TITLE_ON
-    return (words.page(title, bool(s.addr), notes, recipe, net=bool(net)), keys.answers(int(s.slot.id), action, tab, s.addr))
+    slot = int(s.slot.id)
+    return words.page(title, bool(s.addr), notes, keys.tabs(slot, action, tab, s.addr), recipe, keys.answers(slot, action),
+                      net=bool(net)), common.under()
 
 
 def _wanted(val: str) -> tuple[str, str]:

@@ -311,15 +311,16 @@ def _html_of(m: Any) -> str:
 
 # ── сериализация ─────────────────────────────────────────────────────────────
 # конец блока (и начало содержимого раскрываемого) — конец строки эталона
-_BREAK = re.compile(r"(</p>|</h3>|</tr>|</table>|</summary>|</details>|</tg-button-row>|</blockquote>|</footer>|<hr>"
+_BREAK = re.compile(r"(</p>|</h3>|</tr>|</table>|</summary>|</details>|</tg-button-row>|</blockquote>|</footer>|</pre>|<hr>"
                     r"|<table compact striped>|<!--layer-->)(?=.)")
+_CODE = re.compile(r"<pre>.*?</pre>", re.S)        # в блоке кода перевод строки — как есть
 OVER = "══ над слоем: "
 _FOLD_OPEN = re.compile(r"<details open><summary>(.*?)</summary>")
 
 
 def page_lines(html: str) -> list[str]:
     """Богатое тело строками эталона: блок или строка таблицы — своей строкой; склеенные — исходный HTML."""
-    assert "\n" not in html, f"перевод строки в богатом сообщении Telegram читает пробелом: {html[:80]!r}"
+    assert "\n" not in _CODE.sub("", html), f"перевод строки в богатом сообщении Telegram читает пробелом: {html[:80]!r}"
     return _BREAK.sub(r"\1\n", html).split("\n")
 
 

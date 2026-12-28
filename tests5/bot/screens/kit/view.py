@@ -20,6 +20,7 @@ from aiogram.types import InlineKeyboardMarkup
 from awgbot.bot import links
 from awgbot.render import bar
 from awgbot.render import chat as chat_words
+from awgbot.render.gateways import router
 from awgbot.render.guide import pick
 from awgbot.render.settings import updates
 from awgbot.render.textfmt import fit, rich
@@ -37,7 +38,7 @@ STANDING = "gwj:cancel:"
 ISSUE = ("d:gen_", "fr:gen_", "m:gen_")         # «ссылка · QR · файл» — единственный случай двух нажимаемых в ячейке
 
 INLINE = {"b", "i", "u", "s", "code", "pre", "a", "mark", "br", "tg-button", "tg-time", "tg-spoiler"}
-BLOCKS = {"p", "h3", "table", "details", "footer", "hr", "tg-button-row", "blockquote"}
+BLOCKS = {"p", "h3", "table", "details", "footer", "hr", "tg-button-row", "blockquote", "pre"}
 ALLOWED: dict[str, set[str]] = {
     **{t: set() for t in INLINE | BLOCKS | {"tr", "summary"}},
     "table": {"compact", "striped"}, "td": {"align"}, "details": {"open"}, "blockquote": {"expandable"}, "a": {"href"},
@@ -45,10 +46,11 @@ ALLOWED: dict[str, set[str]] = {
 VOID = frozenset({"br", "hr"})
 # что где лежит; строчное внутри строчного — свободно, кроме кнопки: в ней только текст
 INSIDE = {"": BLOCKS, "details": BLOCKS - {"details", "h3", "footer"} | {"summary"}, "table": {"tr"}, "tr": {"td"},
-          "tg-button-row": {"tg-button"}, "summary": INLINE - {"tg-button"}, "tg-button": set(), "tg-time": set()}
+          "tg-button-row": {"tg-button"}, "summary": INLINE - {"tg-button"}, "tg-button": set(), "tg-time": set(), "pre": set()}
 _COUNTED = BLOCKS | {"tr"}
-_LINES = ("p", "h3", "tr", "summary", "footer", "blockquote")        # где стоят слова
+_LINES = ("p", "h3", "tr", "summary", "footer", "blockquote", "pre")        # где стоят слова
 
+_PRE = re.compile(r"<pre>.*?</pre>", re.S)
 _ZONE = re.compile(r"\(UTC[^)]*\)")
 _DATE = re.compile(r"(?<![\d.:])(?:\d{1,2}:\d{2}|\d{2}\.\d{2}(?:\.\d{2})?)(?![\d.:])")
 
@@ -127,8 +129,8 @@ def telegram_problems(root: Node, html: str) -> list[str]:
     out = list(_nested(root))
     if not html or len(html) > HTML_MAX:
         out.append(f"длина {len(html)} вне 1…{HTML_MAX}")
-    if "\n" in html:
-        out.append("перевод строки: Telegram читает его пробелом")
+    if "\n" in _PRE.sub("", html):
+        out.append("перевод строки вне блока кода: Telegram читает его пробелом")
     blocks = sum(1 for tag in _COUNTED for _ in root.all(tag))
     if blocks > BLOCKS_MAX:
         out.append(f"блоков {blocks} > {BLOCKS_MAX}")
@@ -224,6 +226,8 @@ GUIDE_STEP: Final = re.sub(r"<[^>]+>", "", pick.HEAD)
 
 
 # единственный экран с кнопкой «⬅️ Назад»: на нём только список изменений и что с ним делать
+# команды роутеру: пути нет, выходы свои — «Готово» и «Отмена», которая выключает режим
+ROUTER: Final = (router.TITLE, router.TITLE_ON)
 RELEASE: Final = f"{bar.MAIN}{rich.STEP}{updates.RELEASE}"
 
 
@@ -251,7 +255,7 @@ def host_problems(blocks: list[Node]) -> list[str]:
         for k, b in enumerate(r):
             if b.attrs.get("style") == "danger" and (i, k) != (len(rows) - 1, len(r) - 1):
                 out.append(f"красная «{b.text}» — не последняя в последнем ряду")
-            if (b.text.startswith(("⬅️", "◀️")) and not first.text.startswith(RELEASE)) or b.text in CANCELS:
+            if (b.text.startswith(("⬅️", "◀️")) and not first.text.startswith(RELEASE)) or (b.text in CANCELS and first.text not in ROUTER):
                 out.append(f"«{b.text}» на экране: выше ведёт путь")
     return out
 

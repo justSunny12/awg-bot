@@ -81,9 +81,8 @@ def _datas(h) -> list[str]:
 
 
 def _buttons(h) -> list[str]:
-    """Кнопки под последним показанным сообщением."""
-    last = next(m for m in reversed(h.s.tg.sent) if m.__api_method__ in ("editMessageText", "sendMessage"))
-    return [b.callback_data for row in last.reply_markup.inline_keyboard for b in row]
+    """Кнопки последнего показанного экрана."""
+    return _card.datas(h.shown)
 
 
 def _modes(h) -> list[tuple[int, bool]]:
@@ -434,7 +433,7 @@ async def test_the_commands_are_one_message_with_two_tabs_and_ready(sockdir):
     async with _stand(sockdir, ON, router=Router(net="198.51.100.0/24", addr=ADDR)) as h:
         await h.press(ROUTER)
         assert len(_card.bodies(h.s)) == 1 and _is(h, rw.mikrotik(NET, ADDR)) and "198.51.100.0/24" not in h.shown
-        assert h.shown.startswith(f"<b>{rw.TITLE}</b>") and rw.PLACEHOLDER not in h.shown and rw.FIRST_ONLY not in h.shown
+        assert h.shown.startswith(f"<p><b>{rw.TITLE}</b>") and rw.PLACEHOLDER not in h.shown and rw.FIRST_ONLY not in h.shown
         assert _buttons(h) == [kb.at(kb.ROUTER, 1, f"mt.{ADDR}").pack(), kb.at(kb.ROUTER, 1, f"ow.{ADDR}").pack(), kb.at(kb.VPN, 1).pack()]
         assert relayed(h) == [("gw.lan.router", 1)]
         await h.press(_buttons(h)[1])
@@ -495,11 +494,11 @@ async def test_cancel_turns_the_mode_off_and_takes_back_what_yes_wrote(sockdir, 
         slots.reset("lan_mode").answer_with("lan_mode", lambda **_: slots.reset("get").answer_with("get", lambda slot: ON) and None)
         await h.press(ASK_ON)
         await h.press(YES_ON)
-        assert h.shown.startswith(f"<b>{rw.TITLE_ON}</b>") and _is(h, rw.mikrotik(NET, ADDR)), "адрес узнал ещё вопрос"
+        assert h.shown.startswith(f"<p><b>{rw.TITLE_ON}</b>") and _is(h, rw.mikrotik(NET, ADDR)), "адрес узнал ещё вопрос"
         action = kb.ROUTER_NET if fresh else kb.ROUTER_ON
         assert _buttons(h)[-1] == kb.at(UNDO, 1, action).pack()
         await h.press(_buttons(h)[1])
-        assert h.shown.startswith(f"<b>{rw.TITLE_ON}</b>") and _buttons(h)[-1] == kb.at(UNDO, 1, action).pack(), "вкладка помнит путь"
+        assert h.shown.startswith(f"<p><b>{rw.TITLE_ON}</b>") and _buttons(h)[-1] == kb.at(UNDO, 1, action).pack(), "вкладка помнит путь"
         await h.press(_buttons(h)[-1])
         assert _put(h)[-1] == (False, NET if fresh else None)
         assert h.answers[-1] == (rw.UNDONE, False) and "probe-vpn" in h.shown
