@@ -19,7 +19,7 @@ from awgbot.common import timeouts
 OPS = ops_of(slots_api.Api, "slots")
 
 READS_ADMIN = ("list", "get", "can_add", "links", "link", "rekey_state", "rekey_slots", "channels",
-               "channel", "cfg", "drift", "lan", "lan_space", "peers", "peer_nets", "smb", "smb_tunnel",
+               "channel", "cfg", "drift", "lan", "lan_space", "peers", "peer_nets", "lan_check", "smb", "smb_tunnel",
                "keep", "joins", "join", "join_command", "join_peek", "candidates",
                "old_uplink")
 ACTS_ADMIN = ("label", "remove", "ping", "rekey", "rekey_cancel", "lan_nets", "lan_mode",
@@ -37,12 +37,12 @@ def rules() -> dict[str, Rule]:
     return {k.split(".", 1)[1]: v for k, v in table({"slots": slots_api.Api}).items()}
 
 
-def test_the_contract_has_54_operations_36_reads_and_18_acts():
+def test_the_contract_has_55_operations_37_reads_and_18_acts():
     """Перечень операций закрыт: новая операция без решения — не по договору."""
     assert set(OPS) == set(READS_ADMIN) | set(ACTS_ADMIN) | set(INTERNAL), "операции договора разошлись с таблицей"
     reads = {n for n, fn in OPS.items() if kind_of(fn) == "read"}
     acts = {n for n, fn in OPS.items() if kind_of(fn) == "act"}
-    assert (len(OPS), len(reads), len(acts)) == (54, 36, 18)
+    assert (len(OPS), len(reads), len(acts)) == (55, 37, 18)
     assert reads == set(slots_api._READS) and acts == set(slots_api._ACTS), "перечни _READS/_ACTS не по видам"
 
 

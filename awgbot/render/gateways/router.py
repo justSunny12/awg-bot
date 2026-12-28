@@ -11,12 +11,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
+from awgbot.render.gateways.terms import LAN
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 from awgbot.render.textfmt.fit import Step
 
 STEP: Final = "Роутер"                   # шаг пути: полное имя с именем шлюза в строку не встаёт
-LAN: Final = "Локальная сеть"
 ADDR: Final = "Адрес шлюза"
 PLACEHOLDER: Final = "АДРЕС_ШЛЮЗА"
 NET_PLACEHOLDER: Final = "ПОДСЕТЬ"

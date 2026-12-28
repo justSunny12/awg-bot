@@ -22,7 +22,8 @@ from awgbot.agent.gw.channel.model import Server
 from awgbot.agent.gw.lan import api as lan_api
 from awgbot.agent.gw.lan.model import Router
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import NO_SLOT, Cfg, CfgFailed, Channel, Delivery, GwReason, Lan, Peer, Peers, Space
+from awgbot.agent.slots.model import (LAN_REFUSED, NO_SLOT, Cfg, CfgFailed, Channel, Delivery, GwReason, Lan, LanRefused,
+                                      LanSorted, Peer, Peers, Space)
 from awgbot.bot import screens
 from awgbot.bot.callbacks import CancelCB, GwSlotCB, PageCB, SetCB
 from awgbot.bot.handlers.admin.gateways import transit
@@ -34,6 +35,7 @@ from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.middleware import ADMIN
 from awgbot.render import chat
 from awgbot.render.gateways import router as rw
+from awgbot.render.gateways import setup as sw
 from awgbot.render.gateways import terms as words
 from awgbot.render.gateways import transit as tw
 from awgbot.render.gateways import tunnel as uw
@@ -55,7 +57,7 @@ LIVE = Channel(slot=1, online=True, link_fresh=True, since=None, seen_at=None, e
 ALONE = Peers(off="transit", peers=[])
 SERVER = Server(role="active", standby=False, slot_name="Орион", version=None, lan_virtual=("10.240.1.0/24",))
 SERVED = {
-    "slots": (slots_api.Api, ("peers", "channel", "lan", "lan_mode", "cfg")),
+    "slots": (slots_api.Api, ("peers", "channel", "lan", "lan_check", "lan_mode", "cfg")),
     "gw.lan": (lan_api.Api, ("router",)),
     "gw.channel": (channel_api.Api, ("server",)),
 }
@@ -132,10 +134,137 @@ async def test_the_position_already_there_opens_no_question(sockdir, slot, ask, 
         assert not any(f":{tkeys.YES}:" in d for d in _datas(h))
 
 
-async def test_turning_on_without_subnets_is_a_window(sockdir):
-    async with _stand(sockdir, ORION) as h:
+# ── подсеть, с которой включают ──────────────────────────────────────────────
+OTHER = kb.at(kb.IN_LAN, 1)
+MINE = "198.51.100.0/24"
+
+
+def _checks(h, **why: str) -> None:
+    """Сервер берёт всё, кроме названного: `why` — причина по подсети (точки и дробь — подчёркиваниями)."""
+    bad = {k.lstrip("n").replace("_", ".").replace("..", "/"): v for k, v in why.items()}
+
+    def check(slot, text):
+        nets = text.split()
+        return LanSorted(kept=[n for n in nets if n not in bad],
+                         refused=[LanRefused(entry=n, why=bad[n]) for n in nets if n in bad])
+    h.modules["slots"].reset("lan_check").answer_with("lan_check", check)
+
+
+def _put(h) -> list[tuple[bool, str | None]]:
+    return [(bool(c["on"]), c.get("net")) for c in h.modules["slots"].calls_of("lan_mode")]
+
+
+def _bare(sockdir, *stands: str, **kw):
+    return _stand(sockdir, ORION, router=Router(net=None, addr=None, stands=stands), **kw)
+
+
+async def test_a_gateway_without_subnets_is_asked_where_it_stands_and_yes_writes_it(sockdir):
+    """Подсеть называет шлюз; до «да» ничего не записано, «да» везёт её вместе с режимом."""
+    async with _bare(sockdir, NET) as h:
+        _checks(h)
         await h.press(ASK_ON)
-        assert h.answers == [(toast_cap(words.NETS_FIRST), True)] and _card.bodies(h.s) == [], "вопрос не открыт"
+        assert tw.local(NET, tkeys.other(1), True) in h.shown and YES_ON.pack() in _datas(h) and OTHER.pack() in _datas(h)
+        assert _put(h) == [], "до «да» ничего не записано"
+        await h.press(YES_ON)
+        assert _put(h) == [(True, NET)]
+
+
+async def test_a_gateway_with_subnets_names_the_first_and_is_not_asked(sockdir):
+    async with _stand(sockdir, replace(ORION, lan_subnets=[NET, MINE])) as h:
+        await h.press(ASK_ON)
+        assert tw.local(NET, "", False) in h.shown and OTHER.pack() not in _datas(h) and relayed(h) == []
+
+
+async def test_the_first_subnet_the_server_takes_is_offered(sockdir):
+    async with _bare(sockdir, MINE, NET) as h:
+        _checks(h, n198_51_100_0__24="users")
+        await h.press(ASK_ON)
+        assert tw.local(NET, tkeys.other(1), True) in h.shown and MINE not in h.shown
+
+
+async def test_nothing_is_promised_to_open_when_tunnel_addresses_are_off(sockdir):
+    async with _bare(sockdir, NET, peers=Peers(off="off", peers=[])) as h:
+        _checks(h)
+        await h.press(ASK_ON)
+        assert tw.local(NET, tkeys.other(1), False) in h.shown
+
+
+@pytest.mark.parametrize("how", ["silent", "nothing", "unfit"])
+async def test_an_unknown_subnet_is_asked_for_at_once(sockdir, how):
+    async with _bare(sockdir, *(() if how == "nothing" else (NET,))) as h:
+        _checks(h, n192_0_2_0__24="link")
+        if how == "silent":
+            h.modules["gw.lan"].reset("router").refuse("router", *AWAY)
+        await h.press(ASK_ON)
+        assert all(one in h.shown for one in tw.net_ask(words.name(1, ORION.name), True)) and "probe-vpn" in h.shown
+        assert YES_ON.pack() not in _datas(h) and not any(alert for _, alert in h.answers)
+        _checks(h)
+        await h.say(MINE)
+        assert tw.local(MINE, tkeys.other(1), True) in h.shown
+        await h.press(YES_ON)
+        assert _put(h) == [(True, MINE)]
+
+
+async def test_another_subnet_is_typed_over_the_question_and_comes_back_to_it(sockdir):
+    async with _bare(sockdir, NET) as h:
+        _checks(h)
+        await h.press(ASK_ON)
+        await h.press(OTHER)
+        assert all(one in h.shown for one in tw.net_ask(words.name(1, ORION.name), False)) and "probe-vpn" in h.shown
+        await h.say("198.51.100.7/24")
+        assert tw.local(MINE, tkeys.other(1), True) in h.shown, "адрес с маской — подсеть"
+        assert _put(h) == []
+        await h.press(YES_ON)
+        assert _put(h) == [(True, MINE)]
+
+
+@pytest.mark.parametrize("typed, said", [("192.0.2.0/24 198.51.100.0/24", tw.NET_ONE), ("192.0.2.0/24,198.51.100.0/24", tw.NET_ONE),
+                                         (MINE, sw.why("users"))])
+async def test_an_unfit_subnet_says_why_and_the_input_stays(sockdir, typed, said):
+    async with _bare(sockdir, NET) as h:
+        _checks(h, n198_51_100_0__24="users")
+        await h.press(OTHER)
+        await h.say(typed)
+        assert said in h.shown and YES_ON.pack() not in _datas(h)
+        await h.say(NET)
+        assert tw.local(NET, tkeys.other(1), True) in h.shown and _put(h) == []
+
+
+async def test_what_changed_while_typing_decides(sockdir):
+    """Пока вводили: шлюзу задали подсеть — вопрос о ней; режим включили — экран, а не вопрос; шлюз сняли — список."""
+    async with _bare(sockdir, NET) as h:
+        _checks(h)
+        await h.press(OTHER)
+        h.modules["slots"].reset("get").answer_with("get", lambda slot: OFF)
+        await h.say(MINE)
+        assert tw.local(NET, "", False) in h.shown
+        await h.press(OTHER)
+        h.modules["slots"].reset("get").answer_with("get", lambda slot: ON)
+        await h.say(MINE)
+        assert "probe-vpn" in h.shown and YES_ON.pack() not in _datas(h)
+        await h.press(OTHER)
+        h.modules["slots"].reset("get").refuse("get", "failed", {"why": NO_SLOT})
+        await h.say(MINE)
+        assert "probe-list" in h.shown and _put(h) == []
+
+
+async def test_a_gateway_that_answers_after_the_admin_left_opens_nothing(sockdir):
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(**_):
+        entered.set()
+        assert release.wait(10)
+        return Router(net=None, addr=None, stands=(NET,))
+    async with _bare(sockdir, NET) as h:
+        _checks(h)
+        h.modules["gw.lan"].reset("router").answer_with("router", slow)
+        first = asyncio.create_task(h.press(ASK_ON))
+        await until(entered.is_set)
+        await h.press(kb.at(kb.NETS, 1))
+        shown = h.shown
+        release.set()
+        await first
+        assert h.shown == shown and YES_ON.pack() not in _datas(h)
 
 
 async def test_the_link_names_the_other_gateways_that_carry_vpn(sockdir):

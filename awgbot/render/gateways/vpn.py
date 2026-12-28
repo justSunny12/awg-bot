@@ -9,7 +9,7 @@ from collections.abc import Iterable, Sequence
 from typing import Final
 
 from awgbot.render.gateways import checks
-from awgbot.render.gateways.terms import NETS_FIRST, NEVER, SMB, TURN_OFF, TURN_ON
+from awgbot.render.gateways.terms import NEVER, SMB, TURN_OFF, TURN_ON
 from awgbot.render.textfmt.base import _e, num
 from awgbot.render.units import plural_ru
 
@@ -107,7 +107,7 @@ def note(shared_on: bool) -> tuple[str, ...]:
     return (*NOTE, NOTE_SHARED) if shared_on else NOTE
 
 
-__all__ = ["COMMANDS", "COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE", "NETS_FIRST",
+__all__ = ["COMMANDS", "COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE",
            "NEVER", "NOTE", "NOTE_SHARED", "NOT_KNOWN", "NO_ADDRS", "OFF", "ON", "ROUTER",
            "SHARED", "SMB", "SMB_BLOCKED", "SMB_NONE", "SMB_TUNNEL", "SMB_WAIT", "STATE", "TURN_OFF", "TURN_ON", "UNCHECKED", "UNKNOWN", "UPLINK",
            "WORKS", "broken", "code", "dns", "iface", "note", "packets", "rest", "shared", "smb", "smb_blocked", "virtual"]

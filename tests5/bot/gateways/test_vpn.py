@@ -1,4 +1,4 @@
-"""«🔀 VPN за шлюзом» и свои домены над подставным агентом: режим по слоту сервера и «включить» без подсетей окном; состояние
+"""«🔀 VPN за шлюзом» и свои домены над подставным агентом: режим по слоту сервера; состояние
 по проверкам шлюза — 🟢 только при ответе и без провалов; шлюз молчит — режим и роутер на месте, прочее «нет связи»; шлюз
 на другой версии — без действий; свои домены по порядку страницами; ввод делит и проверяет введённое, не принятое названо,
 уже бывшее подсвечено; «убрать» уходит один раз и не трогает чужой домен; каждый отказ — словами; чужие строки
@@ -120,22 +120,13 @@ def listed(monkeypatch):
 @pytest.mark.parametrize("slot, button", [
     (ON, kb.at(kb.TRANSIT_ASK, 1, kb.OFF)),
     (replace(ORION, lan_subnets=["192.0.2.0/24"]), kb.at(kb.TRANSIT_ASK, 1, kb.ON)),
-], ids=["on", "off"])
+    (ORION, kb.at(kb.TRANSIT_ASK, 1, kb.ON)),
+], ids=["on", "off", "no-subnets"])
 async def test_the_mode_word_asks_for_the_other_position(sockdir, slot, button):
     async with _stand(sockdir, slot) as h:
         await h.press(OPEN)
         assert button.pack() in _card.datas(h.shown) and (vkb.router(1) in h.shown) is slot.lan_mode
-
-
-async def test_turning_on_without_subnets_says_so_in_a_window_and_leads_nowhere(sockdir):
-    async with _stand(sockdir, ORION, slots__lan=replace(LAN, nets=[])) as h:
-        await h.press(OPEN)
-        datas = _card.datas(h.shown)
-        assert kb.at(kb.VPN, 1, vkb.NO_NETS).pack() in datas and not any(":lan_ask:" in d for d in datas)
-        assert vw.STATE not in h.shown, "выключен — состояния нет"
-        shown = h.shown
-        await h.press(kb.at(kb.VPN, 1, vkb.NO_NETS))
-        assert _alerts(h) == [toast_cap(vw.NETS_FIRST)] and h.shown == shown
+        assert (vw.STATE in h.shown) is slot.lan_mode, "выключен — состояния нет"
 
 
 @pytest.mark.parametrize("silent", [False, True], ids=["answers", "silent"])

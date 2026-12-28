@@ -22,9 +22,14 @@ def answers(slot: int, on: bool) -> str:
     return ui.row((words.YES_OFF, kb.at(YES, slot, kb.OFF), "danger"), back)
 
 
+def other(slot: int) -> str:
+    """Назвать другую подсеть — ввод на том же экране."""
+    return kb.word(words.OTHER, kb.IN_LAN, slot)
+
+
 def resolver() -> str:
     """Дверь в «Свой резолвер» настроек."""
     return sections.door(sections.RESOLVER, words.SETTINGS)
 
 
-__all__ = ["YES", "answers", "resolver"]
+__all__ = ["YES", "answers", "other", "resolver"]

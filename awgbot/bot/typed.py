@@ -74,9 +74,11 @@ async def _more(db: Db, place: Place, ctx: Mapping[str, Any], bad: section.Partl
 
 async def accept(message: Message, db: Db, state: FSMContext, field: Field, memo: Mapping[str, Any], ctx: dict[str, Any], *,
                  after: section.After | None = None,
-                 lost: Callable[[RemoteError], Awaitable[bool]] | None = None) -> None:
+                 lost: Callable[[RemoteError], Awaitable[bool]] | None = None,
+                 then: Callable[[Any], Awaitable[None]] | None = None) -> None:
     """Введённое — в запись, исход — на хозяина. `memo` — от `held`, `ctx` — данные обновления с `link` и `clock`; `after` —
-    что сменилось для показа вместе с записью; `lost` — объекта больше нет: сказано им самим — `True`."""
+    что сменилось для показа вместе с записью; `lost` — объекта больше нет: сказано им самим — `True`; `then` — следующий шаг по принятому значению вместо
+    возврата на хозяина."""
     ref = int(memo["ctx_ref"])
     await show.keep_input(db, message)
 
@@ -114,6 +116,9 @@ async def accept(message: Message, db: Db, state: FSMContext, field: Field, memo
     if after is not None:
         ctx.update(await after(dict(ctx, db=db)))
     await state.clear()
+    if then is not None:
+        await then(got)
+        return
     await show.back_to_context(message, db, memo, mark=marks or field.row, state=state, **ctx)
 
 

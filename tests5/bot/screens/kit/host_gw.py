@@ -109,6 +109,7 @@ class GatewayHost:
     uplink_handshake: int | None = None
     mark: str = "confirmed"
     lan_mode: bool = False
+    stands: str = LAN                           # подсеть, в которой шлюз стоит (маршрут интерфейса по умолчанию)
     resolver_up: bool = True                    # резолвер VPN-транзита запущен
     lan_pkts: int = 0                           # счётчики таблицы локальной сети: из сети наружу, DNS с роутера
     dns_pkts: int = 0
@@ -294,7 +295,7 @@ class GatewayHost:
         return DefaultRoute(present=True, dev=IfName(WAN), via=Addr4(ROUTER))
 
     def link_routes(self, dev: str) -> tuple[Net4, ...]:
-        return (Net4(LAN),) if dev == WAN else ()
+        return (Net4(self.stands),) if dev == WAN else ()
 
     def link_routes6(self, dev: str) -> tuple[str, ...]:
         return ()

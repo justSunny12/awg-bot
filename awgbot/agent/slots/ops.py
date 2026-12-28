@@ -21,7 +21,7 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.model import (FEED_NETS_MAX, CanAdd, Candidate, Cfg,
                                       Channel, ChannelPorts, Code, Drift, FeedsHeld, FeedText, Issued, Join,
                                       JoinClosed, JoinId, JoinKind, JoinPeek, JoinVerdict, Keep, KeepBlock,
-                                      Label, Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
+                                      Label, Lan, LanPut, LanSorted, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
                                       PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
@@ -187,8 +187,11 @@ class Slots:
     def lan_nets(self, slot: SlotId, text: LanText) -> LanPut:
         return self._ctx.parts.lan.lan_nets(slot, text)
 
-    def lan_mode(self, slot: SlotId, on: bool) -> None:
-        self._ctx.parts.lan.lan_mode(slot, on)
+    def lan_check(self, slot: SlotId, text: LanText) -> LanSorted:
+        return self._ctx.parts.lan.lan_check(slot, text)
+
+    def lan_mode(self, slot: SlotId, on: bool, net: Net4 | None = None) -> None:
+        self._ctx.parts.lan.lan_mode(slot, on, net)
 
     # ── что шлюз сообщает и что ему раздают ──────────────────────────────────
     def feeds_put(self, domains: FeedText, nets: Annotated[builtins.list[Net4], Max(FEED_NETS_MAX)],

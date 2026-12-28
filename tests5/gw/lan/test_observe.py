@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
+
 from awgbot.agent.wire.gwchan.link import feeds_hash
 from tests5.kit import T0, FakeClock
 
@@ -77,6 +79,13 @@ def test_the_router_recipe_names_the_subnet_and_the_gateway_address(tmp_path):
     st, _, _ = lan_stand(tmp_path)
     got = st.api.router()
     assert (got.net, got.addr) == (LAN4, LAN_ADDR)
+
+
+@pytest.mark.parametrize("stands, told", [((LAN4,), (LAN4,)), ((), ()), (None, ())], ids=["one", "none", "unread"])
+def test_the_gateway_names_where_it_stands_before_it_is_told_a_subnet(tmp_path, stands, told):
+    st, scene, _ = lan_stand(tmp_path)
+    scene.stands = stands
+    assert st.api.router().stands == told
 
 
 # ── помощник списков, непрочитанные счётчики, порядок «прочитал — записал» ────

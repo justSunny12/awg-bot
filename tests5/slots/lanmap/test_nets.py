@@ -221,6 +221,38 @@ def test_transit_is_written_and_switched_off_again(w):
     assert w.slots.get(1).lan_mode is False
 
 
+def test_transit_takes_its_first_subnet_with_it(w):
+    """Слоту без подсетей — подсеть и режим одной записью; свои есть — присланная не берётся."""
+    _slot(w)
+    with w.admin_acts():
+        w.slots.lan_mode(1, True, "192.168.1.0/24")
+    row = w.slots.get(1)
+    assert (row.lan_mode, row.lan_subnets) == (True, ["192.168.1.0/24"])
+    with w.admin_acts():
+        w.slots.lan_mode(1, True, "192.168.2.0/24")
+    assert w.slots.get(1).lan_subnets == ["192.168.1.0/24"]
+
+
+def test_transit_with_an_unfit_subnet_changes_nothing(w):
+    _slot(w)
+    with w.admin_acts():
+        with pytest.raises(ApiError) as e:
+            w.slots.lan_mode(1, True, "10.8.0.0/25")
+    assert why(e) == ("failed", m.LAN_REFUSED) and e.value.data["refused"][0]["why"] == "users"
+    row = w.slots.get(1)
+    assert (row.lan_mode, row.lan_subnets) == (False, [])
+
+
+def test_a_check_sorts_like_the_write_and_writes_nothing(w):
+    _slot(w)
+    text = "192.168.1.0/24 foo 10.8.0.0/25 10.241.5.0/24 192.168.1.128/25"
+    with w.admin_acts():
+        got = w.slots.lan_check(1, text)
+        assert w.slots.get(1).lan_subnets == []
+        put = w.slots.lan_nets(1, text)
+    assert (got.kept, got.refused) == (put.kept, put.refused)
+
+
 def test_switching_transit_off_needs_no_subnet(w):
     _slot(w)
     with w.admin_acts():

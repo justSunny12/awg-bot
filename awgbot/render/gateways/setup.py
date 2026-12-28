@@ -35,7 +35,6 @@ LABEL_HINT: Final = "Где стоит шлюз, одним-двумя слов�
 # пустое сообщение (стикер, фото) — не «убрать»: снять подпись или подсети можно только словом «-»
 LABEL_EMPTY: Final = "Пусто — пришли подпись или «-»"
 NETS_EMPTY: Final = "Пусто — пришли подсети через пробел или «-»"
-NETS_TITLE: Final = "Подсети: не принято"
 LAN_NEEDED: Final = "Включён VPN за шлюзом: сначала выключи его, потом убирай подсети"
 
 ALREADY: Final = "Шлюз уже снят"
@@ -158,6 +157,6 @@ def removed(name: str, last: bool) -> str:
 
 
 __all__ = ["ALREADY", "IN_ASK", "IN_ROW", "LABEL", "LABEL_EMPTY", "LABEL_HINT", "LAN_NEEDED", "NAME", "NAME_ASK",
-           "NAME_HINT", "NETS_EMPTY", "NETS_TITLE", "NOT_SWITCHED", "NO_LABEL", "NO_NETS", "NO_TABLE", "REMOVE",
+           "NAME_HINT", "NETS_EMPTY", "NOT_SWITCHED", "NO_LABEL", "NO_NETS", "NO_TABLE", "REMOVE",
            "REPLACE", "SSH_WHAT", "UPDATE_FIRST", "label", "label_ask", "label_long", "name_ask", "nets", "nets_ask",
            "page", "plain", "refused", "remove_ask", "removed", "why"]

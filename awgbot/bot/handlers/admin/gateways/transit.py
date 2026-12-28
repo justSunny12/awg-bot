@@ -1,7 +1,12 @@
 """transit.py — вопрос «включить или выключить VPN за шлюзом» слоем над экраном VPN за шлюзом и его «да».
 
 Вопрос несёт положение, которого хотят (`val`); кнопка прежнего выпуска без него устарела. Режим уже такой — вопрос не
-открывается: так и сказано, экран перечитан. Без подсетей включать нечего — окно, как у «включить» самого экрана.
+открывается: так и сказано, экран перечитан.
+
+Включают с подсетью, и вопрос её называет: заданную шлюзу первой, а не задана — ту, в которой шлюз стоит сам, если сервер
+её возьмёт. «другая» — ввод на том же экране, после него тот же вопрос; шлюз свою не назвал — ввод сразу. Записывает
+подсеть только «да», вместе с режимом: отмена ничего не меняет.
+
 Связь подсетей вопрос называет, только когда она появится или пропадёт; свой резолвер — только при включении и только
 когда известно, что его нет: служба хоста молчит — строки нет, а вопрос открывается.
 
@@ -12,23 +17,29 @@
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+import ipaddress
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery
+from aiogram.types import CallbackQuery, Message
 
+from awgbot.agent.gw.lan import api as lan_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import NO_SLOT, Channel, Peers, Slot
-from awgbot.bot import dialog, errors, outcome, reads, show
+from awgbot.agent.slots.model import LAN_REFUSED, NO_SLOT, Channel, Peers, Slot
+from awgbot.bot import dialog, errors, outcome, reads, show, typed
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
+from awgbot.bot.gateways import entry, lannets
 from awgbot.bot.handlers.admin.gateways import common, router
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.keyboards.gateways import transit as keys
+from awgbot.bot.settings import section
+from awgbot.bot.states import GatewayInput
 from awgbot.bot.store import Db
+from awgbot.bot.tg import answers
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
 from awgbot.render.gateways import terms
@@ -36,9 +47,10 @@ from awgbot.render.gateways import transit as words
 from awgbot.render.textfmt.atoms import is_long
 
 ASK: Final = "gw_lan"                    # вид диалога вопроса; объект — слот
+NET: Final = "gw_lan_net"                # подсеть, которую назвал вопрос
 # у слота связи подсетей не будет при любом режиме: адреса в туннеле выключены, шлюз другой линии выпусков
 _NEVER_LINKED: Final = frozenset({"off", "line"})
-REFUSED: Final = {"lan_needed": terms.NETS_FIRST, "no_device": common.NO_DEVICE}
+REFUSED: Final = {LAN_REFUSED: words.NET_STALE, "no_device": common.NO_DEVICE}
 
 
 def _slots(link: Link) -> Any:
@@ -56,15 +68,56 @@ def _linked(row: Slot, on: bool, peers: Peers, rows: Sequence[Slot]) -> str:
     return words.linked_on(names) if names else ""
 
 
+def _name(row: Slot) -> str:
+    return terms.name(int(row.id), str(row.name), str(row.label))
+
+
+def _reads(link: Link, slot: int) -> list[Any]:
+    """Чтения вопроса: слот, его соседи, все слоты, свой резолвер (его отказ вопросу не мешает)."""
+    slots = _slots(link)
+    return [slots.get.call(slot), slots.peers.call(slot), slots.list.call(), link.of(resolver_api.Api, "resolver").users.call()]
+
+
+async def _own(link: Link, slot: int) -> str:
+    """Подсеть, в которой шлюз стоит сам, — первая, которую сервер возьмёт; не узнать или не годится — пусто."""
+    got = common.far(await reads.tried(link.of(lan_api.Api, "gw.lan", to=slot).router(), limit=common.SLOW_READ))
+    if got is None or not got.stands:
+        return ""
+    kept = (await _slots(link).lan_check(slot, " ".join(str(n) for n in got.stands))).kept
+    return str(kept[0]) if kept else ""
+
+
+def _question(row: Slot, peers: Peers, rows: Sequence[Slot], users: Any, on: bool, net: str) -> list[str]:
+    """Блоки вопроса; `net` — подсеть, с которой включают."""
+    slot = int(row.id)
+    alone = on and users is not None and users.mode == "public"
+    lan = ""
+    if on:
+        fresh = not row.lan_subnets
+        lan = words.local(net, keys.other(slot) if fresh else "", fresh and peers.off not in _NEVER_LINKED)
+    title, *body = words.ask(_name(row), on)
+    layer = [title, lan, *body, _linked(row, on, peers, rows), words.no_resolver(keys.resolver()) if alone else "",
+             keys.answers(slot, on)]
+    return [one for one in layer if one]
+
+
+async def _open(state: FSMContext, slot: int, net: str) -> None:
+    await state.clear()
+    await dialog.opened(state, ASK, slot)
+    await state.update_data({NET: net})
+
+
 async def on_ask(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                  **data: Any) -> None:
     slot, on = callback_data.slot, kb.WANTED[callback_data.val]
-    ctx, slots = dict(data, link=link, clock=clock), _slots(link)
+    ctx = dict(data, link=link, clock=clock)
     try:
-        got = await link.batch(slots.get.call(slot), slots.peers.call(slot), slots.list.call(),
-                               link.of(resolver_api.Api, "resolver").users.call())
+        got = await link.batch(*_reads(link, slot))
         row, peers, rows = reads.batch_ok(got[:3], NO_SLOT)
         users = common.far(got[3])
+        net = str(row.lan_subnets[0]) if row.lan_subnets else ""
+        if on and not net and row.usable and not row.lan_mode:
+            net = await _own(link, slot)
     except RemoteError as e:
         await common.lost(cb, db, e, state, ctx)
         return
@@ -75,16 +128,61 @@ async def on_ask(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
         await outcome.done_here(cb, db, (kb.VPN_KIND, slot), ctx, toast=words.ALREADY_ON if on else words.ALREADY_OFF,
                                 state=state)
         return
-    if on and not row.lan_subnets:
-        await errors.tell(cb, terms.NETS_FIRST)
+    if not answers.latest(cb):                         # шлюз отвечал долго, а человек уже нажал другое
+        await cb.answer()
         return
-    alone = on and users is not None and users.mode == "public"
-    layer = [*words.ask(terms.name(slot, str(row.name), str(row.label)), on), _linked(row, on, peers, rows),
-             words.no_resolver(keys.resolver()) if alone else "", keys.answers(slot, on)]
-    await state.clear()
-    await dialog.opened(state, ASK, slot)
-    await show.over(cb, db, kb.VPN_KIND, slot, [one for one in layer if one], ctx, state=state)
+    if on and not net:
+        await typed.ask(cb, db, state, GatewayInput.value, _FIELD, _FIELD.name, (kb.VPN_KIND, slot),
+                        words.net_ask(_name(row), True), ctx, door=kb.at(kb.VPN, slot).pack())
+        return
+    await _open(state, slot, net)
+    await show.over(cb, db, kb.VPN_KIND, slot, _question(row, peers, rows, users, on, net), ctx, state=state)
     await cb.answer()
+
+
+# ── другая подсеть ───────────────────────────────────────────────────────────
+async def _get(link: Link, slot: int) -> Slot:
+    got: Slot = await _slots(link).get(slot)
+    return got
+
+
+def _net(text: str) -> str:
+    """Одна подсеть; годится ли она, решает сервер."""
+    if not text:
+        raise section.Bad(words.NET_EMPTY)
+    if len(text.replace(",", " ").replace(";", " ").split()) != 1:
+        raise section.Bad(words.NET_ONE)
+    try:
+        return str(ipaddress.ip_network(text, strict=False))
+    except ValueError:
+        return text
+
+
+async def _check(link: Link, slot: int, net: str) -> section.Marks:
+    got = await _slots(link).lan_check(slot, net)
+    if got.refused:
+        raise section.Partly(terms.NOT_TAKEN, lannets.refused(got.refused), title=terms.NETS_TITLE)
+    return None
+
+
+async def _asked(message: Message, ctx: Mapping[str, Any], slot: int, net: str) -> None:
+    """Подсеть годится — тот же вопрос, уже с ней. Пока вводили, шлюз получил свои подсети — вопрос о них; режим уже
+    включён или шлюз не годен — экран, каков он есть."""
+    db, link, state = ctx["db"], ctx["link"], ctx["state"]
+    data = {k: v for k, v in ctx.items() if k not in ("db", "state")}
+    got = await link.batch(*_reads(link, slot))
+    row, peers, rows = reads.batch_ok(got[:3], NO_SLOT)
+    if not row.usable or row.lan_mode:
+        await show.back_to_context(message, db, {"ctx_kind": kb.VPN_KIND, "ctx_ref": slot}, state=state, **data)
+        return
+    net = str(row.lan_subnets[0]) if row.lan_subnets else net
+    await _open(state, slot, net)
+    await show.over_typed(message, db, kb.VPN_KIND, slot, _question(row, peers, rows, common.far(got[3]), True, net), data,
+                          state=state)
+
+
+_FIELD: Final = entry.declare(entry.Entry(kb.IN_LAN, kb.VPN_KIND, kb.VPN, terms.LAN, _get,
+                                          lambda row: words.net_ask(_name(row), False), _net, _check, then=_asked))
 
 
 def _applied(channel: Channel) -> words.Applied:
@@ -100,11 +198,11 @@ async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
     ctx, slots = dict(data, link=link, clock=clock), _slots(link)
     vpn = (kb.VPN_KIND, slot)
     try:
-        async with dialog.acting(state, ASK, slot):
+        async with dialog.acting(state, ASK, slot) as held:
             row, channel = reads.batch_ok(await link.batch(slots.get.call(slot), slots.channel.call(slot)), NO_SLOT)
             was = row.lan_mode == on or not row.usable
             if not was:
-                await slots.lan_mode(slot, on)
+                await (slots.lan_mode(slot, on, str(held[NET])) if on else slots.lan_mode(slot, on))
     except RemoteError as e:
         if not await common.refused(cb, db, state, ctx, e, vpn):
             await errors.refused(cb, e, REFUSED)           # вопрос жив: причина — окном над ним

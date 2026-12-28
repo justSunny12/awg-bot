@@ -24,9 +24,11 @@ class Lan:
         сам открывает им маскарад шлюза."""
         c = self._ctx
         env = c.gwhost.env()
-        addr = c.gwhost.plumbing().lan_addr
+        plumbing = c.gwhost.plumbing()
+        addr = plumbing.lan_addr
         return Router(net=Net4(str(env.lan_subnets[0])) if env.lan_subnets else None,
-                      addr=None if addr is None else Addr4(str(addr)))
+                      addr=None if addr is None else Addr4(str(addr)),
+                      stands=plumbing.lan_nets or ())
 
     def lists_refresh(self) -> Lists:
         return lists.refresh(self._ctx)

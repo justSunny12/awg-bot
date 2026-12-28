@@ -17,7 +17,7 @@ from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.lanmap import acts, view
 from awgbot.agent.slots.lanmap.table import Table
 from awgbot.agent.slots.lanmap.world import peer_prefixes, row, world
-from awgbot.agent.slots.model import Lan, LanPut, LanText, PeerNets, Peers, SlotId, Twin
+from awgbot.agent.slots.model import Lan, LanPut, LanSorted, LanText, PeerNets, Peers, SlotId, Twin
 from awgbot.proto.types import Net4
 
 
@@ -54,8 +54,11 @@ class Part:
     def lan_nets(self, slot: SlotId, text: LanText) -> LanPut:
         return acts.lan_nets(self._ctx, self._table, slot, text)
 
-    def lan_mode(self, slot: SlotId, on: bool) -> None:
-        acts.lan_mode(self._ctx, self._table, slot, on)
+    def lan_check(self, slot: SlotId, text: LanText) -> LanSorted:
+        return acts.lan_check(self._ctx, slot, text)
+
+    def lan_mode(self, slot: SlotId, on: bool, net: Net4 | None = None) -> None:
+        acts.lan_mode(self._ctx, self._table, slot, on, net)
 
     def ensure(self) -> None:
         self._table.ensure()

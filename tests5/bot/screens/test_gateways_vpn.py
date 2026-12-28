@@ -64,7 +64,7 @@ OWN = OwnLists(vpn=("youtube.com", "chatgpt.com"), ru=("sberbank.ru",))
 ADDED = {"adm.gw.vpn", "adm.gw.vpn.on", "adm.gw.vpn.add.bad", "adm.gw.vpn.offline"}
 REMOVED: set[str] = set()
 PAIRED: tuple[tuple[Shot, PairWorld, bool], ...] = (
-    (_shot("adm.gw.vpn", (OPEN,), "VPN за шлюзом: выключен, подсетей нет — «включить» окном"), gateway(), True),
+    (_shot("adm.gw.vpn", (OPEN,), "VPN за шлюзом: выключен, подсетей нет"), gateway(), True),
     (_shot("adm.gw.vpn.on", (OPEN,), "VPN за шлюзом: включён, свои домены «напрямую» и «в туннель»"),
      gateway(transit=True, own=OWN), True),
     (_shot("adm.gw.vpn.add.bad", (text("sber ozon_ru 192.0.2.10"),), "свои домены: не домены названы, ввод жив",

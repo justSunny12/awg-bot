@@ -38,8 +38,8 @@ from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, DeviceId, internal
 from awgbot.agent.slots.model import (CanAdd, Candidate, Cfg, Channel,
                                       ChannelPorts, Code, Drift, FeedsHeld, Issued, Join, JoinClosed, JoinId,
                                       JoinKind, JoinPeek, JoinVerdict, Keep, KeepBlock, Label, Lan,
-                                      FEED_NETS_MAX, FeedText, LanPut, LanText, Link, LinkFact, LinkState, OldUplink, OwnLists,
-                                      PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
+                                      FEED_NETS_MAX, FeedText, LanPut, LanSorted, LanText, Link, LinkFact, LinkState,
+                                      OldUplink, OwnLists, PeerNets, Peers, Rekey, RekeyStarted, Removed, Slot, SlotId, Smb, SmbTunnel)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind
 from awgbot.agent.wire.gwchan.snapshot import Snapshot
 from awgbot.proto.ops import act, read
@@ -249,11 +249,19 @@ class Api(Protocol):
         годной — `failed{why: lan_refused}` (`data.refused` — первые три отказа; `LanPut.refused` — все); таблица
         не встала — подсети записаны, `Lan.space.table_error` назовёт отказ."""
 
+    @read
+    @rule(ADMINS)
+    def lan_check(self, slot: SlotId, text: LanText) -> LanSorted:
+        """Что `lan_nets` взяла бы из присланного и что нет — теми же правилами, ничего не записывая."""
+
     @act(time="script")
     @rule(ADMINS, via=CHAT)
-    def lan_mode(self, slot: SlotId, on: bool) -> None:
+    def lan_mode(self, slot: SlotId, on: bool, net: Net4 | None = None) -> None:
         """VPN-транзит («за шлюзом — без VPN»). Включить без подсети — `failed{why: lan_needed}`; без годного
-        устройства слота (запись не читается `devices.get`) — `failed{why: no_device}`."""
+        устройства слота (запись не читается `devices.get`) — `failed{why: no_device}`. `net` — подсеть слоту, у
+        которого их ещё нет: записывается вместе с режимом, документ шлюзу — один; не годится —
+        `failed{why: lan_refused}`, как у `lan_nets`, и режим прежний. Свои подсети у слота есть — `net` не
+        берётся."""
 
     @act
     @internal
@@ -408,7 +416,7 @@ class Api(Protocol):
 
 _READS: Final = frozenset({"list", "get", "can_add", "base_link", "by_device", "links", "link", "link_state",
                            "rekey_state", "rekey_slots", "channels", "channel", "cfg", "drift", "snapshot",
-                           "channel_alive", "lan", "lan_space", "lan_twins", "peers", "peer_nets", "feeds",
+                           "channel_alive", "lan", "lan_space", "lan_twins", "peers", "peer_nets", "lan_check", "feeds",
                            "smb", "smb_tunnel", "own_lists", "keep", "keep_block", "joins", "join",
                            "join_command", "join_peek", "candidates", "old_uplink", "fw_links",
                            "channel_ports", "trusted_addresses"})

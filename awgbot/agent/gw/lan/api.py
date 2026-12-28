@@ -29,7 +29,7 @@ class Api(Protocol):
     @read(time="script")
     @rule(ADMINS, via=ON_HOST)
     def router(self) -> Router:
-        """Подсеть и адрес шлюза для рецепта роутера — их знает только шлюз. Хост."""
+        """Подсеть и адрес шлюза для рецепта роутера и подсети, в которых он стоит, — их знает только шлюз. Хост."""
 
     @act(time="script")
     @rule(ADMINS, via=ON_HOST)

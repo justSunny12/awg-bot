@@ -31,7 +31,7 @@ from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.own.model import Item, Own
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import NO_SLOT, Lan, Slot, Smb
-from awgbot.bot import errors, paging, reads, screens, show
+from awgbot.bot import paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers.admin.gateways import common
@@ -110,7 +110,7 @@ def _state(f: Far | None) -> str:
 def _mode(s: Seen) -> str:
     on = s.slot.lan_mode
     shown = vw.ON if on else vw.OFF
-    return f"{shown} · {vkb.mode(int(s.slot.id), on, bool(s.lan.nets))}" if s.slot.usable else shown
+    return f"{shown} · {vkb.mode(int(s.slot.id), on)}" if s.slot.usable else shown
 
 
 def _shared(t: Transit, clock: Clock) -> str:
@@ -192,9 +192,6 @@ screens.register(kb.VPN_KIND, _screen, role=ADMIN)
 async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, clock: Clock,
                   **data: Any) -> None:
     slot = callback_data.slot
-    if callback_data.val == vkb.NO_NETS:
-        await errors.tell(cb, vw.NETS_FIRST)
-        return
     place = show.origin(cb)[1]
     await common.opened(cb, db, state, dict(data, link=link, clock=clock),
                         lambda: _screen(slot, link=link, clock=clock, place=place))

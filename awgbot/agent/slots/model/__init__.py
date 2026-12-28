@@ -23,7 +23,7 @@ from awgbot.agent.slots.model._base import (FEED_NETS_MAX, CHANNEL_PORT, DEVICE,
                                             Slot, SlotId, SlotRoute, Unbuilt, Value, WRITE)
 from awgbot.agent.slots.model._join import (Candidate, Issued, Join, JoinClosed,
                                             JoinHost, JoinPeek, JoinVerdict, OldUplink, RekeyStarted, Removed, Revert)
-from awgbot.agent.slots.model._lan import (Keep, Lan, LanIssue, LanIssueKind, LanPut, LanRefused, OwnLists,
+from awgbot.agent.slots.model._lan import (Keep, Lan, LanIssue, LanIssueKind, LanPut, LanRefused, LanSorted, OwnLists,
                                            OwnRejected, Peer, PeerNets, Peers, PeersOff, Smb, SmbBlock, SmbTunnel,
                                            Space, SpaceProblem, Twin)
 
@@ -34,7 +34,7 @@ __all__ = ["CHANNEL_PORT", "TEMP_ALERT_C",
            "INSTALLING", "Issued", "JOINED", "JOINING", "JOIN_TRIES", "Join", "JoinClose", "JoinClosed", "JoinHost",
            "JoinId", "JoinKind", "JoinPeek", "JoinRelease", "JoinResult", "JoinState", "JoinStep", "JoinVerdict",
            "Keep", "KeepBlock", "LAN_NEEDED", "LAN_REFUSED", "LAN_SPACE", "LAN_SUBNETS_MAX", "LIMIT",
-           "LINE", "LINK_CIDRS", "LINK_PORTS", "Label", "Lan", "LanIssue", "LanIssueKind", "LanPut", "LanRefused",
+           "LINE", "LINK_CIDRS", "LINK_PORTS", "Label", "Lan", "LanIssue", "LanIssueKind", "LanPut", "LanRefused", "LanSorted",
            "LanText", "Link", "LinkFact", "LinkState", "NO_ADMIN", "NO_DEVICE", "NO_SLOT",
            "OldUplink", "OtherLine", "OwnLists", "OwnRejected", "Peer", "PeerNets", "PeerNetsSeen", "Peers", "PeersOff",
            "Ping", "REKEY_ACTIVE", "RELEASE", "Rekey", "RekeyAuto", "RekeyFail", "RekeyStage", "RekeyStarted",

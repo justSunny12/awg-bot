@@ -102,6 +102,13 @@ class LanRefused:
 
 
 @dataclass(frozen=True)
+class LanSorted:
+    """Что правка локальных подсетей взяла бы из присланного и что нет — без записи."""
+    kept: list[Net4]
+    refused: list[LanRefused]
+
+
+@dataclass(frozen=True)
 class LanPut:
     """Итог правки локальных подсетей: весь список слота после правки, что не взято, адреса в туннеле."""
     kept: list[Net4]

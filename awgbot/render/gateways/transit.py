@@ -9,12 +9,17 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final, Literal
 
+from awgbot.render.gateways.terms import LAN
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
 
 YES_ON: Final = "✅ Включить"
 YES_OFF: Final = "☑️ Выключить"
 SETTINGS: Final = "⚙️ Настройки"           # дверь к своему резолверу
+OTHER: Final = "другая"                     # подсеть, а не та, что назвал шлюз
+NET_EMPTY: Final = "Пусто — пришли подсеть"
+NET_ONE: Final = "Нужна одна подсеть"
+NET_STALE: Final = "Эта подсеть больше не подходит — задай другую"
 ALREADY_ON: Final = "Уже включён"
 ALREADY_OFF: Final = "Уже выключен"
 
@@ -34,6 +39,20 @@ def ask(name: str, on: bool) -> tuple[str, ...]:
     """Вопрос и что будет; `name` — простой текст."""
     verb = "Включить" if on else "Выключить"
     return rich.para(f"🔀 <b>{verb} VPN за шлюзом {_e(name)}?</b>"), rich.para(*(_ON if on else _OFF))
+
+
+def local(net: str, other: str, opens: bool) -> str:
+    """Подсеть, с которой включится режим; `other` — слово-кнопка «другая» (пусто — подсеть уже задана шлюзу); `opens` —
+    включение откроет её из VPN."""
+    now = f"{LAN}: <code>{_e(net)}</code>" + (f" · {other}" if other else "")
+    return rich.para(now, *(("Она станет доступна твоим устройствам через VPN",) if opens else ()))
+
+
+def net_ask(name: str, unknown: bool) -> tuple[str, ...]:
+    """Приглашение подсети; `unknown` — шлюз свою не назвал: сказано, почему спрашиваем."""
+    why = ("Шлюз не сообщил, в какой сети стоит",) if unknown else ()
+    return (rich.para(f"🗺 <b>{LAN} шлюза {_e(name)}</b>"),
+            rich.para(*why, "Отправь подсеть сообщением, например: <code>192.168.1.0/24</code>"))
 
 
 def linked_on(names: Sequence[str]) -> str:
@@ -62,5 +81,5 @@ def done(on: bool, how: Applied) -> str:
     return f"VPN за шлюзом {state} — шлюз применит сам"
 
 
-__all__ = ["ALREADY_OFF", "ALREADY_ON", "Applied", "SETTINGS", "YES_OFF", "YES_ON", "ask", "done", "linked_off",
-           "linked_on", "no_resolver"]
+__all__ = ["ALREADY_OFF", "ALREADY_ON", "Applied", "NET_EMPTY", "NET_ONE", "NET_STALE", "OTHER", "SETTINGS", "YES_OFF",
+           "YES_ON", "ask", "done", "linked_off", "linked_on", "local", "net_ask", "no_resolver"]

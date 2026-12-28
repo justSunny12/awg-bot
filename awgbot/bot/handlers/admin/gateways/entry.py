@@ -43,7 +43,17 @@ async def on_input(message: Message, state: FSMContext, db: Db, link: Link, cloc
             return False
         await common.lost_typed(message, db, state, ctx)
         return True
-    await typed.accept(message, db, state, entry.of(memo[typed.FIELD]), memo, ctx, lost=lost)
+    e, slot = entry.of(memo[typed.FIELD]), int(memo["ctx_ref"])
+    step = e.then
+
+    async def then(got: Any) -> None:
+        assert step is not None
+        try:
+            await step(message, dict(ctx, state=state, db=db), slot, got)
+        except RemoteError as refused:
+            if not await lost(refused):
+                raise
+    await typed.accept(message, db, state, e, memo, ctx, lost=lost, then=then if step is not None else None)
 
 
 def make_router() -> Router:

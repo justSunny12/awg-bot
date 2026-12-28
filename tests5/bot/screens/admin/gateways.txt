@@ -881,12 +881,12 @@
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.gw.vpn — VPN за шлюзом: выключен, подсетей нет — «включить» окном
+### adm.gw.vpn — VPN за шлюзом: выключен, подсетей нет
 > press gws:vpn:1:
 = edit #1
 <p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
-<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:nonets">включить</tg-button></td></tr>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
 <tr><td>Свои домены</td><td align="right">покажу, когда включишь</td></tr>
 </table>
 <details><summary>🔎 Подробности</summary>
@@ -945,7 +945,7 @@
 = edit #1
 <p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
-<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:nonets">включить</tg-button></td></tr>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
 <tr><td>📋 Общие списки</td><td align="right">нет связи со шлюзом</td></tr>
 <tr><td>Свои домены</td><td align="right">покажу, когда включишь</td></tr>
 </table>
@@ -2092,6 +2092,7 @@
 <blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».</blockquote>
 <hr>
 <p>🔀 <b>Включить VPN за шлюзом NASPi?</b></p>
+<p>Локальная сеть: <code>192.168.88.0/24</code></p>
 <p>Роутер отдаёт шлюзу весь трафик локальной сети: заблокированное уйдёт в туннель, остальное — напрямую. VPN на устройствах этой сети станет не нужен.<br>Роутер настроишь сам — покажу, что именно.<br>⚠️ Шлюз станет точкой отказа: упадёт — локальная сеть без интернета, резерв не поможет</p>
 <p>⚠️ Свой резолвер не задан: шлюз пойдёт на <code>1.1.1.1</code> через туннель, без защиты от DoH — лучше задать свой в «<tg-button type="callback_data" style="link" data="set:dns:open::">⚙️ Настройки</tg-button>»</p>
 <tg-button-row><tg-button type="callback_data" data="gws:lan_yes:1:on">✅ Включить</tg-button><tg-button type="callback_data" data="x:gw_vpn:1">Отмена</tg-button></tg-button-row>
@@ -2589,4 +2590,69 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <p>☑️ <b>Запретить РФ-доступ всем?</b></p>
 <p>Сейчас он разрешён 3 профилям. Кому — бот не запомнит: возвращать придётся по одному или сразу всем</p>
 <tg-button-row><tg-button type="callback_data" style="danger" data="set:rt_users:do:all!:off">Запретить</tg-button><tg-button type="callback_data" data="x:set_rt_users:0">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.lan_ask.nonet — включить VPN за шлюзом? — подсеть назвал сам шлюз
+> press gws:lan_ask:1:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
+<tr><td>Свои домены</td><td align="right">покажу, когда включишь</td></tr>
+</table>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>В туннеле</td><td align="right">адресов нет</td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».</blockquote>
+<hr>
+<p>🔀 <b>Включить VPN за шлюзом NASPi?</b></p>
+<p>Локальная сеть: <code>192.168.88.0/24</code> · <tg-button type="callback_data" style="link" data="gws:lan_other:1:">другая</tg-button><br>Она станет доступна твоим устройствам через VPN</p>
+<p>Роутер отдаёт шлюзу весь трафик локальной сети: заблокированное уйдёт в туннель, остальное — напрямую. VPN на устройствах этой сети станет не нужен.<br>Роутер настроишь сам — покажу, что именно.<br>⚠️ Шлюз станет точкой отказа: упадёт — локальная сеть без интернета, резерв не поможет</p>
+<p>⚠️ Свой резолвер не задан: шлюз пойдёт на <code>1.1.1.1</code> через туннель, без защиты от DoH — лучше задать свой в «<tg-button type="callback_data" style="link" data="set:dns:open::">⚙️ Настройки</tg-button>»</p>
+<tg-button-row><tg-button type="callback_data" data="gws:lan_yes:1:on">✅ Включить</tg-button><tg-button type="callback_data" data="x:gw_vpn:1">Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.lan_ask.other — другая подсеть — ввод на том же экране
+> press gws:lan_other:1:
+= edit #1
+══ над слоем: Шлюзы › NASPi › VPN за шлюзом
+<p>🗺 <b>Локальная сеть шлюза NASPi</b></p>
+<p>Отправь подсеть сообщением, например: <code>192.168.1.0/24</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:gw_vpn:1">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)
+
+### adm.gw.lan_ask.typed — другая подсеть прислана — тот же вопрос с ней
+> text «172.16.5.0/24»
+- delete #2
+= edit #1
+══ над слоем: Шлюзы › NASPi › VPN за шлюзом
+<p>🔀 <b>Включить VPN за шлюзом NASPi?</b></p>
+<p>Локальная сеть: <code>172.16.5.0/24</code> · <tg-button type="callback_data" style="link" data="gws:lan_other:1:">другая</tg-button><br>Она станет доступна твоим устройствам через VPN</p>
+<p>Роутер отдаёт шлюзу весь трафик локальной сети: заблокированное уйдёт в туннель, остальное — напрямую. VPN на устройствах этой сети станет не нужен.<br>Роутер настроишь сам — покажу, что именно.<br>⚠️ Шлюз станет точкой отказа: упадёт — локальная сеть без интернета, резерв не поможет</p>
+<p>⚠️ Свой резолвер не задан: шлюз пойдёт на <code>1.1.1.1</code> через туннель, без защиты от DoH — лучше задать свой в «<tg-button type="callback_data" style="link" data="set:dns:open::">⚙️ Настройки</tg-button>»</p>
+<tg-button-row><tg-button type="callback_data" data="gws:lan_yes:1:on">✅ Включить</tg-button><tg-button type="callback_data" data="x:gw_vpn:1">Отмена</tg-button></tg-button-row>
+
+### adm.gw.lan_ask.unknown — шлюз не на связи и подсетей нет — ввод сразу
+> press gws:lan_ask:1:on
+= edit #1
+<p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
+<table compact striped>
+<tr><td>Режим</td><td align="right">☑️ выкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:on">включить</tg-button></td></tr>
+<tr><td>📋 Общие списки</td><td align="right">нет связи со шлюзом</td></tr>
+<tr><td>Свои домены</td><td align="right">покажу, когда включишь</td></tr>
+</table>
+<details><summary>🔎 Подробности</summary>
+<table compact striped>
+<tr><td>В туннеле</td><td align="right">нет связи со шлюзом</td></tr>
+<tr><td>🗂 SMB</td><td align="right">обновляю…</td></tr>
+</table>
+</details>
+<blockquote expandable>Роутер отправляет трафик локальной сети на шлюз; шлюз пускает домены и подсети из списков в туннель (через сервер AWG), остальное — напрямую (через провайдера).<br>Домен действует и на поддомены; есть в обоих списках — побеждает «напрямую».</blockquote>
+<hr>
+<p>🗺 <b>Локальная сеть шлюза NASPi</b></p>
+<p>Шлюз не сообщил, в какой сети стоит<br>Отправь подсеть сообщением, например: <code>192.168.1.0/24</code></p>
+<tg-button-row><tg-button type="callback_data" data="x:gw_vpn:1">✖️ Отмена</tg-button></tg-button-row>
 ~ (пустой ответ)

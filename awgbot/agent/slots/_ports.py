@@ -21,7 +21,7 @@ from typing import Callable, Mapping, Protocol, Sequence
 
 from awgbot.agent.kernel.sched import Job, Task
 from awgbot.agent.slots.model import (Cfg, Channel, ChannelPorts, Delivery, Drift, FeedsHeld, FeedText, I1,
-                                      Keep, KeepBlock, Lan, LanPut, LanText, Link, LinkFact, LinkState, OldUplink,
+                                      Keep, KeepBlock, Lan, LanPut, LanSorted, LanText, Link, LinkFact, LinkState, OldUplink,
                                       OwnLists, PeerNets, Peers, Rekey, RekeyStarted, SlotId, Smb, SmbTunnel, Twin)
 from awgbot.agent.wire.gwchan.kinds import Json, Kind, Message
 from awgbot.proto.types import Addr4, Moment, Net4, WgKey
@@ -94,7 +94,9 @@ class LanPart(Protocol):
 
     def lan_nets(self, slot: SlotId, text: LanText) -> LanPut: ...
 
-    def lan_mode(self, slot: SlotId, on: bool) -> None: ...
+    def lan_check(self, slot: SlotId, text: LanText) -> LanSorted: ...
+
+    def lan_mode(self, slot: SlotId, on: bool, net: Net4 | None = None) -> None: ...
 
     def ensure(self) -> None:
         """Состав слотов сменился (снят, заведён, сменил подсети): таблица адресов в туннеле по образу и таблицы

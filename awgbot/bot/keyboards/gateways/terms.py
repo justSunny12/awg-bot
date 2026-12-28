@@ -45,6 +45,7 @@ TUNNEL: Final = "tunnel"                   # адреса в туннеле, к�
 IN_NAME: Final = "name"
 IN_LABEL: Final = "label"
 IN_NETS: Final = "lan_nets"
+IN_LAN: Final = "lan_other"                 # подсеть для VPN за шлюзом: из его вопроса
 IN_PORT: Final = "port"
 IN_ADDRESS: Final = "address"
 IN_TUNNEL: Final = "own_vpn"               # свои домены: в туннель

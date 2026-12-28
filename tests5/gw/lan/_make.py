@@ -113,6 +113,7 @@ class Scene(GwScene):
         self.addr_on = LAN_IF                                # интерфейс, на котором сейчас адрес шлюза в локальной сети
         self.lan_addrs: tuple[str, ...] = (LAN_ADDR + "/24",)  # адреса на нём (пусто — адрес ещё не пришёл)
         self.lan_table = True                               # таблица `awg_lan` на месте
+        self.stands: tuple[str, ...] | None = (LAN4,)       # подсети, в которых шлюз стоит; None — обход не узнал
         h = self.host
         for op, fn in {
             "lan.lists_refresh": self._refresh,
@@ -133,7 +134,7 @@ class Scene(GwScene):
         g.answer_with("env", self._env)
         g.answer_with("plumbing", lambda: Plumbing(unit="active", enabled=True, mark="confirmed",       # type: ignore[arg-type]
                                                    lan_addr=LAN_ADDR, router="192.168.50.1",          # type: ignore[arg-type]
-                                                   installed=True))
+                                                   installed=True, lan_nets=self.stands))              # type: ignore[arg-type]
         g.answer_with("reassert", lambda why, throttled=False: Reasserted(state="done"))
         self.channel = fake(channel_api.Api)
         c = self.channel

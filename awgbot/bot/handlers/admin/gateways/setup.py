@@ -24,12 +24,12 @@ from awgbot.agent.devices import api as devices_api
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import LAN_NEEDED, LAN_REFUSED, LAN_SUBNETS_MAX, NO_DEVICE, NO_SLOT, SWITCH, Lan, Peers, Slot
+from awgbot.agent.slots.model import LAN_NEEDED, LAN_REFUSED, NO_DEVICE, NO_SLOT, SWITCH, Lan, Peers, Slot
 from awgbot.agent.users.model import Name
 from awgbot.bot import dialog, errors, outcome, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
-from awgbot.bot.gateways import entry, present
+from awgbot.bot.gateways import entry, lannets, present
 from awgbot.bot.handlers.admin.gateways import common
 from awgbot.bot.keyboards.gateways import setup as kb
 from awgbot.bot.keyboards.gateways import terms
@@ -146,27 +146,15 @@ def _nets(text: str) -> str:
     return text
 
 
-def _field(one: Any, key: str) -> str:
-    got = one.get(key) if isinstance(one, Mapping) else getattr(one, key, None)
-    return "" if got is None else str(got)
-
-
-def _rows(refused: Any) -> list[str]:
-    """Не принятое — строками «как прислали — почему»; записи отказа — из ответа или из данных отказа (там — словари)."""
-    return [words.refused(_field(r, "entry"), words.why(_field(r, "why"), other=_field(r, "other"), twin=_field(r, "twin"),
-                                                         other_twin=_field(r, "other_twin"), most=LAN_SUBNETS_MAX))
-            for r in refused or ()]
-
-
 async def _put_nets(link: Link, slot: int, text: str) -> section.Marks:
     try:
         put = await _slots(link).lan_nets(slot, text)
     except RemoteError as e:
         if errors.why(e) == LAN_REFUSED:                # ни одной годной: список прежний, подсвечивать нечего
-            raise section.Partly(gw.NOT_TAKEN, _rows(e.data.get("refused")), title=words.NETS_TITLE) from None
+            raise section.Partly(gw.NOT_TAKEN, lannets.refused(e.data.get("refused")), title=gw.NETS_TITLE) from None
         raise
     if put.refused:
-        raise section.Partly(gw.NOT_TAKEN, _rows(put.refused), title=words.NETS_TITLE, marks=gw.NETS)
+        raise section.Partly(gw.NOT_TAKEN, lannets.refused(put.refused), title=gw.NETS_TITLE, marks=gw.NETS)
     return None
 
 
