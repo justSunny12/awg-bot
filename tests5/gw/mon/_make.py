@@ -10,7 +10,7 @@
   в нём и штамп контракта линка `contract`; секретный `link_conf` сцена отдаёт с другим штампом — чтобы чтение было
   видно),
   `gw.channel` (`snapshot_put`, `state`, `server`, `traffic`), `gw.sshaccess.follow(probe)` / `forget_static()`,
-  `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints(env, plumbing)`, `gw.keep.tick()`, `health` (`hardware`, `awg_module`, `alert_streak`, `alerts_on`, `boot`), `updates.installed()`,
+  `gw.lan.observe(probe)`, `gw.own.observe(probe)` / `tick(lan_mode)`, `gw.svc.observe(probe)` / `scan()`, `gw.cfg.tick()` / `prints(env, plumbing)`, `gw.keep.tick()`, `health` (`taken`, `observed`, `hardware`, `awg_module`, `alert_streak`, `alerts_on`, `boot`), `updates.installed()`,
   сторона хоста —
   `host.awg_gen` (`module_built` — тег модуля); юнит обвязки для первого такта — `gw.host.unit()` (`Scene.link_unit`;
   монотонные часы сборки — `Scene.monotonic`, по умолчанию `FakeClock.monotonic`);
@@ -69,6 +69,8 @@ from awgbot.agent.gw.upd import api as upd_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import AwgModule, Boot
 from awgbot.agent.health.model import Hardware as HwRaw
+from awgbot.agent.health.model import Resources
+from awgbot.agent.health.model import Taken as HostTaken
 from awgbot.agent.kernel.events import Row
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.updates import api as updates_api
@@ -257,7 +259,14 @@ class Scene:
         return Probe(link=self.link(), uplink=self.uplink(), table=self.table, plumbing=self.plumbing(),
                      checks=self.checks, stale=self.stale, env=self.env() if self.env_read else None, peer=None)
 
-    def hw(self, static: bool = True) -> HwRaw:
+    def host_taken(self) -> HostTaken:
+        """Чтение хоста этого такта: ресурсы — «не прочитано» (их судит `health`), температура — по обстановке."""
+        return HostTaken(resources=Resources(cpu=None, ram=None, disk=None, disk_avail=None, ram_total=None,
+                                             ram_available=None, disks=[], uptime=None, hostname=HOSTNAME,
+                                             at=self.clock.moment(), fresh=True),
+                         warm=False, temp_mc=self.temp_mc, board=self.throttled is not None, root_dev=None)
+
+    def hw(self, static: bool = True, taken: HostTaken | None = None) -> HwRaw:
         if not static:                                    # носитель и ядра не читаются вовсе
             return HwRaw(temp_mc=self.temp_mc, throttled=self.throttled, smart=None,            # type: ignore[arg-type]
                          kernels_total=None, kernels_missing=None, missing_names=())
@@ -316,6 +325,8 @@ class Scene:
         self._on("gw.keep", k, "tick", lambda: None)
         self.upd = fake(upd_api.Api)
         h = self.health = fake(health_api.Api)
+        self._on("health", h, "taken", self.host_taken)
+        self._on("health", h, "observed", lambda taken: None)
         self._on("health", h, "hardware", self.hw)
         self._on("health", h, "awg_module", lambda: self.awg)
         self._on("health", h, "alert_streak", lambda: self.streak)

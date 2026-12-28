@@ -1,20 +1,22 @@
 """api.py — договор модуля health: факты о хосте как о машине (сервер, шлюз).
 
 Пороги (`resource_alerts.thresholds_percent.*`), тумблер (`resource_alerts.enabled`) и длина серии
-(`app.monitoring.alert_streak`) одни и на сервере, и на шлюзе: шлюз ведёт серии ресурсов тем же тактом, со своими
-записями событий. Такт, которому служба хоста не ответила, замера не пишет и серий не двигает.
+(`app.monitoring.alert_streak`) одни и на сервере, и на шлюзе: серии ресурсов шлюза — со своими записями событий, а
+двигает их такт монитора шлюза (`gw.mon.tick`): он читает хост один раз (`taken`), берёт из этого чтения и температуру
+платы (`hardware(taken=…)`), а замер пишет (`observed`) одной транзакцией с фактами обхода. Такт, которому служба хоста
+не ответила, замера не пишет и серий не двигает.
 
 Ресурсы экрану отдаются из состояния последнего замера такта — без обращения к хосту на каждый показ; «🔄 Обновить»
-— действие `measure`. Серии тревог ведёт только такт `health.measure`; первый замер процесса серий не двигает (для
-загрузки процессора нужны два замера: первый такт берёт два чтения с окном, и снят он во время старта самого
-процесса). Прогрев — такт, давший загрузку процессора: пока её нет (тики не прочитаны), такт серии памяти и диска
+— действие `measure`. Серии тревог ведёт только такт (`health.measure`, у шлюза — `gw.mon.tick`); первый замер
+процесса серий не двигает (для загрузки процессора нужны два замера: первый такт берёт два чтения с окном, и снят он
+во время старта самого процесса). Прогрев — такт, давший загрузку процессора: пока её нет (тики не прочитаны), такт серии памяти и диска
 двигает, иначе без процессора серии не двигались бы никогда. Жива ли служба AWG — у `peers`; экран складывает оба
 ответа сам.
 
 Отказ службы хоста — общей формы `unavailable{via: core, op, code, why, detail}` (`kernel.host.api_error`); «не
 узнать» отрицательным фактом не становится: поле `None` либо отказ операции.
 
-Модуль объявляет ядру (`health/build.py` → `Built`): такт `health.measure` (период `monitor`), шаг старта
+Модуль объявляет ядру (`health/build.py` → `Built`): такт `health.measure` (период `monitor`, только сервер), шаг старта
 `health.boot_seen` (слово «хост перезагружался»), замечание при запуске `disk_low`, действия «после доставки»
 `health.resource_armed` / `health.resource_disarmed` — тревога ресурса считается сказанной по исходу доставки.
 """
@@ -23,7 +25,7 @@ from __future__ import annotations
 from typing import Final, Protocol
 
 from awgbot.agent.access.model import ADMINS, ON_HOST, internal, rule
-from awgbot.agent.health.model import AwgModule, Boot, Hardware, Resources
+from awgbot.agent.health.model import AwgModule, Boot, Hardware, Resources, Taken
 from awgbot.proto.ops import act, read
 
 
@@ -39,7 +41,7 @@ class Api(Protocol):
     @rule(ADMINS)
     def resources(self) -> Resources | None:
         """Последний замер ресурсов из состояния; `None` — ещё не мерили или запись не читается. `fresh` — замер
-        не старше двух периодов такта (`monitor`). Мгновенная."""
+        не старше двух периодов такта, который мерит (сервер — `monitor`, шлюз — такт монитора). Мгновенная."""
 
     @act(journal=False)
     @rule(ADMINS, via=ON_HOST)
@@ -55,16 +57,31 @@ class Api(Protocol):
         """Модуль ядра AWG хоста (`host.awg_module`) — сверке поколения у переезда и обновлений и администратору
         (какой модуль загружен)."""
 
+    @read
+    @internal
+    def taken(self) -> Taken:
+        """Чтение хоста такта монитора шлюза (`host.metrics`): замер ресурсов, ещё не записанный. Загрузка процессора —
+        разницей с прошлым таким чтением (оно становится базой следующего); первое в процессе — два чтения с окном
+        0,25 с. Служба хоста не ответила — её отказ как есть: замера нет, база прежняя."""
+
+    @act
+    @internal
+    def observed(self, taken: Taken) -> None:
+        """Записать замер `taken` и двинуть серии тревог ресурсов с их событиями (первый замер процесса и выключенные
+        алерты серий не двигают). Каждый замер — один раз. Зовёт монитор шлюза внутри своей транзакции; к хосту не
+        обращается. Мгновенная."""
+
     @read(time="apply")
     @internal
-    def hardware(self, static: bool = True) -> Hardware:
+    def hardware(self, static: bool = True, taken: Taken | None = None) -> Hardware:
         """Железо сейчас (`host.metrics`, `host.throttled`, `host.smart`, `host.kernels`) — монитору шлюза: серии и
         тревоги по температуре, питанию, носителю и ядрам ведёт он. Отказ одного чтения — поле `None`. SMART
         спрашивается у корневого носителя (`Metrics.root_dev`), кроме карты памяти (`/dev/mmcblk*`: SMART она не
         отдаёт) — там поле `None`. Вне одноплатника (`Metrics.board`) слово питания не спрашивается — `None`, как
         и при непрочитанном замере. `static=False` — только температура и слово питания: носитель и ядра не
         читаются вовсе (поля — как «не узнать»): они меняются редко, и монитор спрашивает их раз в свой срок, а
-        температуру и питание — каждым тактом."""
+        температуру и питание — каждым тактом. `taken` — чтение этого же такта: `host.metrics` второй раз не
+        спрашивается."""
 
     @read
     @internal
@@ -81,5 +98,6 @@ class Api(Protocol):
 
 
 # операции, которые исполняет каждая роль (`kernel.wiring.ModuleDef.api`): на шлюзе ресурсы ведёт этот же модуль
-_ALL: Final = frozenset({"boot", "resources", "measure", "awg_module", "hardware", "alert_streak", "alerts_on"})
-SERVED: Final = {"server": _ALL - {"hardware", "alert_streak", "alerts_on"}, "gateway": _ALL}
+_ALL: Final = frozenset({"boot", "resources", "measure", "awg_module", "hardware", "alert_streak", "alerts_on",
+                         "taken", "observed"})
+SERVED: Final = {"server": _ALL - {"hardware", "alert_streak", "alerts_on", "taken", "observed"}, "gateway": _ALL}

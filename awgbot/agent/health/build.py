@@ -9,8 +9,11 @@
   тестам — своя, без настоящего ожидания;
 - `hostname` — имя машины для замера ресурсов (`Resources.hostname`), спрашивается каждым замером;
   тестам — своё;
+- `period` — период такта, который мерит ресурсы, с: по нему судится свежесть замера (`Resources.fresh`). Не назван —
+  период `monitor` (сервер); шлюзу роль даёт период такта монитора: мерит он;
 
-Модуль объявляет ядру: такт `health.measure` (период `monitor`, роли сервера и шлюза), шаг старта
+Модуль объявляет ядру: такт `health.measure` (период `monitor`, только сервер; на шлюзе замер берёт такт
+`gw.mon.tick` операциями `taken` и `observed`), шаг старта
 `health.boot_seen` (после подъёма сокета), замечания при запуске `parts_autostart` (обе роли, место строки —
 `starts.PARTS_AUTOSTART_RANK`) и `disk_low` (сервер, `starts.DISK_LOW_RANK`), действия «после доставки»
 `health.resource_armed` / `_disarmed`. Портов не объявляет и не исполняет.
@@ -39,11 +42,13 @@ NAME = "health"
 
 
 def build(base: Base, *, host: Host, sleep: Callable[[float], None] = time.sleep,
-          hostname: Callable[[], str] = socket.gethostname) -> Built[Api]:
+          hostname: Callable[[], str] = socket.gethostname,
+          period: Callable[[], int] | None = None) -> Built[Api]:
     store = Store(base.kernel, strict=base.strict)
     meter = Meter(store=store, host=host, conf=base.conf, clock=base.clock, events=base.events, role=base.role,
                   sleep=sleep, hostname=hostname)
-    ops = Health(store=store, host=host, conf=base.conf, meter=meter, clock=base.clock, period=base.timer.monitor_s)
+    ops = Health(store=store, host=host, conf=base.conf, meter=meter, clock=base.clock,
+                 period=period if period is not None else base.timer.monitor_s)
 
     def boot_seen() -> None:
         starts.boot_seen(ops.boot(), store, base.events, base.role)

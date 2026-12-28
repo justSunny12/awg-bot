@@ -5,7 +5,9 @@
 одна механика с сервером): вырос tx линка сверх собственного канала — ответы из интернета дошли и ушли
 пользователям. Подделать улику служебным нечем: в линк агент шлёт только ответы пользователям, слова канала
 (их байты вычитаются) да keepalive, свой трафик к Telegram он гонит аплинком. Не ходит никто — зонд редкий
-(`app.gateway.egress_idle_multiplier` периодов монитора) и со сдвигом.
+(`app.gateway.egress_idle_multiplier` периодов монитора) и со сдвигом. Последняя проба не прошла — срока простоя нет:
+следующий замер пробует заново (улики обратного трафика по-прежнему сильнее пробы). Серию тревоги двигает только
+новый замер, и в простое вторая неудача иначе ждала бы весь срок.
 
 Две цели: один внешний хост сам по себе точка отказа, и его заминка выглядела бы как отвал канала. Цели
 независимы — к ним ходят разом, первый ответ и есть результат: последовательно при лежащем канале такт держал бы
@@ -84,10 +86,13 @@ class Egress:
         def _on_traffic(prev: Measured) -> Measured:
             return True, prev[1]
 
+        def _failed(last: Measured) -> bool:
+            return not last[0]
+
         with self._lock:
             (ok, ms), src = self._evidence.verdict(self._monotonic(), rx, tx, minus=minus, probe=_probe,
                                                    every=self.idle_seconds(), on_traffic=_on_traffic,
-                                                   back_is_rx=False)
+                                                   back_is_rx=False, again=_failed)
             self._last = (ok, ms)
         return ok, ms, src
 

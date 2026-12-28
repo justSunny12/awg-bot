@@ -16,7 +16,7 @@ from awgbot.agent.health import calc
 from awgbot.agent.health._host import Host
 from awgbot.agent.health.measure import Meter
 from awgbot.agent.health.model import (ALERT_STREAK, ALERTS_ON, KERNEL_NAMES, AwgModule, Boot, Hardware, Resources, Smart,
-                                       fresh_age)
+                                       Taken, fresh_age)
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
@@ -70,15 +70,24 @@ class Health:
         got = self._host.awg_module()
         return AwgModule(version=got.version, srcversion=got.srcversion)
 
-    def hardware(self, static: bool = True) -> Hardware:
+    def taken(self) -> Taken:
+        return self._meter.taken()
+
+    def observed(self, taken: Taken) -> None:
+        self._meter.observed(taken)
+
+    def hardware(self, static: bool = True, taken: Taken | None = None) -> Hardware:
         temp: int | None = None
         board = False
         dev: str | None = None
-        try:
-            m = self._host.metrics()
-            temp, board, dev = m.soc_temp_mc, bool(m.board), m.root_dev
-        except HostRefused as e:
-            log.info("железо: замер не прочитан: %s", e)
+        if taken is not None:
+            temp, board, dev = taken.temp_mc, taken.board, taken.root_dev
+        else:
+            try:
+                m = self._host.metrics()
+                temp, board, dev = m.soc_temp_mc, bool(m.board), m.root_dev
+            except HostRefused as e:
+                log.info("железо: замер не прочитан: %s", e)
         throttled: int | None = None
         # слово питания — только у одноплатника: вне платы спрашивать — запуск программы и строка журнала каждым
         # тактом ради ответа «слова нет»; замер не прочитан — плата неизвестна, слово тоже не спрашиваем

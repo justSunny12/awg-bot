@@ -14,7 +14,8 @@
   `env`, `plumbing` — с ним
   штамп договора линка `contract` для снимка, `link`), `channel` (`traffic`, `server`, `snapshot_put`),
   `sshaccess` (`follow`, `forget_static`), `lan` (`observe`), `own` (`observe`, `tick`), `svc` (`observe`, `scan`),
-  `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`hardware`, `awg_module`, `alert_streak`, `alerts_on`,
+  `cfg` (`prints`, `tick`), `keep` (`tick`), `health` (`taken`, `observed`, `hardware`, `awg_module`, `alert_streak`,
+  `alerts_on`,
   `boot`), `updates` (`installed`);
   секретных чтений `gwhost` (`link_conf`) модуль не делает;
 - `dial` — сеть наружу пробы выхода: TCP-соединение `(адрес, порт, срок в секундах)`, не вышло — `OSError`; срок —
@@ -35,9 +36,10 @@
 - такт `gw.mon.tick` — `Every(app.gateway.monitor_minutes × 60)` (функцией над настройкой, `rethink` — она же), сдвиг
   `JITTER_SHARE` периода на момент сборки (не меньше 1 с), первый — сразу на старте (`at_start`), сетевой
   (`network=True`), действует над хостом (`acts="host"`). Шаги подряд, без общей транзакции базы (каждый сосед
-  пишет своей короткой транзакцией, следующий видит его факты): `gw.host.probe()` → `gw.host.observed(probe)` →
+  пишет своей короткой транзакцией, следующий видит его факты): `gw.host.probe()` → `health.taken()` → одной
+  транзакцией `gw.host.observed(probe)` и `health.observed(taken)` →
   `gw.sshaccess.follow(probe)` → `gw.lan.observe(probe)` → `gw.svc.observe(probe)` → `gw.own.observe(probe)` →
-  `health.hardware()` (статика — из кэша) → проба выхода наружу (улики по счётчикам линка
+  `health.hardware(taken=…)` (статика — из кэша) → проба выхода наружу (улики по счётчикам линка
   из `observed` за вычетом `gw.channel.traffic()`; счётчики не прочитаны — улики не трогаются) → одной транзакцией в
   конце: запись `health` (только при изменении чем-то кроме момента), серии тревог и их события (обращений к
   службе хоста и сети внутри неё нет); замер целиком и железо — в память процесса после фиксации.
@@ -72,7 +74,7 @@ from awgbot.agent.gw.mon.api import Api
 from awgbot.agent.gw.mon.ctx import Ctx, Near
 from awgbot.agent.gw.mon.egress import Dial, Egress
 from awgbot.agent.gw.mon.hw import Static
-from awgbot.agent.gw.mon.jobs import jobs
+from awgbot.agent.gw.mon.jobs import jobs, period_s
 from awgbot.agent.gw.mon.ops import Mon
 from awgbot.agent.gw.mon.store import MODULE, Store
 from awgbot.agent.gw.own import api as own_api
@@ -118,4 +120,4 @@ def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_ap
     return Built[Api](NAME, Api, Mon(ctx), jobs=jobs(ctx, monotonic=monotonic), acks=mon_events.acks(store))
 
 
-__all__ = ["NAME", "build"]
+__all__ = ["NAME", "build", "period_s"]

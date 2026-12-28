@@ -34,12 +34,14 @@ class EvidenceProbe(Generic[R]):
 
     def verdict(self, now: float, rx: int, tx: int, *, minus: Callable[[int, int], tuple[int, int]],
                 probe: Callable[[], R], every: float, on_traffic: Callable[[R], R], back_is_rx: bool,
-                fresh: bool = True) -> tuple[R, Source]:
+                fresh: bool = True, again: Callable[[R], bool] = lambda _last: False) -> tuple[R, Source]:
         """(результат, источник). `rx`, `tx` — сырые счётчики линка; `minus` — они же за вычетом собственного
         канала (снимки, ответы, фиды идут тем же линком); `probe` — зонд; `every` — секунд между зондами в простое
         (0 — каждый шаг; срок сдвигается `jitter`); `on_traffic(prev)` — каким становится результат, когда путь
         доказан трафиком (срок зонда отодвигается, как после зонда); `back_is_rx` — по какому счётчику приходят
-        ответы; `fresh` — улика засчитывается только при живом рукопожатии (сервер), шлюзу — всегда."""
+        ответы; `fresh` — улика засчитывается только при живом рукопожатии (сервер), шлюзу — всегда;
+        `again(последний результат)` — зондировать, не дожидаясь срока простоя (улика трафиком и тут сильнее
+        зонда); не назван — срок простоя один при любом результате."""
         last_raw = self._raw
         self._raw = (rx, tx)
         restarted = last_raw is not None and (rx < last_raw[0] or tx < last_raw[1])
@@ -61,7 +63,7 @@ class EvidenceProbe(Generic[R]):
             # уходил бы зондом, а конец трафика — обычный вечер, а не отказ
             seen.rx, seen.tx, seen.result, seen.next = rx, tx, on_traffic(seen.result), now + self._jitter(every)
             return seen.result, "traffic"
-        if demand or every <= 0 or now >= seen.next:
+        if demand or every <= 0 or now >= seen.next or again(seen.result):
             return _probe()
         seen.rx, seen.tx = rx, tx
         return seen.result, "cache"

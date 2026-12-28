@@ -115,8 +115,8 @@ class Store:
         self._kernel: Final = kernel
         self._state: Final = State(kernel, table_of(OWNER), owner=MODULE, strict=strict, clock=clock)
 
-    def tx(self) -> ContextManager[object]:
-        return self._kernel.tx(owner=MODULE)
+    def tx(self, *, immediate: bool = False) -> ContextManager[object]:
+        return self._kernel.tx(owner=MODULE, immediate=immediate)
 
     def _put(self, key: str, rec: Mapping[str, object]) -> None:
         self._state.put(key, json.dumps(dict(rec), ensure_ascii=False, sort_keys=True), skip_same=True)

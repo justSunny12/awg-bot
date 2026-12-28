@@ -65,21 +65,24 @@ def test_the_table_not_read_goes_to_ssh_as_none(tmp_path):
     assert [a["probe"].table for a in scene.args_of("gw.sshaccess", "follow")] == [None]
 
 
-STEPS = (("gw.host", "probe"), ("gw.host", "observed"), ("gw.sshaccess", "follow"), ("gw.lan", "observe"),
+WRITES = {"gw.host.observed", "health.observed"}           # одной записью на карту памяти
+STEPS = (("gw.host", "probe"), ("health", "taken"), ("gw.host", "observed"), ("health", "observed"),
+         ("gw.sshaccess", "follow"), ("gw.lan", "observe"),
          ("gw.svc", "observe"), ("gw.own", "observe"), ("health", "hardware"),
          ("gw.host", "heal"), ("gw.own", "tick"), ("gw.cfg", "tick"), ("gw.keep", "tick"))
 
 
 def test_no_step_of_the_tick_runs_inside_a_transaction(tmp_path):
     """Шаги соседей пишут своими короткими транзакциями; монитор их общей транзакцией не оборачивает — и лечение,
-    свои списки, документ и копия настроек после замера тоже идут вне транзакции."""
+    свои списки, документ и копия настроек после замера тоже идут вне транзакции. Внутри неё — только две записи без
+    обращений к службе хоста: факты обхода и замер ресурсов хоста (`WRITES`)."""
     st, scene = mon_stand(tmp_path)
     where: dict[str, bool] = {}
     for who, op in STEPS:
         scene.listeners[(who, op)] = lambda _a, k=f"{who}.{op}": where.__setitem__(k, in_tx(st))
     tick(st, scene)
     assert set(where) == {f"{w}.{o}" for w, o in STEPS}, f"такт обошёл не все шаги: {sorted(where)}"
-    assert [k for k, v in where.items() if v] == [], f"внутри транзакции: {[k for k, v in where.items() if v]}"
+    assert {k for k, v in where.items() if v} == WRITES, f"внутри транзакции: {[k for k, v in where.items() if v]}"
 
 
 @pytest.mark.parametrize("who, op", [("gw.sshaccess", "follow"), ("gw.lan", "observe"), ("gw.svc", "observe"),

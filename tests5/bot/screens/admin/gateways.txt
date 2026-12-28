@@ -1758,7 +1758,7 @@
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink:443</code> · хендшейк 0 с</td></tr>
 <tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:1:">проверить 🔄</tg-button></td></tr>
-<tr><td>📈 Нагрузка</td><td align="right">48 °C</td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
 <tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
 <tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:1:">🟢 в порядке</tg-button></td></tr>
 <tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:1:">настроить</tg-button></td></tr>
@@ -1767,11 +1767,13 @@
 <details><summary>🗺 Сеть и диск · подсетей 0</summary>
 <table compact striped>
 <tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
 <tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
 </table>
 <p>🗺 Адресов в туннеле пока нет</p>
 </details>
-<footer><tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
+<footer>обновлено <tg-time unix="1789454942" format="r">15.09 11:50</tg-time> <tg-button type="callback_data" style="link" data="gws:card:1:">🔄</tg-button></footer>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
@@ -1925,7 +1927,7 @@
 <table compact striped>
 <tr><td>📡 Линк</td><td align="right"><code>awglink2:8443</code> · хендшейк 8 мин</td></tr>
 <tr><td>Пинг</td><td align="right"><tg-button type="callback_data" style="link" data="gws:ping:2:">проверить 🔄</tg-button></td></tr>
-<tr><td>📈 Нагрузка</td><td align="right">48 °C</td></tr>
+<tr><td>📈 Нагрузка</td><td align="right">CPU 12% | 48 °C · RAM 1,59/3,88 ГБ</td></tr>
 <tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
 <tr><td>🩺 Здоровье</td><td align="right"><tg-button type="callback_data" style="link" data="gws:health:2:">🟢 в порядке</tg-button></td></tr>
 <tr><td>🔀 VPN за шлюзом</td><td align="right">выкл · <tg-button type="callback_data" style="link" data="gws:vpn:2:">настроить</tg-button></td></tr>
@@ -1934,11 +1936,13 @@
 <details><summary>🗺 Сеть и диск · подсетей 0</summary>
 <table compact striped>
 <tr><td>🌐 Адрес</td><td align="right">адрес не определён</td></tr>
+<tr><td>Диски</td><td align="right">диск 1 - 26/114 ГБ · диск 2 - 1,08/1,68 ТБ</td></tr>
+<tr><td>⠀⠀</td><td align="right">диск 3 - 0/932 ГБ</td></tr>
 <tr><td>🗂 SMB</td><td align="right">свои — 0, внешние — 0</td></tr>
 </table>
 <p>🗺 Адресов в туннеле пока нет</p>
 </details>
-<footer><tg-button type="callback_data" style="link" data="gws:card:2:">🔄</tg-button></footer>
+<footer>обновлено <tg-time unix="1789455004" format="r">15.09 11:50</tg-time> <tg-button type="callback_data" style="link" data="gws:card:2:">🔄</tg-button></footer>
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ Трафик идёт через Pi4
 

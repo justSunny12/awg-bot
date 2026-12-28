@@ -56,6 +56,11 @@ def health_stand(tmp_path: str | Path, *, host: FakeHost | None = None, role: st
     return st
 
 
+def gateway_beat(st: Stand) -> None:
+    """Замер ресурсов на шлюзе: своего такта у `health` там нет — читает и пишет такт монитора шлюза."""
+    st.api.observed(st.api.taken())
+
+
 def rebuild(st: Stand) -> Any:
     """Перезапуск процесса глазами модуля: новая сборка над той же базой, тем же часам и той же службе хоста."""
     from awgbot.agent.health import build as health_build
@@ -115,4 +120,4 @@ def ack(st: Stand, name: str, kind: str, variant: str, fields: dict[str, object]
     st.built.acks[name].run(row(kind, variant, fields))
 
 
-__all__ = ["GB", "HOSTNAME", "MB", "ack", "health_stand", "kernels", "loads", "metrics", "rebuild", "row"]
+__all__ = ["GB", "HOSTNAME", "MB", "ack", "gateway_beat", "health_stand", "kernels", "loads", "metrics", "rebuild", "row"]

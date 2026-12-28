@@ -5,7 +5,8 @@
 модуля (`health.awg_module()`) и тег сборки (`host.awg_gen().module_built`), ядра и SMART берутся из кэша процесса до
 `STATIC_TTL_S`; «обновить сейчас» кэш сбрасывает. Температура и слово питания — каждым замером: на них серии перегрева
 и питания: в пределах срока кэша `health.hardware(static=False)` носитель и ядра не читает вовсе, по его
-истечении — полное чтение; ядро без модуля и SMART показываются и двигают серию так же, как прежде: не чаще раза
+истечении — полное чтение; температуру такт берёт из чтения, которым `health` снял ресурсы (`health.taken()`);
+ядро без модуля и SMART показываются и двигают серию так же, как прежде: не чаще раза
 за срок кэша, и диск между этим не тревожится. Служба хоста не ответила (перезапуск при
 обновлении, занята) — это «не узнать», а не «модуля нет», «ядер нет»: такой ответ в кэш не кладётся, иначе пустая
 строка прожила бы в панели до конца срока кэша.
@@ -28,6 +29,7 @@ from awgbot.agent.gw.model import Check, Note, Token
 from awgbot.agent.gw.mon.model import Hardware, Module, Power, ThrottleCode
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Hardware as HostHardware
+from awgbot.agent.health.model import Taken
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 from awgbot.proto.types import Moment
@@ -122,11 +124,11 @@ class Static:
         return fresh
 
 
-def read(health: health_api.Api, static: Static, *, hostname: str, at: Moment) -> Read:
+def read(health: health_api.Api, static: Static, *, hostname: str, at: Moment, taken: Taken | None = None) -> Read:
     """Железо этого замера; `health` не ответил вовсе — температура и питание «не узнать», статика — из кэша в
-    пределах срока, иначе тоже «не узнать»."""
+    пределах срока, иначе тоже «не узнать». `taken` — чтение хоста этого же такта (`None` — `health` читает сам)."""
     try:
-        h: HostHardware | None = health.hardware(static=static.due())
+        h: HostHardware | None = health.hardware(static=static.due(), taken=taken)
     except (HostRefused, ApiError) as e:
         log.warning("шлюз: железо не прочитано: %s", e)
         h = None

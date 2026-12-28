@@ -60,7 +60,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
                                     table=site.files, root=site.conf_dir, changed=site.setting_changed,
                                     fed=gwchan_doc.WATCH_KEYS)
     eventq = eventq_build.build(of("notify.eventq"), queue=site.queue, identity=identity.api)
-    health = health_build.build(of("health"), host=health_core.Core(host))
+    # ресурсы хоста мерит такт монитора шлюза — свежесть замера по его периоду
+    health = health_build.build(of("health"), host=health_core.Core(host), period=lambda: mon_build.period_s(base.conf))
     # слотов, маршрутизации и переезда у шлюза нет — «нет» по месту, не умолчанием сборки; сессию с сервером для
     # уборки снимка знает канал, который собирается позже, — порт поздней привязкой
     sweep: Bind[updates_needs.SweepGate] = Bind("updates.sweep")

@@ -18,6 +18,8 @@ WANT = {
     "hardware": Want("read"),
     "alert_streak": Want("read"),
     "alerts_on": Want("read"),
+    "taken": Want("read"),
+    "observed": Want("act"),
 }
 
 
@@ -26,9 +28,9 @@ def test_every_operation_has_the_rule_named_by_the_contract():
 
 
 def test_each_role_serves_exactly_its_operations():
-    """Шлюзу — всё; серверу — без железа и длины серии."""
+    """Шлюзу — всё; серверу — без железа, длины серии и замера по частям (их зовёт монитор шлюза)."""
     every = frozenset(WANT)
     assert health_api.SERVED == {
-        "server": every - {"hardware", "alert_streak", "alerts_on"},
+        "server": every - {"hardware", "alert_streak", "alerts_on", "taken", "observed"},
         "gateway": every,
     }

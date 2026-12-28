@@ -156,7 +156,8 @@ def test_both_after_delivery_actions_are_declared(tmp_path, name):
 def test_the_gateway_alarm_is_its_own_record_with_the_value(tmp_path):
     st = _stand(tmp_path, _make.loads(*[93] * 2), role="gateway",
                 **{"resource_alerts.thresholds_percent.cpu": 100, "resource_alerts.thresholds_percent.disk": 100})
-    _ticks(st, 2)
+    _make.gateway_beat(st)
+    _make.gateway_beat(st)
     assert st.events.kinds() == [(GW_HIGH, "ram")], "у шлюза тревога не своей записью"
     assert st.events.of(GW_HIGH)[0].fields == {"value": 93}
 
@@ -165,8 +166,9 @@ def test_the_gateway_recovery_comes_after_the_alarm_was_armed(tmp_path):
     readings = _make.loads(93, 93, 5)
     st = _stand(tmp_path, readings, role="gateway",
                 **{"resource_alerts.thresholds_percent.cpu": 100, "resource_alerts.thresholds_percent.disk": 100})
-    _ticks(st, 2)
+    _make.gateway_beat(st)
+    _make.gateway_beat(st)
     _make.ack(st, "health.resource_armed", GW_HIGH, "ram", {"value": 93})
     st.events.clear()
-    st.tick(TICK)
+    _make.gateway_beat(st)
     assert st.events.kinds() == [(GW_OK, "ram")], "отбой шлюза не своей записью"

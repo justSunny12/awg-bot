@@ -68,6 +68,18 @@ class Resources:
     fresh: bool
 
 
+@dataclass(frozen=True)
+class Taken:
+    """Одно чтение хоста на такт монитора шлюза (`taken`): замер ресурсов, ещё не записанный (`observed`), и то, что
+    `hardware` взяла бы из такого же чтения, — температура платы, плата ли это со словом питания, корневой носитель.
+    `warm` — первый замер процесса (прогрев): серий он не двигает."""
+    resources: Resources
+    warm: bool
+    temp_mc: int | None
+    board: bool
+    root_dev: Annotated[str, Max(256)] | None
+
+
 FRESH_TICKS: Final = 2                                   # замер старше стольких периодов своего такта — такт пропущен
 
 

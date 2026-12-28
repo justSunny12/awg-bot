@@ -34,6 +34,9 @@ TICK_READS: dict[str, int] = {"link.gw_env": 1, "iface.show": 1, "link.gw_link_g
 # чтения службы хоста сборкой снимка: строки юнита — один раз (и `bundle`, и отпечаток раздела `env`), конфиги линка
 # и аплинка — ни разу (их отпечатки — факты обхода), прочего нет
 PUSH_READS: dict[str, int] = {"link.gw_env": 1}
+# записей в базу за такт монитора шлюза в покое: факты обхода и ресурсы хоста — одним коммитом; чтений ресурсов хоста
+# за такт — одно (из него же и температура платы)
+TICK_COMMITS, TICK_METRICS = 1, 1
 
 
 async def _quiet(p: Pair, ticks: int) -> None:
@@ -113,3 +116,29 @@ async def test_an_idle_gateway_tick_reads_each_host_fact_once_with_all_its_neigh
                 over.append(extra)
     assert not over, f"такт монитора шлюза или сборка снимка в покое перечитывают факты хоста: {over}"
     assert debt == [], f"такт без долга читал долг перевыставления из базы {len(debt)} раз"
+
+
+async def test_an_idle_gateway_measures_its_host_once_a_period_with_one_write(tmp_path, monkeypatch, sockdir):
+    """Такт монитора шлюза в покое: чтение ресурсов хоста одно, коммит один, и ресурсы записаны этим же тактом (своего
+    такта у них на шлюзе нет — сверяет `tests5/net/health/test_health_gateway.py`)."""
+    async with pair(tmp_path, monkeypatch, sockdir, nets={"updates": Releases()}) as p:
+        with p.sessions():
+            w = p.server.world
+            await WA.base(w)
+            await WA.routing(w)
+            await WP.join(p)
+            await WP.alive(p, uplink=True)
+        await _quiet(p, WARM)
+        agent = p.gateway.agent
+        spent: list[tuple[int, int]] = []
+        for i in range(3):
+            p.clock.shift(seconds=WP.BEAT_S + 1 + 7 * i)
+            for wires in p.wires.values():
+                wires.beat(p.now())
+            calls, commits = len(agent.host.calls), agent.commits()
+            await asyncio.to_thread(agent.tick, "gw.mon.tick")
+            ops = Counter(c.op for c in agent.host.calls[calls:])
+            spent.append((agent.commits() - commits, ops["host.metrics"]))
+        got = await asyncio.to_thread(agent.api("health").resources)
+    assert spent == [(TICK_COMMITS, TICK_METRICS)] * 3, f"(коммитов, чтений ресурсов хоста) за такт: {spent}"
+    assert got is not None and got.fresh is True and got.at == p.clock.moment(), "такт не записал ресурсы хоста"

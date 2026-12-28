@@ -12,6 +12,8 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent import roles
+from awgbot.agent.gw.mon.model import MONITOR_MINUTES
+from awgbot.agent.health.model import FRESH_TICKS, Resources, Taken
 from awgbot.agent.kernel import starts
 from awgbot.agent.settings import model as settings_model
 from awgbot.agent.settings.model import FED
@@ -142,3 +144,23 @@ def test_a_failed_forget_keeps_the_answers_to_the_previous_server_and_writes_no_
 @pytest.fixture
 def rig(tmp_path, monkeypatch) -> Rig:
     return assemble(tmp_path, monkeypatch)
+
+
+# ── (г) ресурсы хоста мерит такт монитора шлюза ──────────────────────────────
+def test_the_freshness_of_the_host_resources_goes_by_the_gateway_monitor_period(tmp_path, monkeypatch):
+    """Период такта монитора шлюза задаёт сервер, и с периодом планировщика он расходится: по чужому периоду исправный
+    замер назывался бы устаревшим между двумя тактами."""
+    rig = assemble(tmp_path, monkeypatch)
+    minutes = 10
+    (tmp_path / "etc" / MONITOR_MINUTES.file).parent.mkdir(parents=True, exist_ok=True)
+    rig.conf.put(MONITOR_MINUTES, minutes)
+    assert minutes * 60 > FRESH_TICKS * rig.base.timer.monitor_s(), "периоды не разошлись — сверять нечего"
+    health = rig.assembled.of("health").api
+    health.observed(Taken(resources=Resources(cpu=None, ram=None, disk=None, disk_avail=None, ram_total=None,
+                                              ram_available=None, disks=[], uptime=None, hostname=None,
+                                              at=rig.base.clock.moment(), fresh=True),
+                          warm=False, temp_mc=None, board=False, root_dev=None))
+    rig.clock.shift(minutes=FRESH_TICKS * minutes)
+    assert health.resources().fresh is True, "свежесть ресурсов хоста — не по периоду такта монитора"
+    rig.clock.shift(seconds=1)
+    assert health.resources().fresh is False

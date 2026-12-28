@@ -18,7 +18,8 @@
 держит; не дольше `FIRST_WAIT_S` от сборки по монотонным часам процесса (скачок стенных часов на загрузке срок не
 сдвигает). Прогон после отказа (`retrying`) первый такт не ждёт: обвязка уже падала, и замер — та тревога, ради
 которой он есть (падающая раз в минуту обвязка иначе держала бы первый такт весь `FIRST_WAIT_S`). Второй и следующие
-такты судят как всегда.
+такты судят как всегда. Ресурсы хоста (процессор, память, диск) обвязки не ждут: пока такт ждёт, их замер идёт своим
+периодом — перегруженный хост и есть частая причина долгого запуска.
 
 Снимок серверу будят коммиты нижних (открытие сессии канала и просьба сервера о снимке — коммит `gw.channel`;
 правка администратора — коммит его модуля;
@@ -35,6 +36,7 @@ from awgbot.agent.gw.host.model import Stale
 from awgbot.agent.gw.mon import collect, snapshot
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.mon.model import MONITOR_MINUTES, PUSH_JOB
+from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.kernel.sched import Every, Job, OnDemand, When
 from awgbot.proto.errors import ApiError
@@ -51,6 +53,11 @@ JITTER_SHARE: Final = 0.4                        # сдвиг такта мон�
 # (факты `gw.host` пишет только замер, а снимок он будит сам, в конце: имя здесь собирало бы снимок дважды за такт,
 # первый раз — с прошлым `health`)
 PUSH_WAKE: Final = ("gw.cfg", "gw.keep", "gw.join", "gw.channel", "identity")
+
+
+def period_s(conf: Conf) -> int:
+    """Период такта монитора, с: расписание и свежесть всего, что этот такт мерит (и ресурсов хоста у `health`)."""
+    return int(conf.get(MONITOR_MINUTES)) * 60
 
 
 def after(ctx: Ctx, stale: Stale | None, lan_mode: bool | None) -> None:
@@ -78,11 +85,15 @@ def after(ctx: Ctx, stale: Stale | None, lan_mode: bool | None) -> None:
 
 def jobs(ctx: Ctx, *, monotonic: Callable[[], float]) -> tuple[Job, Job]:
     wait_until: float | None = monotonic() + FIRST_WAIT_S     # `None` — такт в этом процессе уже замерял
+    alone_since = monotonic()                    # откуда идёт период замера ресурсов, пока такт ждёт обвязку
 
     def tick() -> Moment | None:
-        nonlocal wait_until
+        nonlocal wait_until, alone_since
         if wait_until is not None:
             if monotonic() < wait_until and ctx.near.gwhost.unit() in ("activating", "unknown"):
+                if monotonic() - alone_since > period_s(ctx.conf):
+                    alone_since = monotonic()
+                    collect.resources(ctx)
                 return ctx.clock.after(POLL_S)
             wait_until = None
         walk = collect.Walk()
@@ -97,12 +108,11 @@ def jobs(ctx: Ctx, *, monotonic: Callable[[], float]) -> tuple[Job, Job]:
         return None
 
     def when() -> When:
-        return Every(int(ctx.conf.get(MONITOR_MINUTES)) * 60)
+        return Every(period_s(ctx.conf))
 
-    period = int(ctx.conf.get(MONITOR_MINUTES)) * 60
-    return (Job(TICK_JOB, when, tick, network=True, jitter=max(1, int(period * JITTER_SHARE)),
+    return (Job(TICK_JOB, when, tick, network=True, jitter=max(1, int(period_s(ctx.conf) * JITTER_SHARE)),
                 rethink=(MONITOR_MINUTES,), at_start=True, acts="host"),
             Job(PUSH_JOB, OnDemand(), push, wake=PUSH_WAKE))
 
 
-__all__ = ["FIRST_WAIT_S", "JITTER_SHARE", "POLL_S", "PUSH_WAKE", "TICK_JOB", "after", "jobs"]
+__all__ = ["FIRST_WAIT_S", "JITTER_SHARE", "POLL_S", "PUSH_WAKE", "TICK_JOB", "after", "jobs", "period_s"]

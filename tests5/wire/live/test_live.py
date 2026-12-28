@@ -128,3 +128,33 @@ def test_reset_forgets_the_base():
     _verdict(ev, 0.0, 0, 0, p)
     ev.reset()
     assert _verdict(ev, 1.0, 0, 0, p) == ("ok", "probe") and p.calls == 2
+
+
+# ── зонд заново после неудачи ────────────────────────────────────────────────
+
+def test_a_failed_result_is_probed_again_before_the_idle_term_when_the_caller_asks():
+    ev = evm.EvidenceProbe(jitter=lambda s: s)
+    p = _Probe("down", "down", "ok", "ok")
+
+    def step(now, tx=0):
+        return ev.verdict(now, 0, tx, minus=lambda r, t: (r, t), probe=p, every=720.0, on_traffic=lambda prev: "ok",
+                          back_is_rx=False, again=lambda last: last == "down")
+    assert [step(0.0), step(60.0), step(120.0)] == [("down", "probe"), ("down", "probe"), ("ok", "probe")]
+    assert step(180.0) == ("ok", "cache") and p.calls == 3, "после удачи срок простоя не вернулся"
+    assert step(120.0 + 720.0) == ("ok", "probe"), "срок простоя после удачи — не полный"
+
+
+def test_without_the_ask_a_failed_result_waits_for_the_idle_term():
+    ev = evm.EvidenceProbe(jitter=lambda s: s)
+    p = _Probe("down", "ok")
+    _verdict(ev, 0.0, 0, 0, p)
+    assert _verdict(ev, 60.0, 0, 0, p) == ("down", "cache") and p.calls == 1
+
+
+def test_return_traffic_outweighs_the_ask_to_probe_again():
+    ev = evm.EvidenceProbe(jitter=lambda s: s)
+    p = _Probe("down")
+    for now, tx in ((0.0, 0), (60.0, BIG)):
+        got = ev.verdict(now, 0, tx, minus=lambda r, t: (r, t), probe=p, every=720.0, on_traffic=lambda prev: "ok",
+                         back_is_rx=False, again=lambda last: last == "down")
+    assert got == ("ok", "traffic") and p.calls == 1

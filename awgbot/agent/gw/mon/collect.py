@@ -4,7 +4,12 @@
 обход обвязки (`gw.host.probe`) и факты такта (`gw.host.observed`) → SSH-доступ следует за портом
 (`gw.sshaccess.follow`; до сбора проверок, чтобы замер не называл «не прошло» то, что ещё не пробовали) → VPN-транзит
 (`gw.lan.observe`) → сервисы (`gw.svc.observe`) → свои списки (`gw.own.observe`) → железо и выход наружу → запись
-монитора. Соседи получают обход целиком (таблица, строки юнита, пир линка, обвязка) — своих чтений тех же фактов в
+монитора. Ресурсы хоста (`health.taken`) такт читает после обхода, одним чтением с температурой платы, и пишет
+(`health.observed` — замер, серии процессора, памяти и диска) одной транзакцией с фактами обхода: на карту памяти —
+одна запись за такт. От исхода обхода этот замер не зависит: обход или запись его фактов сорвались — ресурсы пишутся
+своей записью. «Обновить сейчас» и живой замер ресурсов не пишут и серий не двигают.
+
+Соседи получают обход целиком (таблица, строки юнита, пир линка, обвязка) — своих чтений тех же фактов в
 такте у них нет; режим VPN-транзита обхода уходит шагу своих списков после такта (`Walk.lan_mode`). Каждый сосед пишет свои
 факты своей короткой транзакцией, и следующий шаг видит их уже записанными (SSH-доступ берёт подсети локальной сети
 из фактов этого же обхода). Общей транзакции нет намеренно: шаги ждут службу хоста и сеть — перевыставление обвязки
@@ -20,6 +25,9 @@
 
 Шаг соседа, которому не ответила служба хоста или который отказал, — строка журнала: замер идёт дальше без его
 проверок, а серия, которую он кормит (VPN-транзит), стоит — «не узнать» не значит «в порядке».
+
+Неудача выхода наружу из кэша — не новый замер: серия тревоги стоит (одна неудачная проба — один шаг серии, а пробует
+заново уже следующий такт, см. `egress`). Успех из кэша и по трафику серию двигает.
 
 Счётчики линка не прочитаны (`Link.handshake == "unknown"`: служба хоста не ответила, нули — не счётчики) — улики
 выхода наружу не трогаются: вердикт — прежний, а прежнего нет — живая проба.
@@ -40,6 +48,7 @@ from awgbot.agent.gw.mon import hw, rule, series
 from awgbot.agent.gw.mon.ctx import Ctx
 from awgbot.agent.gw.model import Check, Group, Note
 from awgbot.agent.gw.mon.model import PUSH_JOB, EgressBy, Health
+from awgbot.agent.health.model import Taken as HostTaken
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.proto.errors import ApiError
 
@@ -104,17 +113,63 @@ def _step(what: str, e: Exception) -> None:
     log.warning("шлюз: %s в замере не прошёл: %s", what, e)
 
 
+def _host_taken(ctx: Ctx) -> HostTaken | None:
+    """Чтение ресурсов хоста; служба хоста не ответила — замера нет: прежний остаётся, серии стоят."""
+    try:
+        return ctx.near.health.taken()
+    except (HostRefused, ApiError) as e:
+        log.info("шлюз: ресурсы хоста не сняты: %s", e)
+        return None
+
+
+def _host_put(ctx: Ctx, got: HostTaken) -> None:
+    """Ресурсы хоста своей записью — там, где писать их не с чем; отказ базы — строка журнала."""
+    try:
+        ctx.near.health.observed(got)
+    except Exception as e:                       # noqa: BLE001 — причину срыва обхода не заслоняет
+        log.warning("шлюз: замер ресурсов хоста не записан: %s", e)
+
+
+def resources(ctx: Ctx) -> None:
+    """Замер ресурсов хоста сам по себе: обхода нет (первый такт ждёт обвязку) или он сорвался."""
+    got = _host_taken(ctx)
+    if got is not None:
+        _host_put(ctx, got)
+
+
+def _facts(ctx: Ctx, probe: Probe, got: HostTaken | None) -> Link:
+    """Факты обхода и ресурсы хоста — одной транзакцией: обращений к службе хоста внутри нет. Замок записи — с первой
+    строки: его просит запись фактов обхода, а внутри уже идущей транзакции её просьба ничего не значит."""
+    near = ctx.near
+    if got is None:
+        return near.gwhost.observed(probe)
+    try:
+        with ctx.store.tx(immediate=True):
+            link = near.gwhost.observed(probe)
+            near.health.observed(got)
+    except Exception:
+        _host_put(ctx, got)                      # откат снял и этот замер
+        raise
+    return link
+
+
 def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
     """Замер с сохранением фактов всех модулей шлюза; `alerts` — двигать серии тревог (такт); `walk` — куда отметить
     обход, пока замер не кончился."""
     near = ctx.near
     try:
         with ctx.mem.lock:
-            probe: Probe = near.gwhost.probe()
+            try:
+                probe: Probe = near.gwhost.probe()
+            except Exception:
+                if alerts:
+                    resources(ctx)
+                raise
             if walk is not None:
                 walk.stale = probe.stale
                 walk.lan_mode = None if probe.env is None else probe.env.lan_mode
-            link = near.gwhost.observed(probe)
+            taken = _host_taken(ctx) if alerts else None
+            link = _facts(ctx, probe, taken)
             try:
                 _followed, ssh = near.sshaccess.follow(probe)
             except (HostRefused, ApiError) as e:
@@ -139,16 +194,17 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
                 _own, own = near.own.observe(probe)
             except (HostRefused, ApiError) as e:
                 _step("свои списки", e)
-            got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment())
+            got = hw.read(near.health, ctx.static, hostname=ctx.hostname(), at=ctx.clock.moment(), taken=taken)
             checks += [hw.module_check(got), *lan, *svc, *own]
             ok, ms, by = _measure_egress(ctx, link)
-            blind = link.handshake == "unknown" and by == "cache"     # прежний вердикт — не новый замер: серия стоит
+            # прежняя неудача — не новый замер, как и любой прежний вердикт при непрочитанных счётчиках: серия стоит
+            old = by == "cache" and (not ok or link.handshake == "unknown")
             health = _health(ctx, checks, ok, ms, by)
             # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
             with ctx.store.tx():
                 ctx.store.health_put(health)
                 if alerts:
-                    series.run(ctx, series.Seen(checks=health.checks, egress_ok=None if blind else ok, hw=got, transit=transit,
+                    series.run(ctx, series.Seen(checks=health.checks, egress_ok=None if old else ok, hw=got, transit=transit,
                                                 lan_read=lan_read, unit=probe.plumbing.unit))
             # память — после фиксации: откаченный замер не отдаётся `state()` свежим
             ctx.mem.last, ctx.mem.hw = health, got.shown
@@ -179,4 +235,4 @@ def fresh(h: Health, fresh_now: bool) -> Health:
     return replace(h, fresh=fresh_now)
 
 
-__all__ = ["NEIGHBOUR_GROUPS", "Taken", "Walk", "fresh", "live", "take"]
+__all__ = ["NEIGHBOUR_GROUPS", "Taken", "Walk", "fresh", "live", "resources", "take"]

@@ -417,7 +417,7 @@ def test_a_silent_host_for_a_whole_streak_is_no_recovery_of_an_armed_alarm(tmp_p
     SILENT[series](scene)
     ticks(st, scene, scene.streak + 2)
     assert st.events.of(clear) == [], f"{series}: отбой по молчанию службы хоста"
-    scene.health.reset("hardware").answer_with("hardware", lambda static=True: scene.hw(static))
+    scene.health.reset("hardware").answer_with("hardware", lambda static=True, taken=None: scene.hw(static, taken))
     good(scene)
     scene.ssh_checks = (chk("ssh_port", True, "ssh"),)
     ticks(st, scene, scene.streak)

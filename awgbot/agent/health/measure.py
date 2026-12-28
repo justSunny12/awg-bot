@@ -6,6 +6,9 @@
 серий он не двигает (прогрев): при частых перезапусках из одних таких замеров складывались бы
 тревога и её отбой. Замер, запись, серии и события — одной транзакцией.
 
+Чтение хоста (`taken`) и запись (`observed`) — порознь: у сервера их зовёт подряд свой такт (`tick`), на шлюзе — такт
+монитора, который берёт из того же чтения температуру платы и пишет замер одной транзакцией с фактами обхода.
+
 Тревога ресурса считается сказанной по доставке (действие «после доставки» `health.resource_armed` /
 `_disarmed`): запрос выпуска повторяется каждым замером, пока его не назовут доставленным. Слово, которое ждало и перестало быть
 правдой (тревога не доставлена, а замеры уже в норме; отбой не доставлен, а беда вернулась), снимается с нити
@@ -20,7 +23,7 @@ from typing import Callable, Final
 from awgbot.agent.health import calc
 from awgbot.agent.health._host import Host
 from awgbot.agent.health.model import (ALERT_STREAK, ALERTS_ON, THRESHOLD_CPU, THRESHOLD_DISK, THRESHOLD_RAM, Load,
-                                       Resource, Resources, Streak)
+                                       Resource, Resources, Streak, Taken)
 from awgbot.agent.health.store import Store
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
@@ -88,30 +91,40 @@ class Meter:
             self._store.metrics_put(calc.encode(got))
         return got
 
-    def tick(self) -> Moment | None:
+    def taken(self) -> Taken:
+        """Чтение хоста тактом: база загрузки процессора — от него; ничего не пишет. Служба хоста не ответила —
+        `HostRefused`, база прежняя."""
         with self._lock:
             base = self._base
+        if base is None:
+            m, cpu = self._window()
+            warm = cpu is not None               # замера нет — нечего и прогревать
+        else:
+            m = self._host.metrics()
+            cpu = calc.cpu(base, m.cpu) if m.cpu is not None else None
+            warm = False
+        if m.cpu is not None:
+            with self._lock:
+                self._base = m.cpu
+        return Taken(resources=calc.resources(m, cpu, self._clock.moment(), self._name()), warm=warm,
+                     temp_mc=m.soc_temp_mc, board=bool(m.board), root_dev=m.root_dev)
+
+    def observed(self, taken: Taken) -> None:
+        """Записать замер такта и двинуть серии — в транзакции вызывающего, вне её — своей."""
+        on = bool(self._conf.get(ALERTS_ON)) and not taken.warm
+        with self._store.tx():
+            self._store.metrics_put(calc.encode(taken.resources))
+            if on:
+                self._series(taken.resources)
+
+    def tick(self) -> Moment | None:
         try:
-            if base is None:
-                m, cpu = self._window()
-                warm = cpu is not None           # замера нет — нечего и прогревать
-            else:
-                m = self._host.metrics()
-                cpu = calc.cpu(base, m.cpu) if m.cpu is not None else None
-                warm = False
+            taken = self.taken()
         except HostRefused as e:
             # служба хоста не ответила — замера нет: прежний остаётся, серии стоят, такт не сбой
             log.info("ресурсы хоста не сняты: %s", e)
             return None
-        if m.cpu is not None:
-            with self._lock:
-                self._base = m.cpu
-        got = calc.resources(m, cpu, self._clock.moment(), self._name())
-        on = bool(self._conf.get(ALERTS_ON)) and not warm
-        with self._store.tx():
-            self._store.metrics_put(calc.encode(got))
-            if on:
-                self._series(got)
+        self.observed(taken)
         return None
 
     # ── серии ────────────────────────────────────────────────────────────────

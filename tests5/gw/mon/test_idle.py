@@ -17,7 +17,7 @@ from ._make import PUSH, chk, mon_stand, restart, tick, ticks, warm
 
 # чтения такта у соседей, каждое из которых — факт службы хоста или его готовый итог
 TICK_READS = ("gw.host.probe", "gw.host.observed", "gw.sshaccess.follow", "gw.lan.observe", "gw.svc.observe",
-              "gw.own.observe", "health.hardware", "gw.channel.traffic")
+              "gw.own.observe", "health.taken", "health.observed", "health.hardware", "gw.channel.traffic")
 PUSH_READS = ("gw.host.env", "gw.host.plumbing", "gw.cfg.prints", "health.boot",
               "updates.installed")
 BROKEN = (chk("guard", True), chk("chains", False), chk("ip_forward", True))
