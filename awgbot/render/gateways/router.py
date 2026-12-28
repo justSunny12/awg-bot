@@ -34,7 +34,9 @@ OPENWRT: Final = "OpenWRT"
 
 
 def mikrotik(net: str, addr: str) -> str:
-    """Рецепт RouterOS 7 простым текстом; `net`, `addr` — или заглушки."""
+    """Рецепт RouterOS 7 простым текстом; `net`, `addr` — или заглушки. Прочих сетей роутера (гостевой) не касается: DHCP и
+    IPv6 — только у этой подсети и её интерфейса."""
+    lan = f"[/ip address get [:pick [/ip address find network={net.split('/')[0]}] 0] interface]"
     return "\n".join((
         "/routing table add disabled=no fib name=antiblock",
         f"/ip route add dst-address=0.0.0.0/0 gateway={addr} routing-table=antiblock",
@@ -45,9 +47,9 @@ def mikrotik(net: str, addr: str) -> str:
         f"/ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address={net} dst-address=!{net}",
         "/ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]",
         f"/ip dhcp-server lease make-static [find address={addr} dynamic=yes]",
-        f"/ip dhcp-server network set [find] dns-server={addr}",
-        "/ipv6 nd set [find] disabled=yes",
-        "/ipv6 dhcp-server disable [find]"))
+        f"/ip dhcp-server network set [find address={net}] dns-server={addr}",
+        f"/ipv6 address set [find dynamic=no interface={lan}] advertise=no",
+        f"/ipv6 dhcp-server disable [find interface={lan}]"))
 
 
 def openwrt(net: str, addr: str) -> str:
