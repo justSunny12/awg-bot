@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 
 from awgbot.bot.place import Place
 
@@ -71,6 +72,14 @@ def asked(db: Db, place: Place, message: int) -> bool:
     with db.read() as cur:
         return cur.execute("SELECT 1 FROM ui_content WHERE chat_id = ? AND message_id = ? AND issued = 0",
                            (place.chat, message)).fetchone() is not None
+
+
+def put_back(db: Db, place: Place, messages: Iterable[int]) -> None:
+    """Снова на учёт — снятое с него, но не удалённое из чата: выданным с давним моментом. Его уберёт следующий экран, а
+    не будет экрана — ближайшая ночь (`bot/issued.py`): ключ не остаётся в чате, никем не помнимый."""
+    with db.tx() as cur:
+        for message in messages:
+            put(cur, place.chat, message, 1)
 
 
 def take_keys(db: Db, place: Place, upto: int) -> list[int]:

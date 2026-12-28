@@ -73,7 +73,7 @@ async def sweep_keys(bot: Bot, db: Db, place: Place, screen: int) -> None:
     ниже — только что выданное под новым шагом — остаётся до следующего экрана или ночи (`bot/issued.py`)."""
     keys = [k for k in await db.run(content.take_keys, place, screen) if k != screen]
     if keys:
-        await tidy.delete_many(bot, place.chat, keys)
+        await tidy.take_away(bot, db, place, keys)
 
 
 async def leave(bot: Bot, db: Db, place: Place, prev: int) -> None:
@@ -86,7 +86,7 @@ async def _gone(bot: Bot, db: Db, place: Place, prev: int | None, keys: list[int
     """Из чата — выданное `keys`, снятое с учёта, затем прежнее живое меню `prev`, если это не `keep` (его вызывающий
     уже превратил в след)."""
     if keys:
-        await tidy.delete_many(bot, place.chat, keys)
+        await tidy.take_away(bot, db, place, keys)
     if prev is not None and prev != keep:
         await drop(bot, db, place.chat, prev)
 
@@ -414,7 +414,7 @@ async def _on_live(bot: Bot, db: Db, place: Place, live: int, text: str, markup:
     # уходит; запись — одним заходом вне попытки правки: её сбой не повод слать второе меню поверх правленого
     keys = await db.run(content.leave, place, live, asked=asked)
     if keys:
-        await tidy.delete_many(bot, place.chat, keys)
+        await tidy.take_away(bot, db, place, keys)
     return True
 
 

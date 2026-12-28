@@ -33,7 +33,7 @@ async def _run(link: Link, chats: list[int]) -> Run | None:
                 first: Run | None = await upd.run()
                 return first
         except RemoteError:
-            continue                                           # уже не администратор — спросит следующий чат
+            continue                                           # уже не администратор или не ответил — спросит следующий чат
     with acting(f"telegram:{chats[-1]}"):
         last: Run | None = await upd.run()
         return last

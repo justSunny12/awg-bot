@@ -9,11 +9,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import Message
 
 from awgbot.bot.lists.msgs.retire import drop
 from awgbot.bot.place import Place, bot_of
-from awgbot.bot.store import Db, nav, shown
+from awgbot.bot.store import Db, content, nav, shown
 
 # предел deleteMessages за один запрос
 DELETE_BATCH = 100
@@ -22,7 +23,8 @@ DELETE_BATCH = 100
 async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> list[int]:
     """Удалить сообщения пачками по 100 одним запросом; пачку роняет один недоступный номер —
     тогда поштучно (каждое на один запрос дольше — 30 меню по одному шли до 10 секунд). Ответ — номера,
-    которые не удалились: поштучный путь знает это точно, а принятая пачка считается удалённой целиком —
+    которые не удалились по сети или паузе Telegram, — их есть смысл удалять ещё раз (старое, уже удалённое и чат,
+    закрытый для бота, не в счёт): поштучный путь знает это точно, а принятая пачка считается удалённой целиком —
     неудаляемые номера (старше 48 ч) Telegram в ней пропускает молча. Поэтому сообщение, судьба которого
     важна (живое меню), удаляется отдельным запросом (`drop`)."""
     todo = [int(i) for i in ids if i]
@@ -37,9 +39,18 @@ async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> list[int]:
         for mid in chunk:
             try:
                 await bot.delete_message(chat_id=chat, message_id=mid)
-            except Exception:                              # noqa: BLE001 — старше 48 ч или уже удалено
+            except (TelegramBadRequest, TelegramForbiddenError):
+                pass                                       # старше 48 ч, уже удалено или чат закрыт: повтор не поможет
+            except Exception:                              # noqa: BLE001 — сеть: сообщение ещё в чате
                 left.append(mid)
     return left
+
+
+async def take_away(bot: Bot, db: Db, place: Place, ids: Iterable[int]) -> None:
+    """Снятое с учёта — из чата; не удалилось по сети — снова на учёт (`content.put_back`)."""
+    left = await delete_many(bot, place.chat, ids)
+    if left:
+        await db.run(content.put_back, place, left)
 
 
 async def start_over(bot: Bot, db: Db, place: Place) -> None:
@@ -60,7 +71,7 @@ async def start_over(bot: Bot, db: Db, place: Place) -> None:
 
 async def _take_away(bot: Bot, db: Db, place: Place, ids: list[int], live: int | None) -> None:
     """Служебные `ids`, снятые с учёта, — из чата; живое меню `live` среди них — отдельным запросом, и забыто."""
-    await delete_many(bot, place.chat, [i for i in ids if i != live])
+    await take_away(bot, db, place, [i for i in ids if i != live])
     if live is not None and live in ids:
         await drop(bot, db, place.chat, live)
         await forget_nav_if(db, place, *ids)
@@ -92,4 +103,4 @@ async def forget_secret(message: Message) -> None:
         pass
 
 
-__all__ = ["DELETE_BATCH", "cleanup_content", "delete_many", "forget_nav_if", "forget_secret", "start_over"]
+__all__ = ["DELETE_BATCH", "cleanup_content", "delete_many", "forget_nav_if", "forget_secret", "start_over", "take_away"]

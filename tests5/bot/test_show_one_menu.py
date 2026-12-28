@@ -45,15 +45,16 @@ async def test_cleanup_with_an_undeletable_live_finisher_leaves_exactly_one_menu
     one_live(tg, db)
 
 
-async def test_delete_many_names_what_was_not_deleted_one_by_one_only(chat):
+async def test_delete_many_names_only_what_is_worth_deleting_again(chat):
+    """Старое (`stuck`) Telegram не удалит никогда — его не называют; не удалённое по сети ещё в чате — называют."""
     bot, tg = chat
-    ids = [tg.post(CH) for _ in range(3)]
-    tg.stuck.add((CH, ids[0]))
-    assert await tidy.delete_many(bot, CH, ids) == []              # принятая пачка — удалена целиком
-    more = [tg.post(CH) for _ in range(2)]
+    old, *ids = [tg.post(CH) for _ in range(4)]
+    tg.stuck.add((CH, old))
+    assert await tidy.delete_many(bot, CH, [old]) == []            # принятая пачка — удалена целиком
     tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
-    assert await tidy.delete_many(bot, CH, [ids[0], *more]) == [ids[0]]
-    assert not any(tg.has(CH, m) for m in more)
+    tg.fail["deleteMessage"] = [RuntimeError("DUMMY")]
+    assert await tidy.delete_many(bot, CH, [*ids, old]) == [ids[0]]
+    assert tg.has(CH, ids[0]) and not any(tg.has(CH, m) for m in ids[1:])
 
 
 async def test_a_refused_edit_of_a_photo_menu_leaves_exactly_one_menu(chat, db):

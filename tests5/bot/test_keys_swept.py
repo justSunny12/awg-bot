@@ -13,7 +13,7 @@ import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.agent.configs.model import Config
-from awgbot.bot import issue, media, show
+from awgbot.bot import issue, media, show, tidy
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
 from tests5.bot._chat import finish, telegram
@@ -153,3 +153,37 @@ async def test_a_menu_the_caller_removes_itself_takes_the_keys_too(db):
     key, _, step = await _given(bot, tg, db)
     await show.send_menu_to(bot, db, HERE, "next", KB, keep=step)
     assert not tg.has(CH, key) and tg.chats[CH][step]["kb"] is not None, "нажатое не тронуто: его убирает вызывающий"
+
+
+async def _to_menu(bot: Any, tg: Any, db: Any, step: int) -> None:
+    await tidy.cleanup_content(bot, db, HERE)
+
+
+async def _start(bot: Any, tg: Any, db: Any, step: int) -> None:
+    await tidy.start_over(bot, db, HERE)
+
+
+@pytest.mark.parametrize("leave", [_anew, _by_link, _on_a_notice, _to_menu, _start])
+async def test_a_key_the_network_did_not_let_delete_is_taken_later(db, leave):
+    """Снятый с учёта и не удалённый ключ остался бы в чате навсегда: ни экран, ни ночь о нём не помнили бы."""
+    bot, tg = telegram()
+    key, _, step = await _given(bot, tg, db)
+    lost = {"deleteMessages": [RuntimeError("DUMMY")] * 4, "deleteMessage": [RuntimeError("DUMMY")] * 8}
+    tg.fail.update(lost)
+    await leave(bot, tg, db, step)
+    assert tg.has(CH, key), "сеть здесь не должна была пустить"
+    assert (CH, key) in content.issued(db, AT), "ночь ключа не найдёт"
+    for method in lost:
+        tg.fail.pop(method, None)
+    for screen in ("next", "after"):                      # после /start живого меню нет: первое лишь встаёт на его место
+        await show.send_menu_to(bot, db, HERE, screen, KB)
+    assert not tg.has(CH, key) and content.issued(db, AT) == []
+
+
+async def test_a_key_telegram_will_never_delete_is_not_kept_on_the_books(db):
+    bot, tg = telegram()
+    key, _, step = await _given(bot, tg, db)
+    tg.stuck.add((CH, key))
+    tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
+    await _anew(bot, tg, db, step)
+    assert content.issued(db, AT) == [], "каждый экран удалял бы его снова"
