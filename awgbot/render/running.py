@@ -122,16 +122,18 @@ def cancelled(tag: str, prev: str, who: tuple[str, bool], hosts: Sequence[Host],
 
 def done(tag: str, server: bool, names: Sequence[str], body: str, repo: str) -> str:
     """Итог: обновлено. `server` и `names` (двери) — кто обновлялся этим ходом; `body` — список изменений выпуска
-    (пусто — блока нет)."""
+    (пусто — блока нет). Выпуск назван один раз: заголовком списка, а без списка — самим итогом."""
+    changes = str(body or "").strip()
+    said = "Обновление завершено" if changes else f"Обновлено до {_v(tag)}"
     who = [*(["сервер AWG"] if server else []), *names]
 
     def make(k: int, _details: bool) -> str:
         shown = who[:int(server) + k]
         rest = len(names) - k
-        head = f"✅ <b>Обновлено до {_v(tag)}</b>" + (f": {', '.join(shown)}" if shown else "")
+        head = f"✅ <b>{said}</b>" + (f": {', '.join(shown)}" if shown else "")
         return rich.para(head, *([more(rest)] if rest > 0 else []))
     text = _fit(make, len(names))
-    if not str(body or "").strip():
+    if not changes:
         return text
     budget = BUDGET - seen(text) - _ROOM
     return text + rich.fold(changelog_title(tag), rich.para(*changelog_lines(body, budget, tag, repo)))
