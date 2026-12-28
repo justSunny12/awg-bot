@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import ctypes
-import ctypes.util
 import logging
 import os
 import select
@@ -35,18 +34,29 @@ _IN_MASK: Final = 0x2 | 0x8 | 0x40 | 0x80 | 0x100 | 0x200 | 0x400   # MODIFY CLO
 _IN_NONBLOCK: Final = 0o4000
 _IN_CLOEXEC: Final = 0o2000000
 _EVENT: Final = struct.Struct("iIII")   # wd, mask, cookie, len
+# имя glibc на x86_64 и aarch64; процесс с ней уже слинкован, загрузка отдаёт ту же библиотеку.
+# Поиск через ctypes.util на каждый вызов запускает ldconfig, а без его ответа — компилятор и линковщик
+_LIBC: Final = "libc.so.6"
+
+_lib: ctypes.CDLL | None = None         # открытая библиотека — на процесс: ожидание агент зовёт циклом
 
 
 def _libc() -> ctypes.CDLL | None:
+    """Библиотека с вызовами inotify; нет её — `None`, и следующее ожидание спросит снова:
+    запомненный отказ оставил бы сверку отметок до перезапуска службы хоста."""
+    global _lib
+    if _lib is not None:
+        return _lib
     if not sys.platform.startswith("linux"):
         return None
     try:
-        lib = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+        lib = ctypes.CDLL(_LIBC, use_errno=True)
         lib.inotify_init1.argtypes = [ctypes.c_int]
         lib.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
-        return lib
     except (OSError, AttributeError):
         return None
+    _lib = lib                                             # уже с типами: соседний поток берёт её готовой
+    return lib
 
 
 # каталоги, о наблюдении за которыми без inotify журнал уже сказал: длинное чтение агент зовёт
