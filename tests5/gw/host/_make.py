@@ -145,7 +145,10 @@ def overtaken(box: dict[str, Any]) -> list[str]:
 # ── стенд ────────────────────────────────────────────────────────────────────
 def _deps(scene: Scene) -> dict[str, Any]:
     from awgbot.agent.gw.host._host import core as host_core
-    return {"host": host_core.Core(scene.host, monotonic=scene.clock.monotonic), "net": scene.dns,
+    from awgbot.agent.identity import api as identity_api
+    from tests5.kit import fake
+    identity = fake(identity_api.Api).answer_with("admin", lambda: object() if scene.connected else None)
+    return {"host": host_core.Core(scene.host, monotonic=scene.clock.monotonic), "net": scene.dns, "identity": identity,
             "monotonic": scene.clock.monotonic, "sleep": scene.sleep}
 
 

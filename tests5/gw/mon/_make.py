@@ -66,6 +66,7 @@ from awgbot.agent.gw.own.model import Own
 from awgbot.agent.gw.sshaccess import api as gwssh_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.gw.upd import api as upd_api
+from awgbot.agent.identity import api as identity_api
 from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import AwgModule, Boot
 from awgbot.agent.health.model import Hardware as HwRaw
@@ -333,6 +334,8 @@ class Scene:
         self._on("health", h, "alerts_on", lambda: self.alerts)
         self._on("health", h, "boot",
                  lambda: Boot(id=BOOT_ID, at=T0.isoformat(timespec="seconds")))   # type: ignore[arg-type]
+        self.connected = True                      # шлюз подключён: администратор у него назначен
+        self.identity = fake(identity_api.Api).answer_with("admin", lambda: object() if self.connected else None)
         u = self.updates = fake(updates_api.Api)
         self._on("updates", u, "installed", lambda: Installed(version="4.9.0", digest="", release_build=False,  # type: ignore[arg-type]
                                                               generation=1))                              # type: ignore[arg-type]
@@ -365,7 +368,7 @@ def _deps(scene: Scene, params: Mapping[str, inspect.Parameter]) -> dict[str, An
         "lan": lambda: scene.lan, "own": lambda: scene.own, "svc": lambda: scene.svc,
         "cfg": lambda: scene.cfg, "keep": lambda: scene.keep,
         "upd": lambda: scene.upd, "health": lambda: scene.health,
-        "updates": lambda: scene.updates, "dial": lambda: scene.net, "monotonic": lambda: scene.monotonic,
+        "updates": lambda: scene.updates, "identity": lambda: scene.identity, "dial": lambda: scene.net, "monotonic": lambda: scene.monotonic,
         "hostname": lambda: (lambda: HOSTNAME), "spread": lambda: scene.spread,
         "host": lambda: importlib.import_module("awgbot.agent.gw.mon._host.core").Core(scene.host),
     }

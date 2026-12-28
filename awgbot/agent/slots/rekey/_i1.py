@@ -138,7 +138,7 @@ def tick(ctx: Ctx, mem: _flow.Mem) -> None:
     for gone in set(mem.link_i1) - {r.id for r in rows}:
         del mem.link_i1[gone]                             # слот снят — его прочитанный I1 больше никому не нужен
     busy = any(_rec.active(ctx, r.id) for r in rows)      # смена ключей идёт (своя или ручная) — ждём итога
-    bare = False                                          # у какого-то линка I1 фактически нет
+    lost = False                                          # какой-то линк только что остался без I1, который у него был
     queued = False                                        # слот раньше по порядку ждёт своей попытки
     for row in rows:
         if not _slot.usable(ctx, row.id):
@@ -149,10 +149,9 @@ def tick(ctx: Ctx, mem: _flow.Mem) -> None:
         got, cur = _link_i1(ctx, mem, row)
         if not got or not row.device:
             continue
-        if not cur:
-            bare = True
         if cur == want:
             if p:
+                lost = lost or not want                   # план «снять I1» закончен: у линка он был
                 plan_put(ctx, row.id, None)
                 if p.get("rid"):
                     log.info("slots: I1 линка слота %s — на I1 интерфейса AWG сервера", row.id)
@@ -185,18 +184,19 @@ def tick(ctx: Ctx, mem: _flow.Mem) -> None:
         busy = True
         log.info("slots: I1 линка слота %s — смена ключей ради I1 начата", row.id)
         _flow.deliver(ctx, mem, row.id)
-    _none_note(ctx, want, bare)
+    _none_note(ctx, want, lost)
 
 
-def _none_note(ctx: Ctx, want: str, bare: bool) -> None:
-    """«У интерфейса сервера I1 нет» — один раз без звука, когда и у линков его фактически нет; пока у линка ещё
-    стоит прежний I1 — молчим: его снимет смена ключей. I1 у сервера появился — отметка снимается."""
+def _none_note(ctx: Ctx, want: str, lost: bool) -> None:
+    """«У интерфейса сервера I1 нет» — один раз без звука, когда I1 пропал и линк остался без него; пока у линка ещё
+    стоит прежний — молчим: его снимет смена ключей. Не было никогда (свежий сервер I1 не заводит) — не потеря, и
+    говорить не о чем. I1 у сервера появился — отметка снимается."""
     told = bool(ctx.store.state.text("gw_i1_none_told"))
     if want:
         if told:
             ctx.store.state.drop("gw_i1_none_told")
         return
-    if told or not bare:
+    if told or not lost:
         return
     with ctx.store.tx():
         ctx.store.state.put("gw_i1_none_told", "1")

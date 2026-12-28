@@ -219,6 +219,7 @@ class Scene:
     def __post_init__(self) -> None:
         self.host = FakeHost()
         self.dns = FakeDns()
+        self.connected = True                      # шлюз подключён: администратор у него назначен
         self.link_hs = self.epoch() - 30
         self.uplink_hs = self.epoch() - 30
         self._future: dict[str, int] = {}

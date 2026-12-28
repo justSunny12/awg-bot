@@ -203,7 +203,8 @@ def take(ctx: Ctx, *, alerts: bool, walk: Walk | None = None) -> Taken:
             # запись монитора — последней и одной транзакцией: все чтения службы хоста и сети уже позади
             with ctx.store.tx():
                 ctx.store.health_put(health)
-                if alerts:
+                # шлюз ещё не подключён: обвязки и не должно быть, а тревога дождалась бы подключения в очереди
+                if alerts and near.identity.admin() is not None:
                     series.run(ctx, series.Seen(checks=health.checks, egress_ok=None if old else ok, hw=got, transit=transit,
                                                 lan_read=lan_read, unit=probe.plumbing.unit))
             # память — после фиксации: откаченный замер не отдаётся `state()` свежим

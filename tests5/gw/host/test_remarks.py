@@ -36,6 +36,14 @@ def test_a_healthy_gateway_has_no_remarks(tmp_path):
     assert _codes(tmp_path, Scene()) == []
 
 
+def test_a_gateway_never_connected_has_none(tmp_path):
+    """До подключения нет ни линка, ни обвязки — так и должно быть; замечание дождалось бы подключения и пришло первым."""
+    scene = Scene(link_text=None)
+    assert _codes(tmp_path / "a", scene) != []
+    scene.connected = False
+    assert _codes(tmp_path / "b", scene) == []
+
+
 def test_a_missing_link_conf_is_a_remark_with_the_link_interface(tmp_path):
     scene = Scene(link_text=None)
     scene.env = replace(scene.env, link_if="awglnk7")         # type: ignore[arg-type]

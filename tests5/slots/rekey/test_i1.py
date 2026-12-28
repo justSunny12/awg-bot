@@ -1,5 +1,6 @@
 """I1 линка (событие `evt_gateway_link_i1_missing`): строка I1 интерфейса сервера едет шлюзовой стороне
-только сменой ключей; у интерфейса сервера I1 нет, а у линка нет и своего — одно событие на сервер.
+только сменой ключей; у интерфейса сервера I1 пропал, и линк остался без него — одно событие на сервер. Не было никогда
+— молчание: свежий сервер I1 не заводит.
 
 Цена ошибки: I1 уходит мимо смены ключей и рвёт линк; линку дают I1, которого у пользователей нет; об отсутствии
 I1 сервер говорит на каждом такте или при каждом слоте; отказ чтения интерфейса сервера принят за «I1 нет» —
@@ -38,9 +39,23 @@ def test_without_a_server_i1_the_change_goes_without_one(w):
     assert stage and stage[0].get("i1") is None, "линку выдуман I1, которого у интерфейса сервера нет"
 
 
-def test_no_i1_anywhere_is_told_once(w):
+def test_a_server_that_never_had_i1_is_silent(w):
+    """Каждая чистая установка: первое, что человек читал о своём шлюзе, было «⚠️ Линк без I1» — и делать с этим нечего."""
     w.slot(1)
     w.slot(2)
+    for _ in range(3):
+        w.tick("slots.terms")
+    assert _missing(w) == []
+
+
+def test_a_link_left_without_its_i1_is_told_once(w):
+    """I1 интерфейса сервера убрали: линк лишился его сменой ключей — одно событие на сервер, сколько бы линков ни было."""
+    from awgbot.agent.slots.rekey import _i1
+    ctx = w.built.api._ctx
+    for n in (1, 2):
+        w.slot(n)
+        with ctx.store.tx():
+            _i1.plan_put(ctx, n, {"want": "", "next_at": "", "tries": 0})      # план «снять I1»; линк уже без него
     w.tick("slots.terms")
     w.tick("slots.terms")
     got = _missing(w)

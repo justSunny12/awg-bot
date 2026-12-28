@@ -82,6 +82,7 @@ from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.sshaccess import api as sshaccess_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.health import api as health_api
+from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.wiring import Base, Built
 from awgbot.agent.updates import api as updates_api
 from awgbot.common import net4
@@ -106,13 +107,13 @@ def _dial(host: str, port: int, timeout: float) -> None:
 def build(base: Base, *, host: Host, gwhost: gwhost_api.Api, channel: channel_api.Api,
           sshaccess: sshaccess_api.Api, lan: lan_api.Api, own: own_api.Api, svc: svc_api.Api,
           cfg: cfg_api.Api, keep: keep_api.Api, health: health_api.Api,
-          updates: updates_api.Api,
+          updates: updates_api.Api, identity: identity_api.Api,
           dial: Dial = _dial, monotonic: Callable[[], float] = time.monotonic,
           hostname: Callable[[], str] = socket.gethostname,
           spread: Callable[[float], float] = jitter) -> Built[Api]:
     store = Store(base.kernel, clock=base.clock, strict=base.strict)
     near = Near(gwhost=gwhost, channel=channel, sshaccess=sshaccess, lan=lan, own=own, svc=svc,
-                cfg=cfg, keep=keep, health=health, updates=updates)
+                cfg=cfg, keep=keep, health=health, updates=updates, identity=identity)
     ctx = Ctx(near=near, host=host, store=store, conf=base.conf, clock=base.clock, events=base.events,
               timer=base.timer, egress=Egress(conf=base.conf, dial=dial, monotonic=monotonic, spread=spread),
               static=Static(host=host, health=health, monotonic=monotonic), hostname=hostname)

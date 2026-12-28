@@ -67,7 +67,8 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     sweep: Bind[updates_needs.SweepGate] = Bind("updates.sweep")
     updates = updates_build.build(of("updates"), host=updates_core.Core(host, site.data_dir), net=GitHub(), slots=None,
                                   routing=None, migration=None, telegram=None, sweep=sweep)
-    gw_host, peers = gwhost_build.build(of("gw.host"), host=gwhost_core.Core(host), net=dnsauth.Names())
+    gw_host, peers = gwhost_build.build(of("gw.host"), host=gwhost_core.Core(host), net=dnsauth.Names(),
+                                      identity=identity.api)
     parts: Bind[tuple[channel_needs.Part, ...]] = Bind("gw.channel.parts")
     channel = channel_build.build(of("gw.channel"), host=gw_host.api, updates=updates.api, parts=parts)
     gw_ssh, sshaccess, firewall = gwssh_build.build(of("gw.sshaccess"), host=gwssh_core.Core(host), gwhost=gw_host.api,
@@ -92,7 +93,7 @@ def gateway(base: Base, host: HostClient, site: Site) -> Assembled:
     calls = calls_part.Part(channel=channel.api, identity=identity.api, seat=calls_seat, halt=base.halt)
     mon = mon_build.build(of("gw.mon"), host=mon_core.Core(host), gwhost=gw_host.api, channel=channel.api,
                           sshaccess=gw_ssh.api, lan=lan.api, own=own.api, svc=svc.api, cfg=cfg.api,
-                          keep=keep.api, health=health.api, updates=updates.api)
+                          keep=keep.api, health=health.api, updates=updates.api, identity=identity.api)
 
     # ── привязка портов нижних: исполнения — классы serves.py верхних; пары нет — исполнения владельцев ──
     writes.put(Solo())

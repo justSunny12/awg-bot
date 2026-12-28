@@ -15,6 +15,23 @@ RED = (chk("guard", False, note=Note("failed", names=("awg-link-gw.service",))),
 RUNNING = (chk("chains", True), chk("ip_forward", True))       # прогон идёт: строки `guard` нет
 
 
+def test_a_gateway_not_connected_yet_raises_no_alarm_and_counts_nothing(tmp_path):
+    """Обвязки до подключения нет: тревога дождалась бы его в очереди и пришла бы вслед за «✅ подключён». Серия считается
+    с подключения."""
+    st, scene = mon_stand(tmp_path)
+    warm(st, scene)
+    scene.checks, scene.connected = RED, False
+    for _ in range(scene.streak * 2):
+        tick(st, scene)
+    assert st.events.kinds() == []
+    scene.connected = True
+    for _ in range(scene.streak - 1):
+        tick(st, scene)
+    assert st.events.kinds() == [], "засчитаны замеры до подключения"
+    tick(st, scene)
+    assert [k for k, _ in st.events.kinds()] == [ALARM]
+
+
 def test_a_guard_line_gone_for_one_run_neither_repeats_nor_clears_the_armed_plumbing_alarm(tmp_path):
     st, scene = mon_stand(tmp_path)
     warm(st, scene)

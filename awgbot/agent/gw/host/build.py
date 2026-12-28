@@ -1,6 +1,7 @@
 """build.py — сборка модуля gw.host (только роль шлюза).
 
-    gw_host, gw_peers = gw_host_build.build(base, host=gw_host_core.Core(host), net=<сеть наружу: Names>)
+    gw_host, gw_peers = gw_host_build.build(base, host=gw_host_core.Core(host), net=<сеть наружу: Names>,
+                                             identity=identity.api)
 
 Ответ — кортеж из двух `Built`: свой (`gw.host`, договор `api.Api`) и общий договор сервера `peers`
 (договор `peers.api.Service`, исполнитель — `serves.Service`); `roles.GATEWAY_ORDER` называет `peers` сразу за
@@ -33,7 +34,7 @@
 (`network=True`), действует над хостом (`acts="host"`); первый запуск — через период со сдвигом (у такта нет
 отдельной задержки первого запуска). Обход, запись фактов и лечение — шаги такта монитора (`gw.mon` зовёт
 `probe`, `observed`, `heal`), своего расписания не имеют. Замечания при запуске о линке и обвязке — `remarks.py`
-(места строк — `remarks.RANKS`). Событий, шагов старта и долгих задач нет.
+(места строк — `remarks.RANKS`); шлюз ещё не подключён (администратора нет — его назначает подключение) — их нет. Событий, шагов старта и долгих задач нет.
 
 Состояние процесса (не переживает перезапуск): замок применения, момент последнего перевыставления (до первого —
 окно открыто), последний прочитанный автозапуск юнита обвязки, «уже сказано» о `Endpoint`-адресе аплинка и о
@@ -61,6 +62,7 @@ from awgbot.agent.gw.host.store import Store
 from awgbot.agent.gw.host.txn.envlink import EnvLink
 from awgbot.agent.gw.host.txn.switch import Switch
 from awgbot.agent.gw.host.txn.uplink import UplinkTxn
+from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.sched import Every, Job
 from awgbot.agent.kernel.wiring import Base, Built, Remark
 from awgbot.agent.peers import api as peers_api
@@ -72,7 +74,7 @@ FOLLOW_EVERY_S = 60
 FOLLOW_JITTER_S = 24
 
 
-def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] = time.monotonic,
+def build(base: Base, *, host: Core, net: Names, identity: identity_api.Api, monotonic: Callable[[], float] = time.monotonic,
           sleep: Callable[[float], None] = time.sleep) -> tuple[Built[Api], Built[peers_api.Service]]:
     store = Store(base.kernel, strict=base.strict, clock=base.clock)
     month = Month(store=store, clock=base.clock, conf=base.conf)
@@ -95,7 +97,8 @@ def build(base: Base, *, host: Core, net: Names, monotonic: Callable[[], float] 
         follower.tick()
 
     def said() -> tuple[Remark, ...]:
-        return remarks(host, host)
+        # до первого подключения обвязки и не должно быть, а замечание дождалось бы его и пришло администратору
+        return () if identity.admin() is None else remarks(host, host)
 
     own = Built[Api](NAME, Api, ops, jobs=(Job(FOLLOW_JOB, Every(FOLLOW_EVERY_S), follow, network=True,
                                                jitter=FOLLOW_JITTER_S, acts="host"),),

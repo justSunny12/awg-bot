@@ -30,6 +30,7 @@ from awgbot.agent.gw.own import api as own_api
 from awgbot.agent.gw.sshaccess import api as sshaccess_api
 from awgbot.agent.gw.svc import api as svc_api
 from awgbot.agent.health import api as health_api
+from awgbot.agent.identity import api as identity_api
 from awgbot.agent.kernel.clock import Clock
 from awgbot.agent.kernel.conf import Conf
 from awgbot.agent.kernel.events import Emitter
@@ -51,6 +52,7 @@ class Near:
     keep: keep_api.Api
     health: health_api.Api
     updates: updates_api.Api
+    identity: identity_api.Api
 
 
 @dataclass
