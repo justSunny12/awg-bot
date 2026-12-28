@@ -33,7 +33,7 @@
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
-<details><summary>📋 Что нового в v1.3.0</summary>
+<details><summary>v1.3.0 — список изменений</summary>
 <blockquote expandable>DUMMY changes v1.3.0</blockquote>
 </details>
 <tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
@@ -63,7 +63,7 @@
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
 <p>⚠️ v1.4.0 пропущен: сведения о выпуске не прочитаны — попробую при следующей проверке</p>
-<details><summary>📋 Что нового в v1.3.0</summary>
+<details><summary>v1.3.0 — список изменений</summary>
 <blockquote expandable>DUMMY changes v1.3.0</blockquote>
 </details>
 <tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
@@ -91,7 +91,7 @@
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
-<details><summary>📋 Что нового в v1.3.0</summary>
+<details><summary>v1.3.0 — список изменений</summary>
 <blockquote expandable>- DUMMY change number 0 of the release<br>- DUMMY change number 1 of the release<br>- DUMMY change number 2 of the release<br>- DUMMY change number 3 of the release<br>- DUMMY change number 4 of the release<br>- DUMMY change number 5 of the release<br>- DUMMY change number 6 of the release<br>- DUMMY change number 7 of the release<br>- DUMMY change number 8 of the release<br>- DUMMY change number 9 of the release<br>- DUMMY change number 10 of the release<br>- DUMMY change number 11 of the release<br>- DUMMY change number 12 of the release<br>- DUMMY change number 13 of the release<br>- DUMMY change number 14 of the release<br>- DUMMY change number 15 of the release<br>- DUMMY change number 16 of the release<br>- DUMMY change number 17 of the release<br>- DUMMY change number 18 of the release<br>- DUMMY change number 19 of the release<br>- DUMMY change number 20 of the release<br>- DUMMY change number 21 of the release<br>- DUMMY change number 22 of the release<br>- DUMMY change number 23 of the release<br>- DUMMY change number 24 of the release<br>- DUMMY change number 25 of the release<br>- DUMMY change number 26 of the release<br>- DUMMY change number 27 of the release<br>- DUMMY change number 28 of the release<br>- DUMMY change number 29 of the release<br>- DUMMY change number 30 of the release<br>- DUMMY change number 31 of the release<br>- DUMMY change number 32 of the release<br>- DUMMY change number 33 of the release<br>- DUMMY change number 34 of the release<br>- DUMMY change number 35 of the release<br>- DUMMY change number 36 of the release<br>- DUMMY change number 37 of the release<br>- DUMMY change number 38 of the release<br>- DUMMY change number 39 of the release<br>- DUMMY change number 40 of the release<br>- DUMMY change number 41 of the release<br>- DUMMY change number 42 of the release<br>- DUMMY change number 43 of the release<br>- DUMMY change number 44 of the release<br>- DUMMY change number 45 of the release<br>- DUMMY change number 46 of the release<br>- DUMMY change number 47 of the release<br>- DUMMY change number 48 of the release<br>- DUMMY change number 49 of the release<br>- DUMMY change number 50 of the release<br>- DUMMY change number 51 of the release<br>- DUMMY change number 52 of the release<br>- DUMMY change number 53 of the release<br>- DUMMY change number 54 of the release<br>- DUMMY change number 55 of the release<br>- DUMMY change number 56 of the release<br>- DUMMY change number 57 of the release<br>- DUMMY change number 58 of the release<br>- DUMMY change number 59 of the release<br>- DUMMY change number 60 of the release<br>- DUMMY change number 61 of the release<br>- DUMMY change number 62 of the release<br>- DUMMY change number 63 of the release<br>- DUMMY change number 64 of the release<br>- DUMMY change number 65 of the release<br>- DUMMY change number 66 of the release<br>- DUMMY change number 67 of the release<br>- DUMMY change number 68 of the release<br>- DUMMY change number 69 of the release<br>- DUMMY change number 70 of the release<br>- DUMMY change number 71 of the release<br>- DUMMY change number 72 of the release<br>- DUMMY change number 73 of the release<br>- DUMMY change number 74 of the release<br>- DUMMY change number 75 of the release<br>- DUMMY change number 76 of the release<br>- DUMMY change number 77 of the release<br>- DUMMY change number 78 of the release<br>- DUMMY change number 79 of the release<br>- DUMMY change number 80 of the release<br>- DUMMY change number 81 of the release<br>- DUMMY change number 82 of the release<br>- DUMMY change number 83 of the release<br>- DUMMY change number 84 of the release<br>- DUMMY change number 85 of the release<br>- DUMMY change number 86 of the release<br>- DUMMY change number 87 of the release<br>- DUMMY change number 88 of the release<br>- DUMMY change number 89 of the release<br>- DUMMY change number 90 of the release<br>- DUMMY change number 91 of the release<br>- DUMMY change number 92 of the release<br>…<br><a href="https://github.com/justSunny12/awg-bot/releases/tag/v1.3.0">Весь список изменений — на GitHub</a></blockquote>
 </details>
 <tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
@@ -134,40 +134,26 @@
   [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
 ~ Проверка выпусков: раз в неделю
 
-### adm.upd.install — «⬆️ Обновить до v1.3.0» главной — экран «⬆️ Обновления» на месте меню
+### adm.upd.install — «⬆️ Обновить до v1.3.0» главной — список изменений и две кнопки на месте меню
 > press upd:install:v1.3.0
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
-<p>⬆️ <b>Доступна v1.3.0</b></p>
-<table compact striped>
-<tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
-<tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
-<tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
-<tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
-</table>
-<details><summary>📋 Что нового в v1.3.0</summary>
-<blockquote expandable>DUMMY changes v1.3.0</blockquote>
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Обновление</b></p>
+<details open><summary>v1.3.0 — список изменений</summary>
+<p>DUMMY changes v1.3.0</p>
 </details>
-<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить</tg-button><tg-button type="callback_data" data="m:main">⬅️ Назад</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.upd.install.old_button — «⬆️ Обновить» прежнего образца без тега — тот же экран «⬆️ Обновления»
+### adm.upd.install.old_button — «⬆️ Обновить» прежнего образца без тега — тот же экран
 > press upd:install
 = edit #1
-<p><tg-button type="callback_data" style="link" data="set:root:open::">Настройки</tg-button> › <b>Обновления</b></p>
-<p>⬆️ <b>Доступна v1.3.0</b></p>
-<table compact striped>
-<tr><td>🖥 Сервер AWG</td><td align="right">v1.2.3 → v1.3.0</td></tr>
-<tr><td>🔔 Уведомлять</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="set:upd:do:mute:off">выключить</tg-button></td></tr>
-<tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
-<tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
-</table>
-<details><summary>📋 Что нового в v1.3.0</summary>
-<blockquote expandable>DUMMY changes v1.3.0</blockquote>
+<p><tg-button type="callback_data" style="link" data="m:main">Главная</tg-button> › <b>Обновление</b></p>
+<details open><summary>v1.3.0 — список изменений</summary>
+<p>DUMMY changes v1.3.0</p>
 </details>
-<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 Профили | m:clients] [•⚙️ | set:root:open::]
+<tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить</tg-button><tg-button type="callback_data" data="m:main">⬅️ Назад</tg-button></tg-button-row>
+  [•🏠 | m:main] [👥 Профили | m:clients] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.link.upd — /start upd — обновления
@@ -182,7 +168,7 @@
 <tr><td>📅 Проверка</td><td align="right"><tg-button type="callback_data" style="link" data="set:upd:pick:updates.poll_schedule:">раз в день</tg-button></td></tr>
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
-<details><summary>📋 Что нового в v1.3.0</summary>
+<details><summary>v1.3.0 — список изменений</summary>
 <blockquote expandable>DUMMY changes v1.3.0</blockquote>
 </details>
 <tg-button-row><tg-button type="callback_data" data="upd:go:v1.3.0">⬆️ Обновить до v1.3.0</tg-button></tg-button-row>
@@ -229,7 +215,7 @@
 <tr><td>⠀⠀последняя</td><td align="right"><tg-time unix="1789455540" format="r">15.09 12:00</tg-time></td></tr>
 </table>
 <p>⛔ Обновить до v1.3.0 сейчас нельзя: шлюз <tg-button type="callback_data" style="link" data="gws:card:2:">Pi4</tg-button> не на связи с 15.09 11:52</p>
-<details><summary>📋 Что нового в v1.3.0</summary>
+<details><summary>v1.3.0 — список изменений</summary>
 <blockquote expandable>DUMMY changes v1.3.0</blockquote>
 </details>
   [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | set:root:open::]

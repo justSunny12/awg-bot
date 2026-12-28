@@ -126,9 +126,9 @@ SHOTS_ALONE = (
     _shot("adm.set.upd.cycle.week", (press(WEEK),), ready=(*opened(), press(CYCLE)),
           title="расписание проверки: выбрана неделя — раздел со сроком в строке"),
     _shot("adm.upd.install", (press(ENTRY),), held(U.TARGET, checked=True), ready=(start(""),),
-          title="«⬆️ Обновить до v1.3.0» главной — экран «⬆️ Обновления» на месте меню"),
+          title="«⬆️ Обновить до v1.3.0» главной — список изменений и две кнопки на месте меню"),
     _shot("adm.upd.install.old_button", (press(OLD_ENTRY),), held(U.TARGET, checked=True), ready=(start(""),),
-          title="«⬆️ Обновить» прежнего образца без тега — тот же экран «⬆️ Обновления»"),
+          title="«⬆️ Обновить» прежнего образца без тега — тот же экран"),
     _shot("adm.link.upd", (start("upd"),), held(U.TARGET, checked=True), ready=(start(""),)),
 )
 

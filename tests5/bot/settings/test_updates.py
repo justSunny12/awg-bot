@@ -19,7 +19,7 @@ from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import (POLL_SCHEDULE, Blocked, Checked, FleetGw, GwStep, Installed, Obstacle, ObstacleWhy, Plan, Run,
                                         Skipped, UpdatesState)
-from awgbot.bot.callbacks import SetCB, UpdateCB
+from awgbot.bot.callbacks import Menu, SetCB, UpdateCB
 from awgbot.bot.keyboards.settings import fleet
 from awgbot.bot.keyboards.settings import terms as kb
 from awgbot.render import hosts as host_words
@@ -276,18 +276,17 @@ async def test_the_schedule_is_picked_in_a_layer_without_a_check(sockdir):
 async def test_the_main_button_opens_the_screen_in_place(sockdir, data):
     async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM)) as h:
         await h.press(data)
-        assert len(h.modules[ROOT].calls_of("check")) == 1
+        assert LISTED in h.shown and h.modules[ROOT].calls_of("check") == []
         assert not any(m.__api_method__ == "sendRichMessage" for m in h.s.tg.sent)
 
 
-async def test_a_notification_brings_the_screen_anew_and_loses_its_buttons(sockdir):
+async def test_a_notification_brings_the_release_anew_and_loses_its_buttons(sockdir):
     async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM)) as h:
         await h.press(UpdateCB(action=fleet.OPEN, tag="v5.0.1"), mid=MID + 1)
         sent = h.s.tg.sent
         assert any(m.__api_method__ == "editMessageReplyMarkup" and m.message_id == MID + 1 for m in sent)
         new = [m for m in sent if m.__api_method__ == "sendRichMessage"]
-        assert new and words.CHECKING in _card.body(new[-1])
-        assert words.CHECKING not in h.shown and len(h.modules[ROOT].calls_of("check")) == 1
+        assert new and _begin("v5.0.1") in _card.body(new[-1]) and words.NOTIFY not in _card.body(new[-1])
 
 
 @pytest.mark.parametrize("how", ["link", "door"])
@@ -298,23 +297,43 @@ async def test_a_link_and_a_door_open_from_memory(sockdir, how):
         else:
             await h.press("go:upd")
         assert words.available("v5.0.1") in h.shown and h.modules[ROOT].calls_of("check") == []
-        assert "<details><summary>📋" in h.shown
+        assert f"<details><summary>{LISTED}" in h.shown and words.NOTIFY in h.shown
 
 
-@pytest.mark.parametrize("how", ["link", "door"])
-async def test_the_version_of_the_main_opens_the_same_screen_with_the_changelog_unfolded(sockdir, how):
-    """С главной до кнопки «Обновить до vX» — одно нажатие; отдельного экрана списка изменений нет."""
+# ── доступный выпуск ─────────────────────────────────────────────────────────
+LISTED = "v5.0.1 — список изменений"
+
+
+def _begin(tag: str) -> str:
+    return UpdateCB(action=fleet.BEGIN, tag=tag).pack()
+
+
+@pytest.mark.parametrize("how", ["link", "door", "word"])
+async def test_the_version_of_the_main_opens_the_changelog_with_two_buttons_and_no_settings(sockdir, how):
+    """С главной до обновления — версия и «⬆️ Обновить»; настроек раздела на экране нет."""
     async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM)) as h:
         if how == "link":
             await h.say("/start changes")
         else:
-            await h.press("go:changes")
-        assert words.available("v5.0.1") in h.shown and "<details open><summary>📋" in h.shown
-        assert UpdateCB(action=fleet.BEGIN, tag="v5.0.1").pack() in h.shown and h.modules[ROOT].calls_of("check") == []
+            await h.press("go:changes" if how == "door" else UpdateCB(action=fleet.OPEN, tag="v5.0.1"))
+        assert f"<details open><summary>{LISTED}</summary><p>DUMMY changes</p></details>" in h.shown
+        assert h.shown.endswith(fleet.release(words.INSTALL, "v5.0.1")) and _begin("v5.0.1") in h.shown and Menu(action="main").pack() in h.shown
+        assert words.NOTIFY not in h.shown and words.SCHEDULE not in h.shown and h.modules[ROOT].calls_of("check") == []
 
 
-async def test_a_release_gone_meanwhile_opens_the_section_without_the_list(sockdir):
-    async with stand(sockdir, served=SERVED, answers=answers()) as h:
+async def test_a_release_that_cannot_be_installed_now_says_why_instead_of_the_button(sockdir):
+    plan = replace(AIM, blocked=Blocked(why="migration_generation", tag="v5.0.1", generation=2, release_generation=3))
+    async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=plan)) as h:
         await h.press("go:changes")
-        assert words.OK in h.shown and "📋" not in h.shown
+        assert words.blocked("v5.0.1") in h.shown and LISTED in h.shown
+        assert _begin("v5.0.1") not in h.shown and Menu(action="main").pack() in h.shown
+
+
+@pytest.mark.parametrize("given", [{}, {"state": FOUND, "plan": LEVEL_FIRST}, {"state": FOUND, "plan": AIM, "the_run": run("running")}],
+                         ids=["gone", "levelling", "running"])
+async def test_with_nothing_to_offer_the_section_opens(sockdir, given):
+    """Обновились, ход идёт, сначала отставшие шлюзы — сказано в разделе; кнопки этого экрана там нет."""
+    async with stand(sockdir, served=SERVED, answers=answers(**given)) as h:
+        await h.press("go:changes")
+        assert words.NOTIFY in h.shown and "<details open>" not in h.shown
 

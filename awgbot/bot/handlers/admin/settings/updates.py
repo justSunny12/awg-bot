@@ -32,6 +32,7 @@ from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import SetCB, UpdateCB
 from awgbot.bot.fleet import hosts
 from awgbot.bot.handlers.admin.settings import common
+from awgbot.bot.keyboards.bar import bar, steps
 from awgbot.bot.keyboards.settings import fleet
 from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.keyboards.settings import updates as kb
@@ -54,6 +55,7 @@ from awgbot.render.settings import terms
 from awgbot.render.settings import updates as words
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import Toast
+from awgbot.render.textfmt.fit import Step
 
 log = logging.getLogger(__name__)
 HERE: Final = (sections.kind(kb.SEC), 0)       # экран раздела: цель исходов
@@ -65,8 +67,7 @@ SHOWN: Final = 10              # шлюзов строками; прочие —
 @dataclass(frozen=True)
 class Seen:
     """`plan` — `None`: служба хоста не ответила о поколении ядра (идёт переезд); `seen_at` — когда был на связи шлюз
-    не на связи (читается, только когда такой есть); `checking` — проверка идёт, `failed` — проверка не удалась; `opened` —
-    пришли за списком изменений: он раскрыт."""
+    не на связи (читается, только когда такой есть); `checking` — проверка идёт, `failed` — проверка не удалась."""
     v: Values
     state: UpdatesState
     installed: Installed
@@ -77,7 +78,6 @@ class Seen:
     seen_at: Mapping[int, Moment | None] = field(default_factory=dict)
     checking: bool = False
     failed: bool = False
-    opened: bool = False
 
 
 async def _seen(link: Link) -> Seen:
@@ -235,7 +235,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
     folded = not going and plan is not None and hosts.same(str(plan.tag), str(plan.goal))
     page = terms.page(sections.path(), terms.UPDATES, rows, lead=_lead(s, st), tail=tail + button)
     if folded and plan is not None:
-        fold = words.changes(str(plan.body), str(plan.tag), s.v.text(REPO), words.visible(page), opened=s.opened)
+        fold = words.changes(str(plan.body), str(plan.tag), s.v.text(REPO), words.visible(page))
         page = terms.page(sections.path(), terms.UPDATES, rows, lead=_lead(s, st), tail=tail + fold + button)
     return page, common.under(gateways)
 
@@ -246,18 +246,32 @@ section.declare(section.Section(
                         layer=lambda s, _clock: (words.schedule_layer(s.v.text(POLL_SCHEDULE)), kb.schedules())),)))
 
 
-async def _with_changes(_ref: int, *, link: Link, gateways: bool = False, clock: Clock | None = None,
-                        place: Place | None = None, **_: Any) -> screens.Parts:
-    """Дверь версии на главной (`links.CHANGES`): тот же экран, список изменений раскрыт."""
-    return section.draw(section.of(kb.SEC), replace(await _seen(link), opened=True), gateways, clock, place)
+# ── доступный выпуск ─────────────────────────────────────────────────────────
+async def _release(_ref: int, *, link: Link, gateways: bool = False, clock: Clock | None = None,
+                   place: Place | None = None, **_: Any) -> screens.Parts:
+    """Доступный выпуск — с версии на главной, с «обновить» и с уведомления: список изменений раскрыт, под ним
+    «⬆️ Обновить» и «⬅️ Назад»; настроек здесь нет. Мешает переезд или шлюз — причина вместо кнопки. Обновлять нечего, ход
+    идёт, отменён или нужен отставшим шлюзам — экран раздела: там это сказано."""
+    s, assumed = await _seen(link), clock
+    plan = s.plan
+    if assumed is None or plan is None or not plan.tag or not hosts.same(str(plan.tag), str(plan.goal)) \
+            or _status(s) not in ("avail", "back_newer"):
+        return section.draw(section.of(kb.SEC), s, gateways, clock, place)
+    tag = str(plan.tag)
+    why = [words.blocked(tag)] if plan.blocked is not None else _obstacles(s, tag, assumed)
+    path = rich.path(*steps(ADMIN), Step(words.RELEASE))
+    tail = (rich.para(*why) if why else "") + fleet.release(words.INSTALL, "" if why else tag)
+    fold = words.release(str(plan.body), tag, s.v.text(REPO), words.visible(path + tail))
+    under = bar(ADMIN, "home", gateways=gateways, at_root=False)
+    assert under is not None
+    return path + fold + tail, under
 
 
-screens.register(CHANGES, _with_changes, role=ADMIN)
+screens.register(CHANGES, _release, role=ADMIN)
 
 
 # ── открытие ─────────────────────────────────────────────────────────────────
-async def _open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gateways: bool, data: dict[str, Any], *,
-                new: bool) -> None:
+async def _open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gateways: bool, data: dict[str, Any]) -> None:
     s, clock, place = section.of(kb.SEC), data.get("clock"), show.origin(cb)[1]
     seen = await _seen(link)
     assert clock is not None
@@ -265,13 +279,8 @@ async def _open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gatewa
     known = hosts.active(seen.run) is not None or at is not None and 0 <= clock.elapsed(at) < FRESH_S
     first = section.draw(s, replace(seen, checking=not known), gateways, clock, place)
     await state.clear()
-    if new:
-        async def shown() -> screens.Parts:
-            return first
-        await outcome.done_anew(cb, db, shown, data)
-    else:
-        await show.edit_nav(cb, db, *first)
-        await cb.answer()
+    await show.edit_nav(cb, db, *first)
+    await cb.answer()
     if known:
         return
     got = await tried(link.of(updates_api.Api, "updates").check(), limit=CHECK_S)
@@ -306,15 +315,24 @@ async def _again(cb: CallbackQuery, db: Db, link: Link, gateways: bool, clock: C
 
 async def on_open(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, gateways: bool = False,
                   **data: Any) -> None:
-    await _open(cb, state, db, link, gateways, data, new=False)
+    await _open(cb, state, db, link, gateways, data)
 
 
 async def on_entry(cb: CallbackQuery, callback_data: UpdateCB, state: FSMContext, db: Db, link: Link,
                    gateways: bool = False, **data: Any) -> None:
-    """«⬆️ Обновить» главной и уведомления: выпуск кнопки экран не сверяет — он показывает нынешний.
-    Нажатие не из живого меню (уведомление) — экран новым меню ниже."""
+    """«обновить» главной и «⬆️ Обновить» уведомления — доступный выпуск: выпуск кнопки экран не сверяет — он показывает
+    нынешний. Нажатие не из живого меню (уведомление) — экран новым меню ниже."""
     _, place, mid = show.origin(cb)
-    await _open(cb, state, db, link, gateways, data, new=await db.run(nav.live, place) != mid)
+    parts = await _release(0, link=link, gateways=gateways, clock=data.get("clock"), place=place)
+    await state.clear()
+    if await db.run(nav.live, place) == mid:
+        await show.edit_nav(cb, db, *parts)
+        await cb.answer()
+        return
+
+    async def shown() -> screens.Parts:
+        return parts
+    await outcome.done_anew(cb, db, shown, data, link=link, gateways=gateways)
 
 
 async def on_mute(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:

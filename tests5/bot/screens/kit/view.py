@@ -21,6 +21,7 @@ from awgbot.bot import links
 from awgbot.render import bar
 from awgbot.render import chat as chat_words
 from awgbot.render.guide import pick
+from awgbot.render.settings import updates
 from awgbot.render.textfmt import fit, rich
 
 from .tape import Call
@@ -222,6 +223,10 @@ def cell_problems(blocks: Collection[Node]) -> list[str]:
 GUIDE_STEP: Final = re.sub(r"<[^>]+>", "", pick.HEAD)
 
 
+# единственный экран с кнопкой «⬅️ Назад»: на нём только список изменений и что с ним делать
+RELEASE: Final = f"{bar.MAIN}{rich.STEP}{updates.RELEASE}"
+
+
 def host_problems(blocks: list[Node]) -> list[str]:
     """Место или хозяин под слоем."""
     out = []
@@ -246,7 +251,7 @@ def host_problems(blocks: list[Node]) -> list[str]:
         for k, b in enumerate(r):
             if b.attrs.get("style") == "danger" and (i, k) != (len(rows) - 1, len(r) - 1):
                 out.append(f"красная «{b.text}» — не последняя в последнем ряду")
-            if b.text.startswith(("⬅️", "◀️")) or b.text in CANCELS:
+            if (b.text.startswith(("⬅️", "◀️")) and not first.text.startswith(RELEASE)) or b.text in CANCELS:
                 out.append(f"«{b.text}» на экране: выше ведёт путь")
     return out
 

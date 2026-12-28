@@ -31,6 +31,8 @@ ORDER: Final = ("Шлюзы обновятся по одному: сначала
                 "версию")
 ORDER_LATE: Final = ("Обновятся только отставшие шлюзы, по одному: сервер AWG уже на этой версии. Линк шлюза на время его "
                      "обновления ненадолго пропадёт. Не удастся обновить один из них — все вернутся на прежнюю версию")
+RELEASE: Final = "Обновление"                 # шаг пути доступного выпуска
+INSTALL: Final = "⬆️ Обновить"
 MOVING: Final = "идёт переезд профилей на новое ядро — сначала заверши его"
 # срок проверки выпусков: слово ключа → как его говорит строка, и подпись кнопки слоя
 EVERY: Final = {"day": "раз в день", "week": "раз в неделю", "month": "раз в месяц"}
@@ -120,12 +122,25 @@ def visible(page: str) -> int:
     return len(html.unescape(_TAG.sub("", page)))
 
 
-def changes(body: str, tag: str, repo: str, taken: int, *, opened: bool = False) -> str:
+def _title(tag: str) -> str:
+    return f"{_v(tag)} — список изменений"
+
+
+def _listed(body: str, tag: str, repo: str, taken: int) -> list[str]:
+    return changelog_lines(body, TEXT_MAX - taken - _ROOM, tag, repo) or [changelog_link(tag, repo)]
+
+
+def release(body: str, tag: str, repo: str, taken: int) -> str:
+    """Список изменений доступного выпуска — раскрыт и целиком: за ним сюда и пришли; длину держит предел сообщения
+    (`taken`, как у `changes`)."""
+    return rich.fold(_title(tag), rich.para(*_listed(body, tag, repo, taken)), opened=True)
+
+
+def changes(body: str, tag: str, repo: str, taken: int) -> str:
     """Список изменений раскрываемым блоком, обрезанный так, чтобы весь экран (`taken` — видимые знаки остального)
     влез в предел сообщения; у выпуска списка нет — ссылка на страницу выпуска. Внутри — раскрываемая цитата: длинный
     список не растягивает раскрытый блок на несколько экранов."""
-    lines = changelog_lines(body, TEXT_MAX - taken - _ROOM, tag, repo) or [changelog_link(tag, repo)]
-    return rich.fold(f"📋 Что нового в {_v(tag)}", rich.quote(*lines, more=True), opened=opened)
+    return rich.fold(_title(tag), rich.quote(*_listed(body, tag, repo, taken), more=True))
 
 
 # ── срок проверки ────────────────────────────────────────────────────────────
@@ -141,7 +156,7 @@ def schedule_layer(word: str) -> str:
     return rich.para(f"📅 <b>Проверка выпусков</b> · сейчас {every(word)}")
 
 
-__all__ = ["CHECKING", "EVERY", "FAILED", "LAST", "MORE", "NEVER", "NOTIFY", "NOTIFY_SAID", "OK",
-           "ORDER", "ORDER_LATE", "PICKS", "ROLLBACK_FAILED", "SCHEDULE", "SKIPPED_SHOWN", "UNKNOWN", "arrow", "available", "available_after", "back",
-           "blocked", "changes", "every", "gateway", "late", "more", "other_build", "running", "schedule_layer",
+__all__ = ["CHECKING", "EVERY", "FAILED", "INSTALL", "LAST", "MORE", "MOVING", "NEVER", "NOTIFY", "NOTIFY_SAID", "OK",
+           "ORDER", "ORDER_LATE", "PICKS", "RELEASE", "ROLLBACK_FAILED", "SCHEDULE", "SKIPPED_SHOWN", "UNKNOWN", "arrow", "available", "available_after", "back",
+           "blocked", "changes", "every", "gateway", "late", "more", "other_build", "release", "running", "schedule_layer",
            "schedule_said", "skipped", "start", "unknown", "version", "visible"]
