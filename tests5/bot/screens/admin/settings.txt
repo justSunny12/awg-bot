@@ -563,3 +563,21 @@
 - delete #1 → чат tg 2002
 = markup #3
   [⏱ Продлить | nt:extend:4]
+
+### adm.set.root.deployed — настройки: РФ-доступ развёрнут, шлюзов нет — «🛰» в панели, строки о шлюзах нет
+> press set:root:open::
+= edit #1
+<p><b>Настройки</b> · v1.2.3</p>
+<table compact striped>
+<tr><td><tg-button type="callback_data" style="link" data="set:notify:open::">🔔 Уведомления</tg-button></td><td align="right">без тихих часов · алерты вкл</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:srv:open::">🖥 Сервер AWG</tg-button></td><td align="right">порт 43125 · свой DNS выкл</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:fw:open::">🛡 SSH-доступ</tg-button></td><td align="right">порт 22 · отовсюду</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:email:open::">✉️ E-mail</tg-button></td><td align="right">не подключена</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:subs:open::">💳 Подписки</tg-button></td><td align="right">отсрочка 14 дн.</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:backup:open::">💾 Бэкапы</tg-button></td><td align="right">1-го в 12:00 · ⚠️ нет ключевой фразы</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:mon:open::">🩺 Мониторинг</tg-button></td><td align="right">раз в 3 мин</td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:svc:open::">🔧 Сервис</tg-button></td><td align="right"></td></tr>
+<tr><td><tg-button type="callback_data" style="link" data="set:upd:open::">⬆️ Обновления</tg-button></td><td align="right"></td></tr>
+</table>
+  [🏠 | m:main] [👥 | m:clients] [🛰 | set:rt:open::] [•⚙️ | m:here]
+~ (пустой ответ)

@@ -27,8 +27,6 @@ from awgbot.agent.people import api as people_api
 from awgbot.agent.people.model import Recipient
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing.model import Grant, Subject
-from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import Slot
 from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Credit, Sub
 from awgbot.agent.traffic import api as traffic_api
@@ -74,7 +72,6 @@ class Seen:
     closed: list[DeviceClosure]
     subject: Subject
     grant: Grant
-    slots: list[Slot]
     credit: Credit | None                # счёт паузы по виду подписки; вида нет — `None`
     progress: Progress | None            # переезд идёт
     more: list[Any]                      # ответы чтений, которые добавил слой
@@ -97,21 +94,21 @@ async def seen(link: Link, n: int, *extra: Call) -> Seen | None:
         link.of(users_api.Api, "users").get.call(n), link.of(people_api.Api, "people").recipients.call([n], True),
         devices.list.call(n, 0, reads.PAGE), devices.lent.call(n), devices.seats.call(n), sub_api.get.call(n),
         traffic.month.call(n), traffic.of_devices.call(n), blocks.profile.call(n), blocks.devices.call(n),
-        routing.subject.call(n), routing.grant.call(n), link.of(slots_api.Api, "slots").list.call(), migration.state.call(), *extra)
+        routing.subject.call(n), routing.grant.call(n), migration.state.call(), *extra)
     p = first[0]
     if isinstance(p, Profile) and (p.admin or p.service):
         return None                                        # прочие ответы о нём карточке не нужны, и отказ среди них — тоже
     got = reads.batch_ok(first, NO_PROFILE)
     sub: Sub = got[5]
-    mig: MigrationState = got[13]
+    mig: MigrationState = got[12]
     more = [] if sub.kind is None else [sub_api.credit_for.call(n, sub.kind)]
     if mig.stage == "running":
         more.append(migration.progress.call(n))
     tail = reads.batch_ok(await link.batch(*more), NO_PROFILE) if more else []
     return Seen(p=got[0], people=got[1], devices=await reads.devices_all(link, n, got[2]), lent=got[3], seat=got[4], sub=sub,
-                usage=got[6], per_device=got[7], closure=got[8], closed=got[9], subject=got[10], grant=got[11], slots=got[12],
+                usage=got[6], per_device=got[7], closure=got[8], closed=got[9], subject=got[10], grant=got[11],
                 credit=None if sub.kind is None else tail[0], progress=tail[-1] if mig.stage == "running" else None,
-                more=got[14:])
+                more=got[13:])
 
 
 def _name(s: Seen) -> str:
@@ -160,8 +157,8 @@ def above(s: Seen) -> tuple[Step, ...]:
     return *steps(ADMIN, "profiles"), Step(s.p.name, ClientCB(action="open", client_id=s.id).pack(), subject=True)
 
 
-def parts(clock: Clock, s: Seen, *, arrows: bool) -> screens.Parts:
-    """(текст, панель) карточки; `arrows` — трафик частями ↑ и ↓ (данные обновления)."""
+def parts(clock: Clock, s: Seen, *, arrows: bool, gateways: bool) -> screens.Parts:
+    """(текст, панель) карточки; `arrows` — трафик частями ↑ и ↓, `gateways` — «🛰» в панели (данные обновления)."""
     reasons = frozenset(s.closure.reasons)
     devices = rows(clock, s.devices, s.per_device, s.closed, s.lent)
     if len(devices) > ROWS:
@@ -171,7 +168,7 @@ def parts(clock: Clock, s: Seen, *, arrows: bool) -> screens.Parts:
         words.closed_line(reasons), _terms(clock, s, arrows),
         devices, kb.actions(s.id, reinvite=s.p.state == "pending",
                                    blocked=bool(reasons & frozenset(MANUAL))))
-    under = bar(ADMIN, "profiles", gateways=bool(s.slots), at_root=False)
+    under = bar(ADMIN, "profiles", gateways=gateways, at_root=False)
     assert under is not None
     return text, under
 

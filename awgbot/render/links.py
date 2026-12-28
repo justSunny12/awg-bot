@@ -33,6 +33,7 @@ CHANGES: Final = "changes"              # что нового в доступн�
 TRAFFIC: Final = "traffic"              # трафик за месяц; traffic-<id>[-t] — трафик профиля
 TRAFFIC_LOCAL: Final = "traffic_local"  # прежние ссылки на экраны РФ — открывают трафик
 MIGRATION: Final = "migration"          # обзор переезда; migration-<id> — профиль в нём
+GATEWAYS: Final = "gateways"            # корень «🛰 Шлюзы»
 GW: Final = "gw"                        # gw-<слот> — карточка слота
 REFRESH: Final = "refresh"              # «обновлено … 🔄» — перерисовать главную или панель шлюза на месте
 EXTEND: Final = "extend"                # extend-<id> — продление профиля
@@ -118,6 +119,6 @@ def is_list(payload: str) -> bool:
     return parse(payload) is not None
 
 
-__all__ = ["CHANGES", "CL", "DEV", "DRIFT", "EXPIRING", "EXTEND", "GW", "GWNETS", "GWPEERS", "Link", "MIGDROP",
+__all__ = ["CHANGES", "CL", "DEV", "DRIFT", "EXPIRING", "EXTEND", "GATEWAYS", "GW", "GWNETS", "GWPEERS", "Link", "MIGDROP",
            "MIGRATION", "ONLINE", "PEERNETS", "PREFIX", "Param", "REF_MAX", "REFRESH", "RF", "SUB", "TRAFFIC",
            "TRAFFIC_LOCAL", "UNASSIGNED", "UPD", "build", "is_list", "param", "parse", "parse_param"]

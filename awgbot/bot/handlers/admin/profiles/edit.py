@@ -26,7 +26,7 @@ from awgbot.bot.handlers.admin.profiles import common, notify
 from awgbot.bot.inputs import DEVICES_MAX, GB, NAME_MAX, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards.profiles import edit as kb
 from awgbot.bot.keyboards.profiles.terms import CARD
-from awgbot.bot.middleware import arrows_of
+from awgbot.bot.middleware import arrows_of, gateways_of
 from awgbot.bot.profiles import card
 from awgbot.bot.states import EditLimit, EditName, EditTrafficLimit
 from awgbot.bot.store import Db
@@ -52,7 +52,7 @@ async def on_name(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext,
     await state.set_state(EditName.value)
     await dialog.opened(state, NAME, s.id)
     await show.ask_over(cb, db, state, words.name(s.p.name), CARD, s.id, data,
-                        card.parts(clock, s, arrows=arrows_of(data)), **{WAS: s.p.name})
+                        card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)), **{WAS: s.p.name})
     await cb.answer()
 
 
@@ -117,7 +117,7 @@ async def on_limit(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext
     await notify.reset_notify(state)
     await state.update_data({WAS: _now(kind, s)})
     await dialog.opened(state, kind, s.id)
-    await show.over(cb, db, CARD, s.id, _pick(kind, s, on=True), data, card.parts(clock, s, arrows=arrows_of(data)))
+    await show.over(cb, db, CARD, s.id, _pick(kind, s, on=True), data, card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     await cb.answer()
 
 
@@ -128,7 +128,7 @@ async def on_toggle(cb: CallbackQuery, callback_data: ClientCB, state: FSMContex
     if s is None:
         return
     on = await notify.flipped(state, kind, s.id)
-    await show.over(cb, db, CARD, s.id, _pick(kind, s, on=on), data, card.parts(clock, s, arrows=arrows_of(data)))
+    await show.over(cb, db, CARD, s.id, _pick(kind, s, on=on), data, card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     await cb.answer()
 
 
@@ -142,7 +142,7 @@ async def _other(cb: CallbackQuery, kind: str, n: int, state: FSMContext, db: Db
     await state.set_state(EditLimit.value if kind == kb.DEVICES else EditTrafficLimit.value)
     now = _now(kind, s)
     await show.ask_over(cb, db, state, _number(kind, now), CARD, n, data,
-                        card.parts(clock, s, arrows=arrows_of(data)), **{WAS: now})
+                        card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)), **{WAS: now})
     await cb.answer()
 
 

@@ -14,13 +14,15 @@ import pytest
 
 from awgbot.agent.settings import api as settings_api
 from awgbot.agent.settings.model import Value
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.updates import api as updates_api
 from awgbot.agent.updates.model import Blocked, Installed, Plan
+from awgbot.bot import screens
 from awgbot.bot.agent import Link, acting
 from awgbot.bot.api import UiPort
 from awgbot.bot.callbacks import UpdateCB
 from awgbot.bot.handlers.admin.overview import changes
+from awgbot.bot.keyboards.bar import bar
+from awgbot.bot.middleware import ADMIN
 from awgbot.bot.store import open_store
 from awgbot.render.overview import changes as words
 from awgbot.render.updates import TG_LIMIT, release_url
@@ -36,13 +38,11 @@ def _plan(**kw) -> Plan:
                    "wait": None, "expect": None, "blocked": None, "obstacles": [], **kw})
 
 
-async def _shown(sockdir: str, plan: Plan) -> str | None:
+async def _parts(sockdir: str, plan: Plan, gateways: bool = False) -> screens.Parts | None:
     agent = Agent(os.path.join(sockdir, "agent.sock"))
     agent.module("updates", updates_api.Api).answer("plan", plan).answer("installed", Installed(
         version="v5.0.0", digest="", release_build=True, generation=2))
     agent.module("settings", settings_api.Api).answer("get", [Value(key="updates.repo", kind="str", text="own/fork")])
-    agent.module("slots", type("Api", (), {"__module__": slots_api.Api.__module__, "list": slots_api.Api.list})) \
-        .answer("list", [])
     db = open_store(Path(sockdir) / "ui")
     port = UiPort(asyncio.get_running_loop(), db=db, bot=BOT_ID, sessions=Tg)
     link = Link(port, path=agent.path, pause=(0.01, 0.05), ride=0.3)
@@ -50,13 +50,23 @@ async def _shown(sockdir: str, plan: Plan) -> str | None:
     try:
         await link.start()
         with acting(admin().actor):
-            parts = await changes._screen(0, link=link)
-        return None if parts is None else parts[0]
+            return await changes._screen(0, link=link, gateways=gateways)
     finally:
         with contextlib.suppress(Exception):
             await link.close()
         await agent.stop()
         db.close()
+
+
+async def _shown(sockdir: str, plan: Plan) -> str | None:
+    parts = await _parts(sockdir, plan)
+    return None if parts is None else parts[0]
+
+
+@pytest.mark.parametrize("gateways", [True, False])
+async def test_the_gateways_tab_comes_from_the_data_of_the_press(sockdir, gateways):
+    parts = await _parts(sockdir, _plan(), gateways)
+    assert parts is not None and parts[1] == bar(ADMIN, "home", gateways=gateways, at_root=False)
 
 
 async def test_the_list_is_shown_with_the_way_to_update(sockdir):

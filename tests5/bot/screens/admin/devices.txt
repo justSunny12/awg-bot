@@ -192,7 +192,7 @@
 <tg-button-row><tg-button type="callback_data" data="d:gen_link:1">🔗 Ссылка</tg-button><tg-button type="callback_data" data="d:gen_qr:1">🔳 QR</tg-button><tg-button type="callback_data" data="d:gen_file:1">📄 Файл</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="d:edit_name:1">✏️ Имя</tg-button><tg-button type="callback_data" data="d:reassign:1">🔀 Передать</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:1::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:1:ask">🗑 Удалить</tg-button></tg-button-row>
-  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
+  [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.link.dev — карточка устройства по ссылке

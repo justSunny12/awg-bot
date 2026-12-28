@@ -26,7 +26,7 @@ from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.inputs import GB, TRAFFIC_GB_MAX, parse_uint
 from awgbot.bot.keyboards import presets
 from awgbot.bot.keyboards.devices.terms import cancel
-from awgbot.bot.middleware import arrows_of
+from awgbot.bot.middleware import arrows_of, gateways_of
 from awgbot.bot.states import EditDeviceName, EditTrafficLimit
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -67,7 +67,7 @@ async def on_name(cb: CallbackQuery, callback_data: DeviceCB, state: FSMContext,
     await dialog.opened(state, KIND_NAME, s.id)
     await state.set_state(EditDeviceName.value)
     await show.ask_over(cb, db, state, words.rename(s.name), common.CARD, s.id, data,
-                        card.parts(clock, s, arrows=arrows_of(data)), **{WAS: s.name})
+                        card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)), **{WAS: s.name})
     await cb.answer()
 
 
@@ -104,7 +104,7 @@ async def on_traffic(cb: CallbackQuery, callback_data: DeviceCB, state: FSMConte
     await dialog.opened(state, KIND_LIMIT, s.id)
     await state.update_data({WAS: own, CAP: cap})
     await show.over(cb, db, common.CARD, s.id, (limit_words.pick(own, cap), presets.device_limit_rows(
-        s.id, cap, cancel(s.id)[1])), data, card.parts(clock, s, arrows=arrows_of(data)))
+        s.id, cap, cancel(s.id)[1])), data, card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)))
     await cb.answer()
 
 
@@ -118,7 +118,7 @@ async def _other(cb: CallbackQuery, state: FSMContext, who: Who, db: Db, link: L
     await state.set_state(EditTrafficLimit.value)
     own, cap = int(s.usage.limit), int(s.usage.profile_limit)
     await show.ask_over(cb, db, state, limit_words.number_now(own, cap), common.CARD, n, data,
-                        card.parts(clock, s, arrows=arrows_of(data)),
+                        card.parts(clock, s, arrows=arrows_of(data), gateways=gateways_of(data)),
                         **{WAS: own, CAP: cap})
     await cb.answer()
 

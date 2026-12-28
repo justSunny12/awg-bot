@@ -307,13 +307,25 @@ async def test_the_bot_decides_nothing_about_the_subject(sockdir, tmp_path):
 
 
 
-async def test_the_end_of_a_gateway_join_looks_again_whether_there_are_gateways(sockdir, tmp_path):
-    """Недоведённый новый слот агент снимает сам, без нажатия: вкладка шлюзов висела бы до следующего привета."""
+@pytest.mark.parametrize("kind, variant, key", [("evt_gateway_join_progress", "closed", "tkey:1:1"),
+                                                ("evt_gateway_join_failed", "expired", "tkey:1:1"),
+                                                ("evt_regionalRouting_provision", "done", "provision")])
+async def test_what_moves_the_gateways_tab_without_a_press_is_looked_at_before_it_is_said(sockdir, tmp_path, kind, variant, key):
+    """Недоведённый новый слот агент снимает сам, развёртывание кончается через минуты после нажатия: вкладка ждала бы
+    следующего привета. Сверка — до показа: ссылка из итога развёртывания открывает экран уже с вкладкой."""
     async with Rig(sockdir, tmp_path) as r:
-        r.queue.put(line(1), line(2, live="tkey:1:1", kind="evt_gateway_join_progress", variant="closed"))
+        r.queue.put(line(1, live=key, kind=kind, variant=variant))
         r.start()
-        await until(lambda: len(r.queue.acks) == 2)
-        assert r.relooked == 1
+        await until(lambda: len(r.queue.acks) == 1)
+        assert r.relooked == [0]
+
+
+async def test_other_events_do_not_ask_about_the_gateways_tab(sockdir, tmp_path):
+    async with Rig(sockdir, tmp_path) as r:
+        r.queue.put(line(1))
+        r.start()
+        await until(lambda: len(r.queue.acks) == 1)
+        assert r.relooked == []
 
 
 async def test_a_row_behind_the_one_the_network_refused_is_named_once(sockdir, tmp_path):

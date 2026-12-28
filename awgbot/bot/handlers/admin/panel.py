@@ -146,8 +146,9 @@ def _mine(devices: list[Device], rf_profile: int | None, adding: bool) -> str:
                            kb.mine_row(more=len(seen) < len(devices), rf_profile=rf_profile), adding=adding)
 
 
-async def render(*, who: Who, link: Link, clock: Clock, state: FSMContext | None = None, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, клавиатура) главной администратора."""
+async def render(*, who: Who, link: Link, clock: Clock, state: FSMContext | None = None, gateways: bool = False,
+                 **_: Any) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, клавиатура) главной администратора; `gateways` — «🛰» в панели (данные обновления)."""
     traffic = link.of(traffic_api.Api, "traffic")
     migration = link.of(migration_api.Api, "migration")
     updates = link.of(updates_api.Api, "updates")
@@ -178,7 +179,7 @@ async def render(*, who: Who, link: Link, clock: Clock, state: FSMContext | None
     # профилей — без устройств без владельца: у них `profile` — `None`
     people = {int(o.profile) for o in online if o.profile is not None}
     rf = _rf(subject)
-    gateways = _gateways(got[11], got[12], slot_rows, got[14])
+    standing = _gateways(got[11], got[12], slot_rows, got[14])
     mine = "" if profile is None else _mine(await reads.devices_all(link, int(profile), got[16]),
                                             int(profile) if rf else None, await _adding(state))
     soon = await _soon(link, clock, expiring, people)
@@ -189,14 +190,14 @@ async def render(*, who: Who, link: Link, clock: Clock, state: FSMContext | None
     text = "".join([
         words.host_head(None if res is None else res.hostname, alive.ok, None if res is None else res.uptime),
         words.metrics_para(_metrics(res)),
-        words.rf_fold(rf, gateways, _switch(rf, gateways), kb.rf_row()),
+        words.rf_fold(rf, standing, _switch(rf, standing), kb.rf_row()),
         words.profiles_fold(clock, online=(len(people), len(online)), expiring=len(expiring), unassigned=int(got[4]),
                             soon=[(p, kb.extend(p.profile)) for p in soon], actions=kb.profiles_row()),
         mine,
         rich.facts([*words.traffic_facts(clock, t),
                     *words.tail_facts(tail, kb.update(tail.available) if tail.available else "")]),
         words.refreshed(clock, None if res is None else res.at)])
-    under = bar(ADMIN, "home", gateways=bool(slot_rows), at_root=True)
+    under = bar(ADMIN, "home", gateways=gateways, at_root=True)
     assert under is not None
     return text, under
 

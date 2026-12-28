@@ -19,6 +19,7 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Resources
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import Link as SlotLink
+from awgbot.agent.slots.model import Slot
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import Usage
 from awgbot.agent.users.model import NO_PROFILE, Profile
@@ -54,7 +55,7 @@ async def _rows(link: Link, r: roster.Roster, chunk: list[Profile]) -> list[tupl
     return out
 
 
-def _fold(r: roster.Roster, links: list[SlotLink], above: int) -> str:
+def _fold(r: roster.Roster, slots: list[Slot], links: list[SlotLink], above: int) -> str:
     """Устройства на связи и отвечающие шлюзы; устройств нет — пусто. Первыми — без владельца: в таблице их нет, а
     прочие, когда блок вмещает не всех, видны и из карточек своих профилей. `above` — строк экрана вне блока."""
     owner = {int(p.id): roster.name(p) for p in r.people}
@@ -64,36 +65,38 @@ def _fold(r: roster.Roster, links: list[SlotLink], above: int) -> str:
         if d is not None:
             devices.append(words.device(int(d.id), device_label.title(d.name, keyed=d.keyed, address=str(d.address)),
                                         None if o.profile is None else owner.get(int(o.profile)), str(d.address)))
-    names = {int(s.id): str(s.name) for s in r.slots}
+    names = {int(s.id): str(s.name) for s in slots}
     alive = [words.gateway(int(ln.slot), names.get(int(ln.slot), ""), str(ln.gateway_addr)) for ln in links if ln.ok is True]
     return words.devices_fold(devices, alive, above=above) if devices else ""
 
 
-async def parts(link: Link, clock: Clock, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, панель) экрана на запомненной странице чата."""
-    r = await roster.read(link, link.of(slots_api.Api, "slots").links.call(),
-                          link.of(health_api.Api, "health").resources.call())
-    res: Resources | None = r.more[1]
+async def parts(link: Link, clock: Clock, place: Place | None, *, gateways: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) экрана на запомненной странице чата; `gateways` — «🛰» в панели."""
+    slots = link.of(slots_api.Api, "slots")
+    r = await roster.read(link, slots.list.call(), slots.links.call(), link.of(health_api.Api, "health").resources.call())
+    res: Resources | None = r.more[2]
     connected = r.connected
     chunk, page = roster.cut([p for p in r.people if int(p.id) in connected], place, kb.ONLINE, WHOLE)
     rows = await _rows(link, r, list(chunk))
     table, turns = rich.table(rows), kb.turns(kb.ONLINE, *page)
-    fold = _fold(r, r.more[0], len(rows) + FRAME + bool(turns))
+    fold = _fold(r, r.more[0], r.more[1], len(rows) + FRAME + bool(turns))
     return roster.screen(r, kb.ONLINE, page, table or ("" if fold else rich.para(words.NOBODY_ONLINE)),
-                         turns, fold, kb.add(kb.ONLINE), words.refreshed(clock, None if res is None else res.at))
+                         turns, fold, kb.add(kb.ONLINE), words.refreshed(clock, None if res is None else res.at), gateways=gateways)
 
 
-async def _screen(ref: int, *, link: Link, clock: Clock, place: Place | None = None, **_: Any) -> screens.Parts | None:
+async def _screen(ref: int, *, link: Link, clock: Clock, place: Place | None = None, gateways: bool = False,
+                  **_: Any) -> screens.Parts | None:
     """Вид `online`: счётчик главной и «🔄» — с той страницы, на которой человек был."""
-    return await parts(link, clock, place)
+    return await parts(link, clock, place, gateways=gateways)
 
 
 screens.register(kb.ONLINE, _screen, role=ADMIN)
 
 
-async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, **_: Any) -> None:
+async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, clock: Clock, gateways: bool = False,
+                  **_: Any) -> None:
     """Отбор, листание и кнопка прежней версии: диалог сброшен, экран на месте сообщения."""
-    shown = await parts(link, clock, show.origin(cb)[1])
+    shown = await parts(link, clock, show.origin(cb)[1], gateways=gateways)
     await state.clear()                 # после чтений: отказ не закрывает открытый ввод, экран же не открылся
     await show.edit_nav(cb, db, *shown)
     await cb.answer()

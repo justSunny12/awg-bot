@@ -40,8 +40,9 @@ from awgbot.render.clock import Clock
 from awgbot.render.devices import mine as words
 
 
-async def parts(link: Link, clock: Clock, profile: int, place: Place | None) -> screens.Parts:
-    """(текст, панель) своих устройств администратора (`profile` — его профиль) на запомненной странице чата."""
+async def parts(link: Link, clock: Clock, profile: int, place: Place | None, *, gateways: bool) -> screens.Parts:
+    """(текст, панель) своих устройств администратора (`profile` — его профиль) на запомненной странице чата; `gateways` —
+    «🛰» в панели."""
     devices = link.of(devices_api.Api, "devices")
     got = reads.batch_ok(await link.batch(
         devices.seats.call(profile), devices.list.call(profile, 0, reads.PAGE), devices.lent.call(profile),
@@ -56,25 +57,27 @@ async def parts(link: Link, clock: Clock, profile: int, place: Place | None) -> 
     used, limit = int(seat.used), int(seat.limit)
     text = words.page(steps(ADMIN), chunk, kb.turns(cur, total), kb.add(first=not rows) if seat.free else "", used=used,
                       limit=limit, full=bool(limit) and not seat.free, at=(cur, total))
-    under = bar(ADMIN, "home", gateways=bool(slots), at_root=False)
+    under = bar(ADMIN, "home", gateways=gateways, at_root=False)
     assert under is not None
     return text, under
 
 
 async def _screen(ref: int, *, link: Link, clock: Clock, who: Who | None = None, place: Place | None = None,
-                  **_: Any) -> screens.Parts | None:
+                  gateways: bool = False, **_: Any) -> screens.Parts | None:
     """Вид `devices`: профиля у администратора нет — экрана нет (вызывающий покажет главную)."""
     if who is None or who.profile is None:
         return None
-    return await parts(link, clock, int(who.profile), place)
+    return await parts(link, clock, int(who.profile), place, gateways=gateways)
 
 
 screens.register(common.MINE, _screen, role=ADMIN)
 
 
-async def on_open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, who: Who, clock: Clock, **_: Any) -> None:
+async def on_open(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, who: Who, clock: Clock,
+                  gateways: bool = False, **_: Any) -> None:
     """«Все устройства» главной, листание и кнопки прежнего образца: список на месте сообщения, прежний диалог закрыт."""
-    shown = None if who.profile is None else await parts(link, clock, int(who.profile), show.origin(cb)[1])
+    shown = None if who.profile is None else await parts(link, clock, int(who.profile), show.origin(cb)[1],
+                                                                  gateways=gateways)
     await state.clear()                  # после чтений: отказ не закрывает открытый ввод, экран же не открылся
     if shown is not None:
         await show.edit(cb, db, *shown)

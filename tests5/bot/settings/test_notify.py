@@ -1,4 +1,5 @@
-"""Порог перегрева в «🔔 Уведомления»: он — для шлюзов, строка есть, только когда они есть. Стоит среди порогов алертов
+"""Порог перегрева в «🔔 Уведомления»: он — для шлюзов, строка есть, только когда они есть; вкладка «🛰» без шлюзов
+её не приводит. Стоит среди порогов алертов
 хоста, сразу под CPU, и прячется вместе с ними: тумблер у них один.
 
 Цена ошибки: алерты выключены, а перегрев шлюза всё равно приходит, и на экране об этом ни слова; порог предлагают там,
@@ -20,10 +21,12 @@ EDIT = SetCB(sec=kb.NOTIFY, act="edit", key=TEMP_ALERT_C.key)
 
 
 @pytest.mark.parametrize("alerts", ["true", "false"])
-@pytest.mark.parametrize("gateways", [True, False])
-async def test_the_overheat_threshold_needs_the_gateways_and_the_host_alerts(sockdir, gateways, alerts):
+@pytest.mark.parametrize("gateways, tab", [(True, True), (False, True), (False, False)])
+async def test_the_overheat_threshold_needs_the_gateways_and_the_host_alerts(sockdir, gateways, tab, alerts):
     async with stand(sockdir, **{ALERTS: alerts}) as h:
-        await h.s.db.run(meta.set_gateways, gateways)
+        await h.s.db.run(meta.set_gateways, tab)
+        if not gateways:
+            h.modules["slots"].reset("list").answer("list", [])
         await h.press(SetCB(sec=kb.NOTIFY))
         shown = h.shown
     there = gateways and alerts == "true"

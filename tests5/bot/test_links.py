@@ -13,6 +13,7 @@ import re
 import pytest
 
 from awgbot.bot import links
+from awgbot.bot.keyboards.gateways import terms
 from awgbot.render import links as grammar
 
 BOT = "test_bot"
@@ -31,7 +32,7 @@ def _payloads(text: str) -> list[str]:
 @pytest.mark.parametrize("word, kind", [
     (grammar.ONLINE, "online"), (grammar.EXPIRING, "expiring"), (grammar.UNASSIGNED, "unassigned"),
     (grammar.UPD, "set_upd"), (grammar.TRAFFIC, "traffic"), (grammar.TRAFFIC_LOCAL, "traffic"),
-    (grammar.MIGRATION, "migration"),
+    (grammar.MIGRATION, "migration"), (grammar.GATEWAYS, terms.LIST_KIND),
 ])
 def test_each_admin_word_opens_its_screen(word, kind):
     assert links.parse_admin(word) == (kind, 0)

@@ -16,7 +16,6 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.blocks.model import DeviceClosure
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Usage
 from awgbot.agent.users import api as users_api
@@ -30,7 +29,7 @@ from awgbot.bot.keyboards.bar import steps
 from awgbot.bot.keyboards.devices import listing as device_kb
 from awgbot.bot.keyboards.overview import terms as kb_terms
 from awgbot.bot.keyboards.overview import traffic_of as kb
-from awgbot.bot.middleware import ADMIN, arrows_of
+from awgbot.bot.middleware import ADMIN, arrows_of, gateways_of
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
@@ -41,14 +40,14 @@ from awgbot.render.overview import traffic_of as words
 from awgbot.render.textfmt.fit import Step
 
 
-async def parts(link: Link, clock: Clock, place: Place | None, n: int, *, arrows: bool) -> tuple[str, InlineKeyboardMarkup]:
+async def parts(link: Link, clock: Clock, place: Place | None, n: int, *, arrows: bool,
+                gateways: bool) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, панель) трафика профиля `n` на запомненной странице чата; профиля нет — отказ наружу; `arrows` — трафик
-    частями ↑ и ↓."""
+    частями ↑ и ↓, `gateways` — «🛰» в панели."""
     traffic = link.of(traffic_api.Api, "traffic")
     got = reads.batch_ok(await link.batch(
         link.of(users_api.Api, "users").get.call(n), traffic.month.call(n), traffic.of_devices.call(n),
-        link.of(blocks_api.Api, "blocks").devices.call(n), link.of(devices_api.Api, "devices").list.call(n, 0, reads.PAGE),
-        link.of(slots_api.Api, "slots").list.call()), NO_PROFILE)
+        link.of(blocks_api.Api, "blocks").devices.call(n), link.of(devices_api.Api, "devices").list.call(n, 0, reads.PAGE)), NO_PROFILE)
     p: Profile = got[0]
     usage: Usage = got[1]
     closures: list[DeviceClosure] = got[3]
@@ -72,13 +71,13 @@ async def parts(link: Link, clock: Clock, place: Place | None, n: int, *, arrows
                       split=reads.updown(usage.month, arrows), rf_split=reads.updown(usage.rf_month, arrows),
                       removed_split=reads.updown(usage.removed, arrows),
                       removed_gateways_split=reads.updown(usage.removed_gateways, arrows))
-    return text, common.under(got[5])
+    return text, common.under(gateways)
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `traffic_dev`: профиля нет — экрана нет (вызывающий покажет главную)."""
     try:
-        return await parts(ctx["link"], ctx["clock"], ctx.get("place"), ref, arrows=arrows_of(ctx))
+        return await parts(ctx["link"], ctx["clock"], ctx.get("place"), ref, arrows=arrows_of(ctx), gateways=gateways_of(ctx))
     except RemoteError as e:
         if errors.why(e) == NO_PROFILE:
             return None
@@ -89,10 +88,10 @@ screens.register(kb.SCREEN, _screen, role=ADMIN)
 
 
 async def on_open(cb: CallbackQuery, callback_data: ClientCB, state: FSMContext, db: Db, link: Link, clock: Clock,
-                  arrows: bool = False, **_: Any) -> None:
+                  arrows: bool = False, gateways: bool = False, **_: Any) -> None:
     """Строка «Трафика» и листание: экран на месте сообщения; профиля нет — всплывашка."""
     try:
-        shown = await parts(link, clock, show.origin(cb)[1], callback_data.client_id, arrows=arrows)
+        shown = await parts(link, clock, show.origin(cb)[1], callback_data.client_id, arrows=arrows, gateways=gateways)
     except RemoteError as e:
         await errors.refused(cb, e, common.GONE)
         return

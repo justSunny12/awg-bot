@@ -43,7 +43,7 @@ USAGE: Final = Usage(profile=P, limit=Bytes(0), bonus=Bytes(0), bonus_granted=Fa
 SEEN: Final = card.Seen(p=PROFILE, people=[], devices=[], lent=[], seat=Seat(profile=P, used=2, limit=3, free=True),
                         sub=SUB, usage=USAGE, per_device=[], closure=Closure(reasons=[], shown=[]), closed=[],
                         subject=Subject(profile=P, state="off", devices=[], lent=[], on=0, total=0),
-                        grant=Grant(profile=P, allowed=False, implied=False), slots=[], credit=None, progress=None,
+                        grant=Grant(profile=P, allowed=False, implied=False), credit=None, progress=None,
                         more=[])
 MARKUP: Final = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="c", callback_data="x:c")]])
 TEXT: Final = rich.para("card")             # тело карточки — страница: слой ложится под неё, как на настоящую
@@ -77,7 +77,7 @@ class Cards:
             return None
         return replace(self.seen, p=replace(self.seen.p, id=int(n)), more=list(more))
 
-    def fake_parts(self, clock: Any, s: card.Seen, *, arrows: bool) -> tuple[str, Any]:
+    def fake_parts(self, clock: Any, s: card.Seen, *, arrows: bool, gateways: bool) -> tuple[str, Any]:
         self.shown.append(s.id)
         return self.screen
 

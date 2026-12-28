@@ -98,15 +98,15 @@ def above(s: Seen) -> tuple[Step, ...]:
     return *steps(ADMIN, "profiles"), Step(owner.name, ClientCB(action="open", client_id=int(owner.profile)).pack(), subject=True), here
 
 
-def under(s: Seen) -> Any:
-    """Панель карточки и экранов под ней."""
-    got = bar(ADMIN, "profiles" if s.whose == "profile" else "home", gateways=bool(s.slots), at_root=False)
+def under(s: Seen, gateways: bool) -> Any:
+    """Панель карточки и экранов под ней; `gateways` — «🛰» в ней (данные обновления)."""
+    got = bar(ADMIN, "profiles" if s.whose == "profile" else "home", gateways=gateways, at_root=False)
     assert got is not None
     return got
 
 
-def parts(clock: Clock, s: Seen, *, arrows: bool) -> screens.Parts:
-    """(текст, панель) карточки; `arrows` — трафик частями ↑ и ↓ (данные обновления)."""
+def parts(clock: Clock, s: Seen, *, arrows: bool, gateways: bool) -> screens.Parts:
+    """(текст, панель) карточки; `arrows` — трафик частями ↑ и ↓, `gateways` — «🛰» в панели (данные обновления)."""
     d, u, reasons = s.device, s.usage, frozenset(s.closure.reasons)
     rf = int(u.rf_month.rx) + int(u.rf_month.tx)
     f = words.AdminFacts(
@@ -116,8 +116,8 @@ def parts(clock: Clock, s: Seen, *, arrows: bool) -> screens.Parts:
         holder=None if s.parties.holder is None else reads.person(s.parties.holder), handover=bool(d.handover),
         keyed=bool(d.keyed), split=reads.updown(u.month, arrows))
     if d.gateway and not s.serves:
-        return words.twin(above(s), clock, f), under(s)
-    return words.admin(above(s), clock, f, kb.admin(s.id, gen=bool(d.keyed), unblock=bool(manual(reasons))), tune=kb.tune(s.id)), under(s)
+        return words.twin(above(s), clock, f), under(s, gateways)
+    return words.admin(above(s), clock, f, kb.admin(s.id, gen=bool(d.keyed), unblock=bool(manual(reasons))), tune=kb.tune(s.id)), under(s, gateways)
 
 
 async def pressed(cb: CallbackQuery, link: Link, who: Who, n: int, *extra: Call) -> Seen | None:

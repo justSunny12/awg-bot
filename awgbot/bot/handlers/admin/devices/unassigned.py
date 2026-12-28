@@ -18,56 +18,49 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from awgbot.agent.devices import api as devices_api
 from awgbot.agent.devices.model import Device
-from awgbot.agent.slots import api as slots_api
 from awgbot.bot import paging, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import Menu, NoteCB
 from awgbot.bot.handlers.admin.devices import common
 from awgbot.bot.keyboards.bar import bar, steps
 from awgbot.bot.keyboards.devices import unassigned as kb
-from awgbot.bot.middleware import ADMIN
+from awgbot.bot.middleware import ADMIN, gateways_of
 from awgbot.bot.place import Place
 from awgbot.bot.store import Db
-from awgbot.proto.errors import RemoteError
 from awgbot.render.devices import unassigned as words
 
 
-async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, панель) устройств без владельца на запомненной странице чата."""
-    got = await link.batch(link.of(devices_api.Api, "devices").unassigned.call(),
-                           link.of(slots_api.Api, "slots").list.call())
-    for one in got:
-        if isinstance(one, RemoteError):
-            raise one
-    listed: list[Device] = got[0]
+async def parts(link: Link, place: Place | None, *, gateways: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) устройств без владельца на запомненной странице чата; `gateways` — «🛰» в панели."""
+    listed: list[Device] = await link.of(devices_api.Api, "devices").unassigned()
     chunk, cur, total = paging.cut(listed, paging.page_of(place, kb.SCREEN))
     rows = [(kb.door(int(d.id), words.entry(d.name, d.address, keyed=d.keyed)), words.address(d.address)) for d in chunk]
-    under = bar(ADMIN, "home", gateways=bool(got[1]), at_root=False)
+    under = bar(ADMIN, "home", gateways=gateways, at_root=False)
     assert under is not None
     return words.text(steps(ADMIN), rows, kb.turns(cur, total), n=len(listed), page=(cur, total)), under
 
 
 async def _screen(ref: int, **ctx: Any) -> tuple[str, InlineKeyboardMarkup] | None:
     """Вид `unassigned`: с той страницы, на которой человек был."""
-    return await parts(ctx["link"], ctx.get("place"))
+    return await parts(ctx["link"], ctx.get("place"), gateways=gateways_of(ctx))
 
 
 screens.register(common.UNASSIGNED, _screen, role=ADMIN)
 
 
-async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
+async def on_menu(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gateways: bool = False, **_: Any) -> None:
     """«📦 Без владельца» и листание: список на месте сообщения и живым меню; открытый ввод закрыт — присланное позже
     переименовало бы устройство, с карточки которого ушли."""
-    shown = await parts(link, show.origin(cb)[1])
+    shown = await parts(link, show.origin(cb)[1], gateways=gateways)
     await state.clear()
     await show.edit_nav(cb, db, *shown)
     await cb.answer()
 
 
-async def on_note(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
+async def on_note(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gateways: bool = False, **_: Any) -> None:
     """«📦 Без владельца» уведомления (шапка модуля)."""
     bot, place, mid = show.origin(cb)
-    shown = await parts(link, place)
+    shown = await parts(link, place, gateways=gateways)
     await state.clear()
     await show.dim(bot, place.chat, mid)
     await cb.answer()

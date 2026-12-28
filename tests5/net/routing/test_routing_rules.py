@@ -10,7 +10,7 @@ from __future__ import annotations
 import tomllib
 from typing import get_args
 
-from awgbot.agent.access.model import ADMINS, CHAT, HANDS
+from awgbot.agent.access.model import ADAPTERS, ADMINS, CHAT, HANDS
 from awgbot.agent.routing import api as routing_api
 from awgbot.agent.routing import model as routing_model
 from tests5.kit.events import CATALOG_PATH, shipped
@@ -22,7 +22,8 @@ OWN_READ = Want("read", HANDS, owning="self", arg="profile")
 OWN_ACT = Want("act", HANDS, CHAT, owning="self", arg="profile")
 
 WANT = {
-    "engine": ADMIN_READ, "active": ADMIN_READ, "slot": ADMIN_READ, "slots": ADMIN_READ, "monitor": ADMIN_READ,
+    # доступ целиком бот читает и от своего имени: по нему он решает, быть ли в панели шлюзам
+    "engine": Want("read", ADMINS | ADAPTERS), "active": ADMIN_READ, "slot": ADMIN_READ, "slots": ADMIN_READ, "monitor": ADMIN_READ,
     "grants": ADMIN_READ, "lists": ADMIN_READ, "doctor": ADMIN_READ,
     "provision": ADMIN_ACT, "enabled_put": ADMIN_ACT, "probe": ADMIN_ACT, "switch": ADMIN_ACT,
     "grants_put": ADMIN_ACT, "lists_refresh": ADMIN_ACT,

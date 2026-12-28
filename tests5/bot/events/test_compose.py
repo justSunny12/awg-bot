@@ -11,7 +11,7 @@ from awgbot.agent.notify.eventq.model import Digest, Group
 from awgbot.bot.events import compose
 from awgbot.bot.events.reads import Extras
 from awgbot.proto.eventq import To
-from awgbot.render import chat, restore
+from awgbot.render import chat, regional, restore
 from awgbot.render import events as templates
 from awgbot.render.events import Template, plain, ref
 from tests5.bot.events._kit import event
@@ -61,6 +61,13 @@ def test_screen_links_get_the_new_mark_and_chat_links_come_from_the_reads(monkey
     assert 'href="https://t.me/alpha_bot?start=list-drift-3-n"' in text
     assert 'href="https://t.me/holder_handle"' in text
     assert text.endswith(">g</a>s")                       # бота сервера не прочли — метка текстом
+
+
+def test_the_deploy_outcome_links_to_the_gateways_list():
+    row = event("evt_regionalRouting_provision", "done", fields={})
+    assert 'href="https://t.me/alpha_bot?start=gateways-n"' in _note(row).text
+    bare = compose.note(row, tz=UTC, href=compose.screen_href(""), extras=Extras())
+    assert isinstance(bare, compose.Note) and "<a" not in bare.text and plain(regional.PROVISIONED_NEXT) in bare.text
 
 
 def test_without_the_bot_name_screen_marks_stay_text(monkeypatch):

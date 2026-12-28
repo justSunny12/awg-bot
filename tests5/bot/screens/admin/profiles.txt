@@ -1344,7 +1344,7 @@ https://t.me/test_bot?start=CTEST0000004
 </table>
 <tg-button-row><tg-button type="callback_data" data="c:add_device:3">➕ Устройство</tg-button><tg-button type="callback_data" data="c:edit_name:3">✏️ Имя</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bl:cli:menu_block:3::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="c:delete:3">🗑 Удалить</tg-button></tg-button-row>
-  [🏠 | m:main] [•👥 Профили | m:clients] [⚙️ | set:root:open::]
+  [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.cl.rf.off.6 — строка РФ в карточке профиля: функция выключена, РФ разрешён, за месяц 4 ГБ

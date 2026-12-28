@@ -1,12 +1,10 @@
 """common.py — помощники обзорных экранов: таблица «профиля нет», дверь в карточку профиля и панель под экраном."""
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Final
 
 from aiogram.types import InlineKeyboardMarkup
 
-from awgbot.agent.slots.model import Slot
 from awgbot.agent.traffic.model import Flow
 from awgbot.agent.users.model import NO_PROFILE, Profile
 from awgbot.bot.keyboards.bar import bar
@@ -31,9 +29,9 @@ def card(p: Profile) -> str:
     return roster.door(int(p.id), name(p), admin=p.admin)
 
 
-def under(slots: Sequence[Slot]) -> InlineKeyboardMarkup:
-    """Обзоры открывает главная: в панели отмечена она."""
-    got = bar(ADMIN, "home", gateways=bool(slots), at_root=False)
+def under(gateways: bool) -> InlineKeyboardMarkup:
+    """Обзоры открывает главная: в панели отмечена она; `gateways` — «🛰» в панели (данные обновления)."""
+    got = bar(ADMIN, "home", gateways=gateways, at_root=False)
     assert got is not None
     return got
 

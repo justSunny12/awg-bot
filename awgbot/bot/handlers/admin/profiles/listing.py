@@ -27,12 +27,12 @@ from awgbot.render.profiles import roster as words
 from awgbot.render.textfmt import rich
 
 
-async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMarkup]:
-    """(текст, панель) списка профилей на запомненной странице чата."""
+async def parts(link: Link, place: Place | None, *, gateways: bool) -> tuple[str, InlineKeyboardMarkup]:
+    """(текст, панель) списка профилей на запомненной странице чата; `gateways` — «🛰» в панели."""
     r = await roster.read(link, link.of(subscription_api.Api, "subscription").list.call())
     owners = r.owners
     if not owners:                       # отбирать не из чего
-        under = bar(ADMIN, "profiles", gateways=bool(r.slots), at_root=True)
+        under = bar(ADMIN, "profiles", gateways=gateways, at_root=True)
         assert under is not None
         return rich.path(*steps(ADMIN, "profiles")) + rich.para(words.EMPTY) + kb.add(kb.ALL, first=True), under
     subs: dict[int, Sub] = {int(s.profile): s for s in r.more[0]}
@@ -45,20 +45,20 @@ async def parts(link: Link, place: Place | None) -> tuple[str, InlineKeyboardMar
         term = "" if sub is None else words.term(expired=expired, forever=sub.end_shown is None, left_s=int(sub.left_s),
                                                  soon=int(p.id) in soon)
         rows.append((roster.door(r, p, expired=expired), roster.seats(r, p), term))
-    return roster.screen(r, kb.ALL, page, rich.table(rows), kb.turns(kb.ALL, *page), kb.add(kb.ALL))
+    return roster.screen(r, kb.ALL, page, rich.table(rows), kb.turns(kb.ALL, *page), kb.add(kb.ALL), gateways=gateways)
 
 
-async def _screen(ref: int, *, link: Link, place: Place | None = None, **_: Any) -> screens.Parts | None:
+async def _screen(ref: int, *, link: Link, place: Place | None = None, gateways: bool = False, **_: Any) -> screens.Parts | None:
     """Вид `clients`: «Отмена» мастера нового профиля — на той странице, с которой его начали."""
-    return await parts(link, place)
+    return await parts(link, place, gateways=gateways)
 
 
 screens.register(kb.ALL, _screen, role=ADMIN)
 
 
-async def on_list(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, **_: Any) -> None:
+async def on_list(cb: CallbackQuery, state: FSMContext, db: Db, link: Link, gateways: bool = False, **_: Any) -> None:
     """Панель, «Все профили» главной, отбор, листание: список на месте сообщения, прежний диалог закрыт."""
-    shown = await parts(link, show.origin(cb)[1])
+    shown = await parts(link, show.origin(cb)[1], gateways=gateways)
     await state.clear()                  # после чтений: отказ не закрывает открытый ввод, экран же не открылся
     await show.edit(cb, db, *shown)
     await cb.answer()

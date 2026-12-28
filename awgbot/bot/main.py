@@ -16,7 +16,7 @@
    поставит новый, и служба хоста перезапустит бота с ним; выход здесь сделал бы «не принят» неотличимым от
    «бот не ответил». Telegram не ответил — `unreachable`, опрос всё равно;
 6. соединение с агентом и привет (агента нет — ждать с отступом); роль установки — слово привета;
-7. пояс показа (`settings.zone`) и признак «шлюзы есть» (перечень слотов, `slots.list`) — в хранилище: показ
+7. пояс показа (`settings.zone`) и признак вкладки «🛰» (`slots.list`, `routing.engine`) — в хранилище: показ
    после перезапуска бота не ждёт агента, а панель администратора не читает слоты на каждый показ; на каждом
    новом привете — снова (пока связи не было, их могли сменить); не ответил — остаётся последнее известное;
 8. диспетчер роли и опрос (`tg/poll.py`), затем показ профиля бота (`display.py`) своей задачей — только когда
@@ -129,7 +129,7 @@ async def _start(link: Link) -> str:
 
 
 async def _gateways(link: Link, db: Db) -> bool:
-    """Признак «шлюзы есть» — от имени самого бота: сверка на привете, а не чьё-то нажатие."""
+    """Признак вкладки «🛰» — от имени самого бота: сверка на привете или по событию, а не чьё-то нажатие."""
     with acting(SELF):
         return await present.look(link, db)
 
@@ -350,7 +350,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
 
         async def relook() -> None:
             if await _gateways(link, db) and gate is not None:
-                gate.forget(None)                                # шлюз появился или ушёл без нажатия: панель перечитает
+                gate.forget(None)                                # вкладка появилась или ушла без нажатия: вход перечитает
 
         if bot is not None and info.why != "refused":
             dp = routers.make_dispatcher(role, link=link, port=ui, db=db, show_main=show_main)
@@ -378,7 +378,7 @@ async def _serve_store(token: str, db: Db, *, conf: Path | None, sock: str, sess
         async def rezone() -> None:
             zoned = await zone.pull(settings, db)
             if (await _gateways(link, db) or (zoned is not None and zoned[1])) and gate is not None:
-                gate.forget(None)                                # пояс или шлюзы сменились: вход перечитает их
+                gate.forget(None)                                # пояс или вкладка сменились: вход перечитает их
 
         async def renewed() -> None:
             await rezone()

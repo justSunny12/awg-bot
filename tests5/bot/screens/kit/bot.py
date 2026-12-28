@@ -188,10 +188,14 @@ async def connect(path: str, folder: Path, clock: FakeClock, *, token: str = TOK
 
         # учёт сообщений — до первого сообщения, как у процесса; часы записей — часы мира
         msgs.attach(bot, db, spawn=aside, now=clock.now)
+        async def relook() -> None:
+            if await process._gateways(link, db):
+                gate.forget(None)
+
         queue = events_loop.Loop(link, bot, db, pace=Pace(sleep=_no_sleep), forget=gate.forget,
                                  rezone=lambda: zone.renew(link.of(settings_api.Api, "settings"), db, gate.forget,
                                                            strict=True),
-                                 username=lambda: BOT_USERNAME, now=clock.now, sleep=_no_sleep)
+                                 relook=relook, username=lambda: BOT_USERNAME, now=clock.now, sleep=_no_sleep)
     except BaseException:
         await link.close()
         db.close()

@@ -18,7 +18,6 @@ from awgbot.agent.subscription import api as subscription_api
 from awgbot.agent.subscription.model import Expiring, GraceState, Sub
 from awgbot.agent.blocks import api as blocks_api
 from awgbot.agent.devices import api as devices_api
-from awgbot.agent.slots import api as slots_api
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.users import api as users_api
 from awgbot.agent.users.model import Profile
@@ -92,7 +91,6 @@ async def _agent(s, profiles: list[Page[Profile]], *, expiring: list[int] = ()) 
     s.agent.module("traffic", _narrow(traffic_api.Api, "online")).answer("online", [])
     s.agent.module("blocks", _narrow(blocks_api.Api, "profiles")).answer("profiles", [])
     s.agent.module("devices", _narrow(devices_api.Api, "all")).answer("all", [])
-    s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [])
     s.agent.module("subscription", _narrow(subscription_api.Api, "list", "expiring")).answer(
         "list", [_sub(n) for n in expiring]).answer("expiring", [Expiring(profile=n, left_s=86400, end="2026-11-02T12:00:00+05:00") for n in expiring])
     s.tg.on("editMessageText", ok(True))

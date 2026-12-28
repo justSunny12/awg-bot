@@ -637,15 +637,20 @@ def _stored_gateways(store: Path) -> bool:
 
 
 async def test_the_gateways_mark_is_read_once_per_hello_and_reaches_the_store(sockdir):
+    from awgbot.agent.routing import api as routing_api
     from awgbot.agent.slots import api as slots_api
+    from tests5.bot.gateways._stand import WORKING
     from tests5.bot.test_admin_panel import _slot
-    s = Stand(sockdir, _tg(), caps=("server", "slots"))
+    s = Stand(sockdir, _tg(), caps=("server", "slots", "routing"))
     slots = s.agent.module("slots", _narrow(slots_api.Api, "list")).answer("list", [_slot(1, "gw1")])
+    engine = s.agent.module("routing", _narrow(routing_api.Api, "engine")).answer("engine", replace(
+        WORKING, provisioned=False, awake=False, working=False, why="not_provisioned"))
     await s.agent.start()
     try:
         s.run()
         await until(lambda: s.polls() >= 1 and len(s.agent.named) == 1)
         assert len(slots.calls_of("list")) == 1 and _stored_gateways(s.store) is True, "до опроса — одно чтение"
+        assert engine.calls_of("engine") == [], "шлюз есть — о доступе не спрашивают"
         slots.reset("list").answer("list", [])
         await s.agent.stop()
         await s.agent.start()
