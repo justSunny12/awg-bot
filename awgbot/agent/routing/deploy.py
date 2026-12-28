@@ -244,7 +244,8 @@ def tick(c: Core) -> Moment | None:
     job = str(rec.data.get("job") or "")
     if not job:
         try:
-            young = c.elapsed(str(rec.data.get("at") or "")) < START_GRACE_S
+            # момент из далёкого будущего — часы перевели назад: запись молодой не считается, иначе ждали бы их
+            young = abs(c.elapsed(str(rec.data.get("at") or ""))) < START_GRACE_S
         except ValueError:
             young = False
         if young:

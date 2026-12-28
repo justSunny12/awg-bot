@@ -58,6 +58,9 @@ class Core:
     def peer_del(self, iface: str, pub: str) -> bool:
         return bool(self._iface.peer_del(IfName(iface), WgKey(pub)))
 
+    def peer_renew(self, iface: str, pub: str) -> bool:
+        return bool(self._iface.peer_renew(IfName(iface), WgKey(pub)))
+
     def restart(self, iface: str) -> None:
         self._iface.restart(IfName(iface))
 

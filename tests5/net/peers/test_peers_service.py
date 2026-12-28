@@ -72,6 +72,18 @@ def test_a_long_downtime_is_told_once_loud_by_default(tmp_path):
     assert stayed[0].fields["minutes"] >= 5
 
 
+def test_a_clock_set_back_does_not_silence_the_downtime_alarm(tmp_path):
+    box = _make.main_box()
+    st, ports = _make.peers_stand(tmp_path, box, settings={"app.monitoring.service_failure_alert_minutes": 5})
+    box.up = False
+    st.tick(TICK)
+    st.clock.turn(-3600)
+    st.tick(TICK)
+    st.clock.shift(minutes=6)
+    st.tick(TICK)
+    assert len(st.events.of(STAYED)) == 1, "тревога ждёт, пока часы догонят прежние"
+
+
 def test_the_downtime_alarm_is_calm_when_the_setting_says_so(tmp_path):
     box = _make.main_box()
     st, ports = _make.peers_stand(tmp_path, box, settings={"app.monitoring.service_failure_alert_loud": False})
@@ -148,7 +160,7 @@ WANT = {
     "params": Want("read", secret=True),
     "ifaces_strict": Want("read", ADMINS),
     **{op: Want("act") for op in ("iface_define", "iface_promote", "main_settle", "iface_retire", "iface_drop", "put",
-                                  "drop", "sweep")},
+                                  "drop", "renew", "sweep")},
 }
 
 

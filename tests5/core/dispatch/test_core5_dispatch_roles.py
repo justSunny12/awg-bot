@@ -124,7 +124,7 @@ def test_a_registry_record_of_the_other_role_does_not_break_the_server_assembly(
 LINK = "awglink1"
 
 
-@pytest.mark.parametrize("op", ["iface.peer_put", "iface.peer_del", "iface.rebuild"])
+@pytest.mark.parametrize("op", ["iface.peer_put", "iface.peer_del", "iface.peer_renew", "iface.rebuild"])
 def test_peers_of_a_link_are_not_edited_through_iface(core_system, core_as, op):
     args = {k: v for k, v in contract.sample_args(op).items() if k != "iface"}
     mk.server(core_system, LINK, text=mk.conf_text())

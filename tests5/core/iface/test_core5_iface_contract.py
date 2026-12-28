@@ -26,7 +26,8 @@ TABLE = {
     "handshake": ("read", "apply", False), "handshakes": ("read", "read", False), "heads": ("read", "read", False),
     "live_addrs": ("read", "read", False), "names": ("read", "read", False), "params": ("read", "read", False),
     "peer_del": ("act", "apply", False),
-    "peer_endpoint_live": ("act", "apply", False), "peer_put": ("act", "apply", False), "psk": ("read", "read", True),
+    "peer_endpoint_live": ("act", "apply", False), "peer_put": ("act", "apply", False),
+    "peer_renew": ("act", "apply", False), "psk": ("read", "read", True),
     "rebind": ("act", "apply", False), "rebuild": ("act", "apply", False), "restart": ("act", "script", False), "retire": ("act", "apply", False),
     "show": ("read", "read", False),
 }

@@ -191,6 +191,9 @@ class Iface:
     def peer_del(self, iface: IfName, pub: WgKey) -> bool:
         return self._edit.peer_del(iface, pub)
 
+    def peer_renew(self, iface: IfName, pub: WgKey) -> bool:
+        return self._edit.peer_renew(iface, pub)
+
     def peer_endpoint_live(self, iface: IfName, pub: WgKey, endpoint: str) -> None:
         if not _endpoint_ok(endpoint):
             raise invalid("endpoint", "shape")

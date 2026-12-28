@@ -210,6 +210,21 @@ def test_drop_takes_the_peer_out_and_says_whether_it_was_there(tmp_path):
     assert [c["pub"] for c in ports.scene.calls("iface.peer_del")] == [d.pub, d.pub]
 
 
+def test_renew_names_only_an_interface_of_the_server(tmp_path):
+    st, ports = _make.peers_stand(tmp_path)
+    asked: list[tuple[str, str]] = []
+
+    def renew(iface, pub):
+        asked.append((iface, pub))
+        return True
+    ports.scene.host.answer_with("iface.peer_renew", renew)
+    pub = _make.key(0x41)
+    assert st.api.renew(MAIN, pub) is True and asked == [(MAIN, pub)]
+    with pytest.raises(ApiError) as e:
+        st.api.renew("awglink1", pub)
+    assert _why(e) == ("failed", peers_model.NO_IFACE) and len(asked) == 1
+
+
 def test_occupied_addresses_are_the_first_address_of_each_line_as_written(tmp_path):
     box = _make.main_box()
     box.file[_make.key(0x60)] = ("10.8.1.7/32", "10.20.0.0/24")

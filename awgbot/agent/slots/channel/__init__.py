@@ -40,7 +40,7 @@ from awgbot.agent.kernel.scheddue import CLOCK_STEP_S, Past
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
-from awgbot.agent.slots.channel import deliver, facts, record, silent, skew
+from awgbot.agent.slots.channel import deliver, facts, record, silent, skew, uplink
 from awgbot.agent.slots.channel.calls import Calls
 from awgbot.agent.slots.channel.inbound import emit
 from awgbot.agent.slots.channel.registry import Registry
@@ -76,6 +76,7 @@ class Part:
         self._past: Final = Past(ctx.clock.monotonic, lambda: ctx.clock.now().timestamp())
         self._moved = 0.0                                 # переводы часов, о которых шлюзы уже спрошены
         self._silent: Final = silent.Watch(ctx, self._past)
+        self._uplinks: Final = uplink.Watch(ctx)
         self._ticks = 0
 
     # ── чтения ───────────────────────────────────────────────────────────────
@@ -151,6 +152,9 @@ class Part:
                 return sess.alive
             sess.role_sent = body
             return sess.send("role", body, self._ctx.clock.now().timestamp())
+
+    def uplinks(self) -> None:
+        self._uplinks.tick(self._reg.lives())
 
     def drop(self, slot: SlotId, key: bytes | None = None) -> None:
         for sess in self._reg.of_slot(slot):

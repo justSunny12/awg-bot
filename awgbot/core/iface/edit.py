@@ -23,7 +23,7 @@ from typing import Final
 from awgbot.common import timeouts
 from awgbot.core.iface import conf, store
 from awgbot.core.iface._res import LINK_NAME
-from awgbot.core.iface.access import Confs
+from awgbot.core.iface.access import READ_S, Confs
 from awgbot.core.iface.model import Peer
 from awgbot.core.os.host import read_failed
 from awgbot.proto.errors import ApiError, invalid
@@ -65,6 +65,20 @@ class Edit:
                 self._swap(iface, model, model.with_peers(kept))
                 return True
             raise _unmodelled(iface)
+
+    def peer_renew(self, iface: str, pub: str) -> bool:
+        """Одна команда, а не снятие и `syncconf`: между двумя обрыв оставил бы устройство без пира в ядре."""
+        with self._c.lock(iface):
+            model = self._c.model(iface)
+            if model is None:
+                raise _unmodelled(iface)
+            peer = next((p for p in model.peers if p.pub == pub), None)
+            if peer is None or pub not in (self._c.kernel_peers(iface) or ()):
+                return False
+            psk = [] if peer.psk is None else ["preshared-key", "/dev/stdin"]
+            self._c.secret(["awg", "set", iface, "peer", pub, "remove", "peer", pub, *psk, "allowed-ips",
+                            f"{peer.ip}/32"], READ_S, None if peer.psk is None else f"{peer.psk}\n".encode())
+            return True
 
     def rebuild(self, iface: str, back: tuple[Peer, ...]) -> bool:
         """Вернуть стёртые пиры `back`; ответ — вернулся ли хоть один (его не было в модели, в

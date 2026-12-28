@@ -1,5 +1,5 @@
 """`iface`: интерфейс сервера — тот, у которого есть модель. Модель заводит задание `define` и первая операция
-агента, назвавшая имя (`params`, `addrs`, `peer_put`, `peer_del`, `rebuild`, `restart`); `heads` и прочие чтения
+агента, назвавшая имя (`params`, `addrs`, `peer_put`, `peer_del`, `peer_renew`, `rebuild`, `restart`); `heads` и прочие чтения
 её не заводят. Старт службы хоста обходит модели, а не каталог AWG: модель без конфига файла не воскрешает, файл
 модели не по форме принимается заново из конфига.
 
@@ -45,6 +45,7 @@ def test_heads_does_not_take_even_an_own_interface_into_a_model(core_system, cor
 @pytest.mark.parametrize("op, args", [
     ("iface.params", {}),
     ("iface.addrs", {}),
+    ("iface.peer_renew", {"pub": mk.key(9)}),
 ])
 def test_a_first_read_that_names_the_interface_takes_the_model_and_leaves_the_file(core_system, core_as, op, args):
     _k, text = _server(core_system)
