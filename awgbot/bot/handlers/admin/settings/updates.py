@@ -35,6 +35,8 @@ from awgbot.bot.handlers.admin.settings import common
 from awgbot.bot.keyboards.settings import fleet
 from awgbot.bot.keyboards.settings import terms as sections
 from awgbot.bot.keyboards.settings import updates as kb
+from awgbot.bot.middleware import ADMIN
+from awgbot.bot.place import Place
 from awgbot.bot.reads import batch_ok, tried
 from awgbot.bot.settings import section, values
 from awgbot.bot.settings.values import Values
@@ -47,6 +49,7 @@ from awgbot.render import hosts as host_words
 from awgbot.render import toggle
 from awgbot.render.clock import Clock
 from awgbot.render.gateways import terms as gw_words
+from awgbot.render.links import CHANGES
 from awgbot.render.settings import terms
 from awgbot.render.settings import updates as words
 from awgbot.render.textfmt import rich
@@ -62,7 +65,8 @@ SHOWN: Final = 10              # шлюзов строками; прочие —
 @dataclass(frozen=True)
 class Seen:
     """`plan` — `None`: служба хоста не ответила о поколении ядра (идёт переезд); `seen_at` — когда был на связи шлюз
-    не на связи (читается, только когда такой есть); `checking` — проверка идёт, `failed` — проверка не удалась."""
+    не на связи (читается, только когда такой есть); `checking` — проверка идёт, `failed` — проверка не удалась; `opened` —
+    пришли за списком изменений: он раскрыт."""
     v: Values
     state: UpdatesState
     installed: Installed
@@ -73,6 +77,7 @@ class Seen:
     seen_at: Mapping[int, Moment | None] = field(default_factory=dict)
     checking: bool = False
     failed: bool = False
+    opened: bool = False
 
 
 async def _seen(link: Link) -> Seen:
@@ -230,7 +235,7 @@ def _parts(s: Seen, gateways: bool, clock: Clock) -> screens.Parts:
     folded = not going and plan is not None and hosts.same(str(plan.tag), str(plan.goal))
     page = terms.page(sections.path(), terms.UPDATES, rows, lead=_lead(s, st), tail=tail + button)
     if folded and plan is not None:
-        fold = words.changes(str(plan.body), str(plan.tag), s.v.text(REPO), words.visible(page))
+        fold = words.changes(str(plan.body), str(plan.tag), s.v.text(REPO), words.visible(page), opened=s.opened)
         page = terms.page(sections.path(), terms.UPDATES, rows, lead=_lead(s, st), tail=tail + fold + button)
     return page, common.under(gateways)
 
@@ -239,6 +244,15 @@ section.declare(section.Section(
     kb.SEC, HERE[0], _seen, _parts, dated=True, opens=True,
     picks=(section.Pick(POLL_SCHEDULE, words.SCHEDULE, frozenset(words.EVERY), lambda _was, now: words.schedule_said(now),
                         layer=lambda s, _clock: (words.schedule_layer(s.v.text(POLL_SCHEDULE)), kb.schedules())),)))
+
+
+async def _with_changes(_ref: int, *, link: Link, gateways: bool = False, clock: Clock | None = None,
+                        place: Place | None = None, **_: Any) -> screens.Parts:
+    """Дверь версии на главной (`links.CHANGES`): тот же экран, список изменений раскрыт."""
+    return section.draw(section.of(kb.SEC), replace(await _seen(link), opened=True), gateways, clock, place)
+
+
+screens.register(CHANGES, _with_changes, role=ADMIN)
 
 
 # ── открытие ─────────────────────────────────────────────────────────────────
@@ -297,7 +311,7 @@ async def on_open(cb: CallbackQuery, callback_data: SetCB, state: FSMContext, db
 
 async def on_entry(cb: CallbackQuery, callback_data: UpdateCB, state: FSMContext, db: Db, link: Link,
                    gateways: bool = False, **data: Any) -> None:
-    """«⬆️ Обновить» главной, списка изменений и уведомления: выпуск кнопки экран не сверяет — он показывает нынешний.
+    """«⬆️ Обновить» главной и уведомления: выпуск кнопки экран не сверяет — он показывает нынешний.
     Нажатие не из живого меню (уведомление) — экран новым меню ниже."""
     _, place, mid = show.origin(cb)
     await _open(cb, state, db, link, gateways, data, new=await db.run(nav.live, place) != mid)

@@ -8,7 +8,6 @@ import re
 from collections.abc import Sequence
 from typing import Final
 
-from awgbot.render.overview.changes import MOVING
 from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.atoms import TEXT_MAX
 from awgbot.render.textfmt.base import _e
@@ -32,6 +31,7 @@ ORDER: Final = ("Шлюзы обновятся по одному: сначала
                 "версию")
 ORDER_LATE: Final = ("Обновятся только отставшие шлюзы, по одному: сервер AWG уже на этой версии. Линк шлюза на время его "
                      "обновления ненадолго пропадёт. Не удастся обновить один из них — все вернутся на прежнюю версию")
+MOVING: Final = "идёт переезд профилей на новое ядро — сначала заверши его"
 # срок проверки выпусков: слово ключа → как его говорит строка, и подпись кнопки слоя
 EVERY: Final = {"day": "раз в день", "week": "раз в неделю", "month": "раз в месяц"}
 PICKS: Final = (("day", "День"), ("week", "Неделя"), ("month", "Месяц"))
@@ -120,12 +120,12 @@ def visible(page: str) -> int:
     return len(html.unescape(_TAG.sub("", page)))
 
 
-def changes(body: str, tag: str, repo: str, taken: int) -> str:
+def changes(body: str, tag: str, repo: str, taken: int, *, opened: bool = False) -> str:
     """Список изменений раскрываемым блоком, обрезанный так, чтобы весь экран (`taken` — видимые знаки остального)
     влез в предел сообщения; у выпуска списка нет — ссылка на страницу выпуска. Внутри — раскрываемая цитата: длинный
     список не растягивает раскрытый блок на несколько экранов."""
     lines = changelog_lines(body, TEXT_MAX - taken - _ROOM, tag, repo) or [changelog_link(tag, repo)]
-    return rich.fold(f"📋 Что нового в {_v(tag)}", rich.quote(*lines, more=True))
+    return rich.fold(f"📋 Что нового в {_v(tag)}", rich.quote(*lines, more=True), opened=opened)
 
 
 # ── срок проверки ────────────────────────────────────────────────────────────

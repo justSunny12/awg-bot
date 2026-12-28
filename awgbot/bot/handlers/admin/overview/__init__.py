@@ -1,5 +1,5 @@
 """overview/ — обзорные экраны администратора сервера: «Трафик» за месяц и трафик профиля,
-«Переезд» и переезд профиля, что нового в доступной версии. Входы — двери главной и строк, ссылки (`traffic`, `traffic-<n>`,
+«Переезд» и переезд профиля. Входы — двери главной и строк, ссылки (`traffic`, `traffic-<n>`,
 `migration`, `migration-<n>`), листание и шаги пути, кнопки прежней версии под старыми сообщениями.
 
 Экраны только читают: действий агента здесь нет. Кто переехал и чей трафик — ответы агента
@@ -15,7 +15,6 @@ from __future__ import annotations
 from aiogram import Router
 
 from awgbot.bot.filters import RoleFilter
-from awgbot.bot.handlers.admin.overview import changes  # noqa: F401 — вид реестра: открывает его только дверь
 from awgbot.bot.handlers.admin.overview import migration, migration_of, traffic, traffic_of
 from awgbot.bot.middleware import ADMIN
 

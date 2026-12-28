@@ -298,4 +298,23 @@ async def test_a_link_and_a_door_open_from_memory(sockdir, how):
         else:
             await h.press("go:upd")
         assert words.available("v5.0.1") in h.shown and h.modules[ROOT].calls_of("check") == []
+        assert "<details><summary>📋" in h.shown
+
+
+@pytest.mark.parametrize("how", ["link", "door"])
+async def test_the_version_of_the_main_opens_the_same_screen_with_the_changelog_unfolded(sockdir, how):
+    """С главной до кнопки «Обновить до vX» — одно нажатие; отдельного экрана списка изменений нет."""
+    async with stand(sockdir, served=SERVED, answers=answers(state=FOUND, plan=AIM)) as h:
+        if how == "link":
+            await h.say("/start changes")
+        else:
+            await h.press("go:changes")
+        assert words.available("v5.0.1") in h.shown and "<details open><summary>📋" in h.shown
+        assert UpdateCB(action=fleet.BEGIN, tag="v5.0.1").pack() in h.shown and h.modules[ROOT].calls_of("check") == []
+
+
+async def test_a_release_gone_meanwhile_opens_the_section_without_the_list(sockdir):
+    async with stand(sockdir, served=SERVED, answers=answers()) as h:
+        await h.press("go:changes")
+        assert words.OK in h.shown and "📋" not in h.shown
 
