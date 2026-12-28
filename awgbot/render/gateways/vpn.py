@@ -23,7 +23,6 @@ UNCHECKED: Final = "🟡 не проверено"          # проверки е
 UNKNOWN: Final = "🟡 не узнать"               # проверки шлюза не прочитаны
 
 ROUTER: Final = "🛜 Роутер"
-COMMANDS: Final = "команды"
 SHARED: Final = "📋 Общие списки"
 COUNTS_UNREAD: Final = "счёт не прочитан"
 
@@ -107,7 +106,7 @@ def note(shared_on: bool) -> tuple[str, ...]:
     return (*NOTE, NOTE_SHARED) if shared_on else NOTE
 
 
-__all__ = ["COMMANDS", "COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE",
+__all__ = ["COUNTS_UNREAD", "DETAILS", "DNS", "FROM_ROUTER", "IFACE", "IN_TUNNEL", "MODE",
            "NEVER", "NOTE", "NOTE_SHARED", "NOT_KNOWN", "NO_ADDRS", "OFF", "ON", "ROUTER",
            "SHARED", "SMB", "SMB_BLOCKED", "SMB_NONE", "SMB_TUNNEL", "SMB_WAIT", "STATE", "TURN_OFF", "TURN_ON", "UNCHECKED", "UNKNOWN", "UPLINK",
            "WORKS", "broken", "code", "dns", "iface", "note", "packets", "rest", "shared", "smb", "smb_blocked", "virtual"]

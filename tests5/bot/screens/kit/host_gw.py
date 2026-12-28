@@ -227,7 +227,7 @@ class GatewayHost:
                        uplink="unchanged" if up else "", uplink_if=IfName(UPLINK) if up else None,
                        lan_mode=self.lan_mode,
                        lan_if=IfName(WAN) if self.lan_mode else None,
-                       lan_addr=Addr4(LAN_ADDR) if self.lan_mode else None, lan_fail="",
+                       lan_addr=self.lan_addr if self.lan_mode else None, lan_fail="",
                        ssh_port=Port(self.ssh_port), ssh_filter=False, router=Addr4(ROUTER))
 
     def gw_env(self) -> GwEnv:
@@ -260,7 +260,7 @@ class GatewayHost:
         """`lan.resolver_bind`: свой резолвер VPN-транзита держит 127.0.0.1 и адрес шлюза; лежит — не запущен."""
         if not self.resolver_up:
             return ResolverBind(active=False, own=(), foreign=(), up_s=None)
-        return ResolverBind(active=True, own=(Addr4("127.0.0.1"), Addr4(LAN_ADDR)), foreign=(), up_s=None)
+        return ResolverBind(active=True, own=(Addr4("127.0.0.1"), self.lan_addr), foreign=(), up_s=None)
 
     def gw_table(self) -> GwTable:
         """`fw.gw_table`: таблица `awg_gw_guard` со всеми цепочками и наборами скрипта обвязки."""
@@ -354,8 +354,13 @@ class GatewayHost:
         return (PeerState(pub=WgKey(_key(6)), endpoint=f"{SERVER_IP}:51821", allowed=(Net4("0.0.0.0/0"),),
                           handshake=self._uplink_hs(), rx=Bytes(0), tx=Bytes(0), keepalive=25),)
 
+    @property
+    def lan_addr(self) -> Addr4:
+        """Адрес шлюза в локальной сети: та же последняя часть в любой подсети стенда."""
+        return Addr4(self.stands.replace(".0/24", LAN_ADDR[LAN_ADDR.rindex("."):]))
+
     def addrs_all(self) -> tuple[LinkAddrs, ...]:
-        return (LinkAddrs(name=IfName(WAN), addrs=(IfAddr4(f"{LAN_ADDR}/24"),)),
+        return (LinkAddrs(name=IfName(WAN), addrs=(IfAddr4(f"{self.lan_addr}/24"),)),
                 LinkAddrs(name=IfName(LINK), addrs=self.live_addrs(LINK)))
 
     def live_addrs(self, iface: str) -> tuple[IfAddr4, ...]:

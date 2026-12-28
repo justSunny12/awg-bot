@@ -11,9 +11,10 @@ from datetime import timedelta
 import pytest
 
 from awgbot.agent.wire.gwchan.link import feeds_hash
+from awgbot.core.iface.model import LinkAddrs
 from tests5.kit import T0, FakeClock
 
-from ._make import (DOMAINS, LAN4, LAN_ADDR, NETS, Scene, at_of, check, handler, lan_stand, lists_word, moment,
+from ._make import (DOMAINS, LAN4, LAN_ADDR, LAN_IF, NETS, Scene, at_of, check, handler, lan_stand, lists_word, moment,
                     probe, server_word)
 
 
@@ -81,11 +82,24 @@ def test_the_router_recipe_names_the_subnet_and_the_gateway_address(tmp_path):
     assert (got.net, got.addr) == (LAN4, LAN_ADDR)
 
 
-@pytest.mark.parametrize("stands, told", [((LAN4,), (LAN4,)), ((), ()), (None, ())], ids=["one", "none", "unread"])
-def test_the_gateway_names_where_it_stands_before_it_is_told_a_subnet(tmp_path, stands, told):
+def test_the_gateway_names_where_it_stands_the_default_route_first(tmp_path):
     st, scene, _ = lan_stand(tmp_path)
-    scene.stands = stands
-    assert st.api.router().stands == told
+    links = (LinkAddrs("lo", ("127.0.0.1/8",)), LinkAddrs("awg-up", ("10.8.0.9/32",)), LinkAddrs("docker0", ("172.17.0.1/16",)),
+             LinkAddrs("eth1", ("192.168.77.3/24",)), LinkAddrs(LAN_IF, (LAN_ADDR + "/24",)))
+    scene.host.reset("iface.addrs_all").answer_with("iface.addrs_all", lambda: links)
+    assert [(s.net, s.addr) for s in st.api.router().seats] == [(LAN4, LAN_ADDR), ("192.168.77.0/24", "192.168.77.3")]
+    scene.host.reset("iface.addrs_all").refuse("iface.addrs_all", "unavailable")
+    assert st.api.router().seats is None, "не прочитано — не «нигде не стоит»"
+
+
+def test_a_subnet_that_is_not_here_is_the_only_thing_said(tmp_path):
+    """Скрипт остановился на подсети: резолвера, списков и таблицы он не ставил — «не найдено» про них не говорится."""
+    st, scene, _ = lan_stand(tmp_path)
+    _helper(scene, False)
+    scene.resolver, scene.lan_table, scene.addr_on, scene.lan_addrs = "inactive", False, LAN_IF, ("192.168.99.5/24",)
+    transit, checks = st.api.observe(probe(lan_fail="lan_no_addr", lan_if=None))
+    assert [(c.code, c.ok, c.note.names) for c in checks] == [("transit", False, ("lan_no_addr",))]
+    assert transit is not None and st.api.state() == transit, "режим включён — экран это видит"
 
 
 # ── помощник списков, непрочитанные счётчики, порядок «прочитал — записал» ────

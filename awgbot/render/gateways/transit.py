@@ -20,6 +20,7 @@ OTHER: Final = "другая"                     # подсеть, а не та
 NET_EMPTY: Final = "Пусто — пришли подсеть"
 NET_ONE: Final = "Нужна одна подсеть"
 NET_STALE: Final = "Эта подсеть больше не подходит — задай другую"
+FIX_NETS: Final = "Поправь «🗺 Подсети» в настройках шлюза"
 ALREADY_ON: Final = "Уже включён"
 ALREADY_OFF: Final = "Уже выключен"
 
@@ -46,6 +47,12 @@ def local(net: str, other: str, opens: bool) -> str:
     включение откроет её из VPN."""
     now = f"{LAN}: <code>{_e(net)}</code>" + (f" · {other}" if other else "")
     return rich.para(now, *(("Она станет доступна твоим устройствам через VPN",) if opens else ()))
+
+
+def not_here(net: str, stands: Sequence[str]) -> str:
+    """У шлюза нет адреса в подсети (простой текст); `stands` — где он стоит."""
+    said = f"У шлюза нет адреса в {net}"
+    return f"{said}: он стоит в {', '.join(stands)}" if stands else said
 
 
 def net_ask(name: str, unknown: bool) -> tuple[str, ...]:
@@ -81,5 +88,6 @@ def done(on: bool, how: Applied) -> str:
     return f"VPN за шлюзом {state} — шлюз применит сам"
 
 
-__all__ = ["ALREADY_OFF", "ALREADY_ON", "Applied", "NET_EMPTY", "NET_ONE", "NET_STALE", "OTHER", "SETTINGS", "YES_OFF",
-           "YES_ON", "ask", "done", "linked_off", "linked_on", "local", "net_ask", "no_resolver"]
+__all__ = ["ALREADY_OFF", "ALREADY_ON", "Applied", "FIX_NETS", "NET_EMPTY", "NET_ONE", "NET_STALE", "OTHER", "SETTINGS", "YES_OFF",
+           "YES_ON", "ask", "done", "linked_off", "linked_on", "local", "net_ask", "no_resolver",
+           "not_here"]

@@ -148,7 +148,7 @@ def _settle(ctx: Ctx) -> None:
         changed = m["changed"]
         if m["failed"]:
             ctx.events.emit(ev.evt_gateway_cfg_applied, "", {"sections": [], "notes": [{"code": "env_settled"}]})
-        elif isinstance(changed, list) and changed:
+        elif isinstance(changed, list) and reply.worth_saying(changed, ()):
             ctx.events.emit(ev.evt_gateway_cfg_applied, "", {"sections": list(changed), "notes": []})
     log.info("шлюз: долг перевыставления снят — серверу досказано «применено» по документу №%s", gen)
 

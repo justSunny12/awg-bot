@@ -129,7 +129,7 @@ def _commit(ctx: Ctx, out: Outcome, name: str | None, got: doc.Doc) -> None:
         if prior and not out.failed:
             changed = [*prior, *(c for c in changed if c not in prior)]
         ctx.store.doc_put(rec)
-        if changed or out.notes:
+        if reply.worth_saying(changed, out.notes):
             notes = [reply.note_fields(n) for n in out.notes]
             ctx.events.emit(ev.evt_gateway_cfg_applied, "", {"sections": changed, "notes": notes})
 

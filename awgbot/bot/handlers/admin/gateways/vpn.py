@@ -122,7 +122,7 @@ def _rows(s: Seen, clock: Clock) -> list[tuple[str, str]]:
     slot, f = int(s.slot.id), s.far
     rows = [(vw.MODE, _mode(s))]
     if s.slot.lan_mode:
-        rows += [(vw.STATE, _state(f)), (vw.ROUTER, f"{vw.COMMANDS} · {vkb.router(slot)}")]
+        rows += [(vw.STATE, _state(f)), (vw.ROUTER, vkb.router(slot))]
     off = "" if s.slot.lan_mode else dw.WHEN_OFF
     if f is None:
         return [*rows, (vw.SHARED, words.NO_LINK), (dw.OWN, off or words.NO_LINK)]

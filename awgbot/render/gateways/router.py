@@ -1,9 +1,9 @@
-"""router.py — слова «🛜 Настройка роутера»: подсеть и адрес шлюза, рецепт MikroTik или OpenWrt, требования.
+"""router.py — слова команд роутеру: заголовок, что с ними делать, рецепт MikroTik или OpenWrt, требования.
 
 По командам люди настраивают роутер: их текст — тот, что проверен в работе, правка — только вместе с проверкой на
-роутере. Адрес шлюза или подсеть не узнаны — в командах заглушка, и строка над ними говорит какая и почему.
+роутере. Адрес шлюза или подсеть не узнаны — в командах заглушка, и строка над ними говорит, что подставить.
 
-Команды — обычным сообщением под экраном: их копируют многострочным блоком кода, а в богатом сообщении такой блок не
+Команды — обычным сообщением: их копируют многострочным блоком кода, а в богатом сообщении такой блок не
 встаёт ни по разметке, ни по высоте экрана.
 """
 from __future__ import annotations
@@ -11,17 +11,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
-from awgbot.render.gateways.terms import LAN
-from awgbot.render.textfmt import rich
 from awgbot.render.textfmt.base import _e
-from awgbot.render.textfmt.fit import Step
 
-STEP: Final = "Роутер"                   # шаг пути: полное имя с именем шлюза в строку не встаёт
-ADDR: Final = "Адрес шлюза"
+TITLE_ON: Final = "Теперь настроим роутер"     # сразу после включения режима
+TITLE: Final = "Настроим роутер"
+COMMANDS: Final = "Готовые команды для терминала"
+READY: Final = "✅ Готово"
+UNDONE: Final = "VPN за шлюзом выключен"           # «Отмена» сразу после включения
+UNDONE_BEFORE: Final = "Уже выключен"
 PLACEHOLDER: Final = "АДРЕС_ШЛЮЗА"
 NET_PLACEHOLDER: Final = "ПОДСЕТЬ"
-UNKNOWN: Final = "неизвестен"
-NO_NETS: Final = "не задана"
 FIRST_ONLY: Final = "Подсетей несколько — VPN за шлюзом работает только для первой"
 MIKROTIK: Final = "MikroTik"
 OPENWRT: Final = "OpenWrt"
@@ -34,15 +33,6 @@ NOTE: Final = ("весь трафик локальной сети, кроме с
                "DHCP раздаёт адрес шлюза как DNS; у шлюза статический адрес;",
                "IPv6 в локальной сети выключен (RA/DHCPv6): резолвер шлюза AAAA не отдаёт, но IPv6-адрес от роутера увёл "
                "бы трафик мимо туннеля")
-
-
-def code(value: str) -> str:
-    return f"<code>{_e(value)}</code>"
-
-
-def stub(reason: str, placeholder: str = PLACEHOLDER) -> str:
-    """Значение не узнано: почему, и что в командах вместо него."""
-    return f"{reason} — в командах {code(placeholder)}"
 
 
 def tab(label: str, current: bool) -> str:
@@ -88,11 +78,14 @@ def _recipe(title: str, lines: Sequence[str], after: str) -> str:
     return f"<b>{title}</b>\n<pre>" + "\n".join(lines) + f"</pre>\n{after}"
 
 
-def page(steps: Sequence[Step], rows: Sequence[tuple[str, str]], notes: Sequence[str], tabs: str) -> str:
-    """Экран над командами: подсеть и адрес, что не так, вкладки, требования к роутеру."""
-    return "".join([rich.path(*steps, Step(STEP)), rich.facts(rows), *(rich.para(_e(one)) for one in notes), tabs,
-                    rich.quote(*NOTE, more=True)])
+def page(title: str, known: bool, notes: Sequence[str], recipe: str, *, net: bool = True) -> str:
+    """Команды одним обычным сообщением: заголовок, что с ними делать, оговорки, рецепт и требования к роутеру свёрнутой
+    цитатой. `known` — адрес шлюза подставлен, `net` — подсеть; не узнано — сказано, что подставить."""
+    stubs = [*([] if known else [f"{PLACEHOLDER} в локальной подсети роутера"]), *([] if net else [NET_PLACEHOLDER])]
+    lead = COMMANDS + (f" (подставь {', '.join(stubs)})" if stubs else "") + ":"
+    return "\n\n".join([f"<b>{title}</b>", "\n".join([*map(_e, notes), lead]), recipe,
+                        "<blockquote expandable>" + "\n".join(NOTE) + "</blockquote>"])
 
 
-__all__ = ["ADDR", "CURRENT", "FIRST_ONLY", "LAN", "MIKROTIK", "NET_PLACEHOLDER", "NOTE", "NO_NETS", "OPENWRT",
-           "PLACEHOLDER", "STEP", "UNKNOWN", "code", "mikrotik", "openwrt", "page", "stub", "tab"]
+__all__ = ["COMMANDS", "CURRENT", "FIRST_ONLY", "MIKROTIK", "NET_PLACEHOLDER", "NOTE", "OPENWRT", "PLACEHOLDER", "READY",
+           "TITLE", "TITLE_ON", "UNDONE", "UNDONE_BEFORE", "mikrotik", "openwrt", "page", "tab"]

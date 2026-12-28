@@ -1,5 +1,5 @@
 """acts.py — действия локальных сетей слота: подсети (`lan_nets`), их проверка без записи (`lan_check`) и VPN-транзит
-(`lan_mode`; слоту без подсетей — вместе с первой).
+(`lan_mode`; первую подсеть пишет и убирает вместе с собой).
 
 Правки пишут строку слота одной транзакцией («прочитал — решил — записал»), затем — сейчас, отказом не возвращая
 записанного: таблица адресов в туннеле и таблицы слотов (`ensure`; не встала — подсети записаны,
@@ -85,10 +85,13 @@ def lan_mode(ctx: Ctx, table: Table, slot: int, on: bool, net: Net4 | None = Non
     users = users_nets(ctx) if on and net is not None else []
     with ctx.live.lock, ctx.store.tx(immediate=True):
         row = _slot.row_of(ctx, slot)
-        if on and net is not None and not row.lan_subnets:
+        if net is not None and len(row.lan_subnets) < 2:
             # отказ ниже откатывает и подсеть: транзакция одна
-            kept, _ = _taken(ctx, row.id, str(net), users)
-            ctx.store.rows.lan_put(row.id, [str(n) for n in kept])
+            if on and row.lan_subnets != (str(net),):
+                kept, _ = _taken(ctx, row.id, str(net), users)
+                ctx.store.rows.lan_put(row.id, [str(n) for n in kept])
+            elif not on and row.lan_subnets == (str(net),):
+                ctx.store.rows.lan_put(row.id, [])
             row = _slot.row_of(ctx, slot)
         why = nets.mode_refused(ctx, row, on)
         if why:

@@ -11,7 +11,7 @@ def mode(slot: int, on: bool) -> str:
 
 
 def router(slot: int) -> str:
-    return kb.word(terms.OPEN, kb.ROUTER, slot)
+    return kb.word(terms.SET_UP, kb.ROUTER, slot)
 
 
 def tunnel(slot: int, label: str) -> str:

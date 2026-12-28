@@ -2,14 +2,18 @@
 ответ шлюза, без которого экран всё равно открывается."""
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+import ipaddress
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Final
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
+from awgbot.agent.gw.lan import api as lan_api
+from awgbot.agent.gw.lan.model import Router, Seat
 from awgbot.agent.slots.model import NO_SLOT
-from awgbot.bot import errors, outcome, screens, show
+from awgbot.bot import errors, outcome, reads, screens, show
+from awgbot.bot.agent import Link
 from awgbot.bot.keyboards.bar import bar
 from awgbot.bot.keyboards.gateways import terms as kb
 from awgbot.bot.middleware import ADMIN
@@ -42,6 +46,18 @@ def far(got: Any) -> Any:
         raise got
     errors.note(got, kind)
     return None
+
+
+def seat_in(seats: Sequence[Seat] | None, net: str) -> str:
+    """Адрес шлюза в подсети `net`; нет или не узнать — пусто."""
+    want = ipaddress.IPv4Network(net)
+    return next((str(s.addr) for s in seats or () if ipaddress.IPv4Address(str(s.addr)) in want), "")
+
+
+async def standing(link: Link, slot: int) -> Router | None:
+    """Что о своей локальной сети говорит шлюз; не ответил в срок — `None`."""
+    got: Router | None = far(await reads.tried(link.of(lan_api.Api, "gw.lan", to=slot).router(), limit=SLOW_READ))
+    return got
 
 
 def gone(e: BaseException) -> bool:
@@ -111,4 +127,5 @@ async def opened(cb: CallbackQuery, db: Db, state: FSMContext, data: Mapping[str
     await cb.answer()
 
 
-__all__ = ["LIST", "NO_DEVICE", "SLOW_READ", "far", "gone", "lost", "lost_typed", "no_profile", "opened", "refused", "under"]
+__all__ = ["LIST", "NO_DEVICE", "SLOW_READ", "far", "gone", "lost", "lost_typed", "no_profile", "opened", "refused",
+           "seat_in", "standing", "under"]

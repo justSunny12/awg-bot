@@ -287,3 +287,22 @@ def test_the_answer_carries_no_values_of_secrets(rig):
     assert ack is not None and "uplink" in ack.failed, ack
     body = str(rig.scene.calls("channel.queue"))
     assert "PrivateKey" not in body, "значение секрета ушло в ответе"
+
+
+# ── что говорится человеку ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize("env, name, said", [
+    ({"LAN_MODE": "1"}, None, False),
+    ({"LAN_MODE": "1", "LAN_SUBNETS": "192.168.50.0/24"}, None, False),
+    ({"LAN_MODE": "1"}, "srv-two", True),
+    ({"LAN_SUBNETS": "192.168.50.0/24"}, None, True),
+], ids=["mode", "mode-and-subnet", "with-another", "subnet-only"])
+def test_the_mode_switched_in_the_bot_is_not_told_twice(rig, env, name, said):
+    """VPN за шлюзом включают в боте, и там же получен ответ; иная перемена вместе с ним — говорится."""
+    base = {**ENV, "LAN_MODE": "0", "LAN_SUBNETS": ""}
+    rig.send(document(gen=3, env=base, server=doc.ServerSec(name="srv-one")))
+    rig.events.clear()
+    rig.scene.applied = Applied(state="ok", changed=tuple(env), how="restarted")
+    ack = rig.send(document(gen=4, env={**base, **env}, server=doc.ServerSec(name=name or "srv-one")))
+    assert ack is not None and not ack.failed, ack
+    assert bool(rig.events.of(APPLIED)) is said

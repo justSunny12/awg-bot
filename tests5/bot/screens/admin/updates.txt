@@ -230,8 +230,8 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
+<tr><td>🛰 Pi4</td><td align="right">🟡 ждёт очереди</td></tr>
+<tr><td>🛰 NASPi</td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>
 
@@ -240,8 +240,8 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 обновляется</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
+<tr><td>🛰 Pi4</td><td align="right">🟡 обновляется</td></tr>
+<tr><td>🛰 NASPi</td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>
 
@@ -250,8 +250,8 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0 не удалось — возвращаю шлюзы на v1.2.3</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">✅ v1.3.0</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">↩️ возвращается на v1.2.3</td></tr>
+<tr><td>🛰 Pi4</td><td align="right">✅ v1.3.0</td></tr>
+<tr><td>🛰 NASPi</td><td align="right">↩️ возвращается на v1.2.3</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">⚠️ не обновился, остался на v1.2.3: обновление сервера AWG не запустилось</td></tr>
 </table>
 
@@ -293,8 +293,8 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
+<tr><td>🛰 Pi4</td><td align="right">🟡 ждёт очереди</td></tr>
+<tr><td>🛰 NASPi</td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>
 
@@ -349,8 +349,8 @@
 = edit #2
 <p>⏳ <b>Обновление до v1.3.0</b></p>
 <table compact striped>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-2">Pi4</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
-<tr><td>🛰 <tg-button type="callback_data" style="link" data="go:gw-1">NASPi</tg-button></td><td align="right">🟡 ждёт очереди</td></tr>
+<tr><td>🛰 Pi4</td><td align="right">🟡 ждёт очереди</td></tr>
+<tr><td>🛰 NASPi</td><td align="right">🟡 ждёт очереди</td></tr>
 <tr><td>🖥 Сервер AWG</td><td align="right">🟡 ждёт очереди</td></tr>
 </table>
 

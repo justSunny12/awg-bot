@@ -29,13 +29,20 @@ class Transit:
 
 
 @dataclass(frozen=True)
+class Seat:
+    """Адрес шлюза на интерфейсе, где бывает локальная сеть, и его подсеть."""
+    net: Net4
+    addr: Addr4
+
+
+@dataclass(frozen=True)
 class Router:
-    """Для рецепта роутера: подсеть локальной сети и адрес шлюза в ней (не узнать — `None`). `stands` — подсети, в
-    которых шлюз стоит сам (интерфейс маршрута по умолчанию): есть и до того, как подсеть ему назвали; не узнать —
-    пусто."""
+    """Для рецепта роутера: подсеть локальной сети и адрес шлюза в ней (не узнать — `None`). `seats` — где
+    шлюз стоит сам, интерфейс маршрута по умолчанию первым: есть и до того, как подсеть ему назвали; не узнать —
+    `None`."""
     net: Net4 | None
     addr: Addr4 | None
-    stands: tuple[Net4, ...] = ()
+    seats: tuple[Seat, ...] | None = None
 
 
 # channel — фиды возит канал, своя задача никуда не ходила (кнопка качает всегда — операция этого кода сейчас не
@@ -59,4 +66,4 @@ ROUTER_SILENT_S: Final = 24 * 3600               # счётчики с роут�
 SETTINGS: Final = ()
 
 __all__ = ["FAILS_TO_TELL", "FEEDS_FRESH_S", "LISTS_EVERY_S", "Lists", "ROUTER_SILENT_S", "RefreshWhy",
-           "Router", "SETTINGS", "Transit"]
+           "Router", "SETTINGS", "Seat", "Transit"]

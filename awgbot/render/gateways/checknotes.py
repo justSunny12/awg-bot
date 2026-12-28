@@ -107,7 +107,7 @@ def _stale(n: Note, clock: Clock | None) -> str:
 NOTES: Final[Mapping[str, Said]] = {
     "unread": _same("хост не ответил"),
     "off": _same("выключено"),
-    "absent": _with("не найдено:", _names),
+    "absent": lambda n, c: _with("не найдено:", _names)(n, c) if n.names else "не найдено",
     "subnet_missing": _with("нет подсети пользователей", _names),
     "subnet_unknown": _same("подсеть пользователей не узнать"),
     "missing": lambda n, c: _with("нет:", _names)(n, c) if n.names else

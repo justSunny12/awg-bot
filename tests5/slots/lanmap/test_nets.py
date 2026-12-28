@@ -222,7 +222,7 @@ def test_transit_is_written_and_switched_off_again(w):
 
 
 def test_transit_takes_its_first_subnet_with_it(w):
-    """Слоту без подсетей — подсеть и режим одной записью; свои есть — присланная не берётся."""
+    """Подсеть и режим одной записью; одна своя заменяется, из нескольких ни одна не трогается; выключение убирает её же."""
     _slot(w)
     with w.admin_acts():
         w.slots.lan_mode(1, True, "192.168.1.0/24")
@@ -230,7 +230,15 @@ def test_transit_takes_its_first_subnet_with_it(w):
     assert (row.lan_mode, row.lan_subnets) == (True, ["192.168.1.0/24"])
     with w.admin_acts():
         w.slots.lan_mode(1, True, "192.168.2.0/24")
-    assert w.slots.get(1).lan_subnets == ["192.168.1.0/24"]
+        assert w.slots.get(1).lan_subnets == ["192.168.2.0/24"]
+        w.slots.lan_mode(1, False, "192.168.1.0/24")
+        assert w.slots.get(1).lan_subnets == ["192.168.2.0/24"], "чужую подсеть выключение не убирает"
+        w.slots.lan_mode(1, False, "192.168.2.0/24")
+        assert w.slots.get(1).lan_subnets == []
+        w.slots.lan_nets(1, "192.168.1.0/24 192.168.2.0/24")
+        w.slots.lan_mode(1, True, "192.168.3.0/24")
+        w.slots.lan_mode(1, False, "192.168.1.0/24")
+    assert w.slots.get(1).lan_subnets == ["192.168.1.0/24", "192.168.2.0/24"]
 
 
 def test_transit_with_an_unfit_subnet_changes_nothing(w):

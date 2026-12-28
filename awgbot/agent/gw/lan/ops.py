@@ -28,7 +28,7 @@ class Lan:
         addr = plumbing.lan_addr
         return Router(net=Net4(str(env.lan_subnets[0])) if env.lan_subnets else None,
                       addr=None if addr is None else Addr4(str(addr)),
-                      stands=plumbing.lan_nets or ())
+                      seats=status.seats(c, plumbing.lan_nets or ()))
 
     def lists_refresh(self) -> Lists:
         return lists.refresh(self._ctx)

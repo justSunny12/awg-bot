@@ -27,12 +27,12 @@ from __future__ import annotations
 import ipaddress
 import logging
 from datetime import datetime, timedelta
-from typing import Final, Sequence
+from typing import Collection, Final, Sequence
 
 from awgbot.agent.gw.host.model import Plumbing, Probe
 from awgbot.agent.gw.lan import feeds
 from awgbot.agent.gw.lan.ctx import Ctx
-from awgbot.agent.gw.lan.model import ROUTER_SILENT_S, Transit
+from awgbot.agent.gw.lan.model import ROUTER_SILENT_S, Seat, Transit
 from awgbot.agent.gw.model import Check, CheckCode, Note
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.core.dns.model import RESOLVER_GRACE_S, Upstream
@@ -50,6 +50,7 @@ ALL: Final = "0.0.0.0"                               # слушатель на �
 LOOPBACK: Final = "127.0.0.1"                        # адрес, на котором резолвер спрашивают с самого шлюза
 LAN_TABLE: Final = "awg_lan"
 _NOT_LAN: Final = ("awg", "veth", "br-", "docker")   # интерфейсы, которые локальной сетью не бывают
+_NOT_PLACED: Final = frozenset({"lan_no_subnet", "lan_no_addr"})     # скрипт остановился на подсети: ничего не ставил
 
 
 def _check(code: CheckCode, ok: bool | None, note: Note | None = None, *, heal: bool = False) -> Check:
@@ -108,6 +109,23 @@ def _found(links: Sequence[LinkAddrs] | None, subnet: str) -> tuple[str, str] | 
             except ValueError:
                 continue
     return None
+
+
+def seats(ctx: Ctx, first: Collection[Net4]) -> tuple[Seat, ...] | None:
+    """Адреса хоста с их подсетями — на тех же интерфейсах, где адрес ищет скрипт обвязки; подсети `first` — раньше
+    прочих. Не прочитались — `None`."""
+    links = _links(ctx)
+    if links is None:
+        return None
+    out: list[Seat] = []
+    for link in links:
+        if str(link.name) == "lo" or str(link.name).startswith(_NOT_LAN):
+            continue
+        for cidr in link.addrs:
+            at = ipaddress.IPv4Interface(str(cidr))
+            out.append(Seat(net=Net4(str(at.network)), addr=Addr4(str(at.ip))))
+    ahead = {str(n) for n in first}
+    return tuple(sorted(out, key=lambda s: str(s.net) not in ahead))
 
 
 def _on_host(links: Sequence[LinkAddrs], addr: str) -> bool:
@@ -254,6 +272,15 @@ def observe(ctx: Ctx, probe: Probe) -> tuple[Transit | None, tuple[Check, ...]]:
     links = _links(ctx) if subnet or lan_addr else None
     addr = None if lan_addr is None else str(lan_addr)
     found = _found(links, subnet) if subnet else None
+    if lan_fail in _NOT_PLACED and links is not None and not found:
+        # скрипт остановился на подсети и дальше ничего не ставил: резолвер, списки и таблица не сломаны, их нет — причина
+        # одна, её и говорим
+        transit = Transit(iface=None, addr=None, subnet=None if subnet is None else Net4(subnet),
+                          resolver=None if env.resolver is None else Addr4(str(env.resolver)), uplink=probe.uplink.iface,
+                          domains=None, nets=None, updated_at=None, lan_pkts=None, at=ctx.clock.moment())
+        with ctx.store.tx():
+            ctx.store.seen_put(transit)
+        return transit, (_check("transit", False, Note("failed", names=_fail_names(lan_fail, plumbing))),)
     held = links is not None and addr is not None and _on_host(links, addr)
     moving = False
     if found and lan_if and found[0] != lan_if:
@@ -344,4 +371,4 @@ def _later(ctx: Ctx, written: str | None, confirmed: str | None) -> Moment | Non
         return Moment(written)
 
 
-__all__ = ["observe", "upstream"]
+__all__ = ["observe", "seats", "upstream"]

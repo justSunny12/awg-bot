@@ -35,6 +35,16 @@ _BACK: Final[Mapping[ApplyBack, tuple[SectionName, ...]]] = {
     "": (), "unit_restore": ("env",), "link_restore": ("link",), "unit_link_restore": ("env", "link")}
 
 
+# что меняет в документе включение и выключение VPN за шлюзом
+_TRANSIT: Final = frozenset({"lan_mode", "lan_subnets", "resolver", "peer_lan_nets", "link"})
+
+
+def worth_saying(changed: Sequence[str], notes: Sequence[object]) -> bool:
+    """Говорить ли «конфигурация обновлена». Режим VPN за шлюзом переключают в боте, и ответ там уже получен — второе
+    сообщение о том же лишнее; пояснение или другая перемена вместе с ним — говорятся."""
+    return bool(notes) or bool(changed) and not ("lan_mode" in changed and _TRANSIT.issuperset(changed))
+
+
 @dataclass
 class Outcome:
     """Итог документа по разделам; `changed` — что сменилось (заголовок итога: разделы, а вместо `env` — строки юнита
