@@ -9,16 +9,17 @@
 Текста здесь нет: слова для человека рисует тот, кто событие показывает.
 
 Файл — вывод генератора из каталога `events.toml` (`python -m tests5.kit.eventsgen`):
-имя и варианты заводятся записью каталога, руками модуль не правят.
+имя заводится записью каталога, руками модуль не правят. Варианты имени и пару с ним
+сверяет загрузчик каталога (`events_load`), здесь их нет.
 
 Договорная часть файла — перечень областей `AREAS` (первый сегмент имени после
-`evt_`; в этом порядке идут области каталога) и подписи `problem`, `name`. Константы
-имён (`evt_*`, `sig_*`) и таблица `CATALOG` «имя → варианты» — вывод генератора
-из записей каталога, в договор отдельно не выписываются: их держит каталог.
+`evt_`; в этом порядке идут области каталога). Константы имён (`evt_*`, `sig_*`) —
+вывод генератора из записей каталога, в договор отдельно не выписываются: их держит
+каталог.
 """
 from __future__ import annotations
 
-from typing import Final, Mapping
+from typing import Final
 
 # области — первый сегмент имени после `evt_`
 AREAS: Final[tuple[str, ...]] = (
@@ -193,147 +194,5 @@ sig_access_changed: Final = "sig_access_changed"
 # ── сигналы: settings ─────────────────────────────────────────────────────────
 sig_settings_changed: Final = "sig_settings_changed"
 
-# имя события → его варианты (пусто — вариантов нет); сигналов здесь нет
-CATALOG: Final[Mapping[str, tuple[str, ...]]] = {
-    evt_subscription_expired: (),
-    evt_subscription_expires_soon: ("plain", "grace_offer"),
-    evt_subscription_extended: ("dated", "forever"),
-    evt_subscription_grace_taken: (),
-    evt_subscription_paused: (),
-    evt_subscription_period_changed: (),
-    evt_subscription_resumed: ("auto", "email_code", "by_admin", "by_owner"),
-    evt_traffic_bonus_granted: (),
-    evt_traffic_limit_changed: (),
-    evt_traffic_month_reset: (),
-    evt_traffic_quota_exceeded: ("admin_device", "device", "handed_device", "admin_profile", "profile", "profile_no_bonus"),
-    evt_traffic_quota_warning: ("device", "profile"),
-    evt_profile_blocked: ("device_by_admin", "device_by_owner", "device_by_holder", "profile_by_admin"),
-    evt_profile_guest_upgraded: (),
-    evt_profile_invite_activated: ("plain", "guest_upgraded"),
-    evt_profile_terms_changed: ("device_limit",),
-    evt_profile_unblocked: ("device_by_holder", "device", "profile"),
-    evt_device_added: ("by_admin",),
-    evt_device_handed_over: (),
-    evt_device_reassigned: ("to", "to_with_slot", "from", "holder"),
-    evt_device_removed: ("by_holder", "by_admin", "profile_deleted", "by_owner"),
-    evt_interface_config_edited: ("noted", "restored", "left"),
-    evt_interface_foreign_peer_found: ("quarantined", "taken", "removed"),
-    evt_interface_service_down: (),
-    evt_interface_service_stayed_down: ("loud", "calm"),
-    evt_interface_service_up: (),
-    evt_firewall_ssh_open_to_all: (),
-    evt_firewall_ssh_port_change: ("done", "failed"),
-    evt_firewall_ssh_port_followed: ("server",),
-    evt_firewall_ssh_port_locked: (),
-    evt_gateway_cfg_applied: (),
-    evt_gateway_cfg_rejected: (),
-    evt_gateway_config_drift: (),
-    evt_gateway_config_drift_cleared: (),
-    evt_gateway_followed: ("down",),
-    evt_gateway_heard: (),
-    evt_gateway_installed: (),
-    evt_gateway_join_failed: ("expired", "stuck", "stale", "revert_failed"),
-    evt_gateway_join_progress: ("issued", "connected", "reconnected", "two_hosts", "wrong_code", "accepted", "linked", "done", "refused_release", "closed"),
-    evt_gateway_line_back: (),
-    evt_gateway_line_other: ("gateway", "server"),
-    evt_gateway_link_i1_missing: (),
-    evt_gateway_link_keys_failed: (),
-    evt_gateway_link_keys_switched: (),
-    evt_gateway_link_port_changed_outside: (),
-    evt_gateway_plumbing_broken: (),
-    evt_gateway_plumbing_restored: (),
-    evt_gateway_rekey_done: (),
-    evt_gateway_rekey_expired: (),
-    evt_gateway_rekey_failed: ("not_raised", "commit_failed", "timeout", "restart", "refused"),
-    evt_gateway_revert_failed: ("run", "back"),
-    evt_gateway_silent: ("link", "agent", "link_calm", "agent_calm"),
-    evt_gateway_ssh_port_change: ("done", "failed"),
-    evt_gateway_ssh_port_followed: ("followed", "reassert_failed"),
-    evt_gateway_tg_route_healed: (),
-    evt_gateway_transit_broken: (),
-    evt_gateway_transit_lists_failed: (),
-    evt_gateway_transit_restored: (),
-    evt_gateway_uplink_apply_failed: ("refused", "reverted", "revert_failed"),
-    evt_gateway_uplink_down: (),
-    evt_gateway_uplink_emergency_applied: (),
-    evt_gateway_uplink_rollback_failed: ("interrupted", "deferred"),
-    evt_gateway_uplink_rolled_back: ("interrupted", "deferred"),
-    evt_gateway_uplink_unreverted: (),
-    evt_gateway_uplink_up: (),
-    evt_regionalRouting_access_granted: (),
-    evt_regionalRouting_access_revoked: (),
-    evt_regionalRouting_apply_failed: (),
-    evt_regionalRouting_apply_restored: (),
-    evt_regionalRouting_gateway_switched: (),
-    evt_regionalRouting_lists_source_restored: (),
-    evt_regionalRouting_lists_update_failed: ("down", "gone", "empty"),
-    evt_regionalRouting_provision: ("done", "failed"),
-    evt_regionalRouting_restored: ("gateway_up",),
-    evt_regionalRouting_standby_down: (),
-    evt_regionalRouting_standby_up: (),
-    evt_regionalRouting_system_dnsmasq_disabled: (),
-    evt_regionalRouting_unavailable: ("switch_refused", "no_path", "gateway_down", "line"),
-    evt_dns_admin_resolver_down: (),
-    evt_dns_admin_resolver_restored: (),
-    evt_dns_bind_failed: ("taken", "system_dnsmasq", "host_dns", "unit_inactive", "not_bound"),
-    evt_dns_bind_restored: (),
-    evt_dns_private_offered: (),
-    evt_dns_resolver_down: ("unit_inactive", "no_answer"),
-    evt_dns_resolver_restored: (),
-    evt_dns_system_dnsmasq_disabled: (),
-    evt_softwareUpdate_applied: (),
-    evt_softwareUpdate_available: (),
-    evt_softwareUpdate_fleet_progress: ("started", "step", "rolling_back", "done", "rolled_back", "rollback_failed"),
-    evt_softwareUpdate_install_aborted: ("partial", "reverted", "reverted_with_data"),
-    evt_softwareUpdate_not_applied: (),
-    evt_softwareUpdate_prev_data_dropped: (),
-    evt_softwareUpdate_rolled_back: (),
-    evt_backup_done: (),
-    evt_backup_gateway_back: (),
-    evt_backup_gateway_not_back: ("empty_server", "same_link"),
-    evt_backup_gateway_settings_not_returned: (),
-    evt_backup_gateway_settings_returned: (),
-    evt_backup_missed: (),
-    evt_backup_partial: (),
-    evt_backup_refused: (),
-    evt_backup_restore_done: (),
-    evt_backup_restore_failed: (),
-    evt_migration_device_moved: (),
-    evt_migration_needed: ("interface_pending", "ready"),
-    evt_migration_promoted: (),
-    evt_migration_ready: (),
-    evt_health_gateway_load_high: ("cpu", "ram", "disk"),
-    evt_health_gateway_load_recovered: ("cpu", "ram", "disk"),
-    evt_health_host_rebooted: ("server", "gateway"),
-    evt_health_kernel_module_missing: (),
-    evt_health_kernel_module_restored: (),
-    evt_health_overheat: (),
-    evt_health_overheat_cleared: (),
-    evt_health_power_low: (),
-    evt_health_power_restored: (),
-    evt_health_resource_high: ("cpu", "ram", "disk"),
-    evt_health_resource_recovered: ("cpu", "ram", "disk"),
-    evt_health_startup_remarks: (),
-    evt_service_admin_access_changed: ("added", "replaced"),
-    evt_service_settings_refused: ("start", "edit", "fixed"),
-}
 
-
-def problem(kind: str, variant: str = "") -> str | None:
-    """Чем пара не из каталога: `kind` — имени события нет, `variant` — у имени нет такого
-    варианта; `None` — пара из каталога. Сигнал (`sig_*`) парой события не называется — для
-    него `kind`: его имя — константа этого файла, проверка выпуска — у очереди событий."""
-    variants = CATALOG.get(kind)
-    if variants is None:
-        return "kind"
-    if variant and variant not in variants:
-        return "variant"
-    return None
-
-
-def name(kind: str, variant: str = "") -> str:
-    """Запись пары для журнала и тестов: `kind` или `kind.variant`."""
-    return f"{kind}.{variant}" if variant else kind
-
-
-__all__ = ["AREAS", "CATALOG", "name", "problem"]
+__all__ = ["AREAS"]

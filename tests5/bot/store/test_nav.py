@@ -81,15 +81,6 @@ def test_pop_history_clears_it_and_keeps_the_live_menu(db):
     assert nav.live(db, Place(7)) == 11
 
 
-def test_set_live_does_not_touch_history_and_none_forgets(db):
-    nav.touch(db, Place(7), 10)
-    nav.set_live(db, Place(7), 42)
-    assert nav.live(db, Place(7)) == 42 and nav.touch(db, Place(7), 43) == 42
-    nav.set_live(db, Place(7), None)
-    assert nav.live(db, Place(7)) is None
-    assert nav.pop_history(db, Place(7)) == [10, 43]
-
-
 def test_live_menu_and_history_survive_reopening(tmp_path):
     d = open_store(tmp_path)
     nav.touch(d, Place(7), 10)

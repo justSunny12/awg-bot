@@ -1,4 +1,4 @@
-"""blocks.py — причины закрытия профиля и устройства словами, подписи кнопок блокировки, экраны ручной блокировки
+"""blocks.py — причины закрытия устройства словами, подписи кнопок блокировки, экраны ручной блокировки
 профиля и её снятия, всплывашки исхода.
 
 Причины приходят кодами агента (`blocks.Reason`); порядок слов — порядок таблицы, а не порядок кодов в ответе: строка
@@ -15,14 +15,6 @@ from awgbot.render.textfmt.base import _e
 SILENT: Final = "admin_silent"
 NOTIFIED: Final = "admin_notified"
 
-_PROFILE: Final = {
-    "expiry": "подписка истекла",
-    "traffic_profile": "исчерпан лимит трафика",
-    SILENT: "администратором · без уведомления",
-    "admin_notified": "администратором",
-    "user": "владельцем",
-    "paused": "на паузе",
-}
 _DEVICE: Final = {
     "expiry": "подписка истекла",
     "traffic_device": "исчерпан лимит устройства",
@@ -42,21 +34,12 @@ MANUAL_SHORT: Final = {SILENT: "🔕 Без уведомления", "admin_noti
 PAUSE_ON_BLOCK_LINE: Final = "Подписка встанет на паузу — дни паузы профиля не расходуются"
 
 
-def _words(table: dict[str, str], reasons: Iterable[str], for_admin: bool) -> list[str]:
+def device_reasons(reasons: Iterable[str], *, for_admin: bool) -> list[str]:
+    """Причины на устройстве словами, по порядку таблицы."""
     got = set(reasons)
     if not for_admin:
         got.discard(SILENT)
-    return [word for code, word in table.items() if code in got]
-
-
-def profile_reasons(reasons: Iterable[str], *, for_admin: bool) -> list[str]:
-    """Причины на профиле словами, по порядку таблицы."""
-    return _words(_PROFILE, reasons, for_admin)
-
-
-def device_reasons(reasons: Iterable[str], *, for_admin: bool) -> list[str]:
-    """Причины на устройстве словами, по порядку таблицы."""
-    return _words(_DEVICE, reasons, for_admin)
+    return [word for code, word in _DEVICE.items() if code in got]
 
 
 def pause_toggle(on: bool) -> str:
@@ -92,4 +75,4 @@ def one_lifted(reason: str) -> str:
 
 
 __all__ = ["BLOCK", "MANUAL_SHORT", "NOTIFIED", "PAUSE_ON_BLOCK_LINE", "SILENT", "UNBLOCK", "UNBLOCK_ALL", "UNBLOCK_PROFILE_ASK",
-           "block_profile_ask", "device_reasons", "one_lifted", "pause_toggle", "profile_blocked", "profile_reasons", "profile_unblocked"]
+           "block_profile_ask", "device_reasons", "one_lifted", "pause_toggle", "profile_blocked", "profile_unblocked"]

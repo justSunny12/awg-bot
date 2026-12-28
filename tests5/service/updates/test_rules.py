@@ -49,7 +49,7 @@ def test_the_server_serves_all_the_gateway_only_its_own_install():
     assert updates_api.SERVED["gateway"] == SELF, "набор попал в сборку шлюза или своя установка выпала"
 
 
-@pytest.mark.parametrize("op", sorted(READS - {"releases", "pick", "gate", "revert_ready"}))
+@pytest.mark.parametrize("op", sorted(READS - {"asset_url", "releases", "pick", "gate", "revert_ready"}))
 def test_reads_of_the_screen_are_for_the_admin_through_any_entry(rules, op):
     assert rules[op] == Rule(roles=ADMINS), f"updates.{op}: чтение открыто не только администратору"
 
@@ -65,7 +65,7 @@ def test_the_life_mark_is_set_by_the_interface_loop(rules):
     assert rules["alive"] == Rule(roles=ADAPTERS, via=CHAT)
 
 
-@pytest.mark.parametrize("op", ["releases", "pick", "gate", "apply", "commit", "revert", "revert_ready", "rolled_take"])
+@pytest.mark.parametrize("op", ["asset_url", "releases", "pick", "gate", "apply", "commit", "revert", "revert_ready", "rolled_take"])
 def test_the_steps_of_a_gateway_and_of_the_server_are_internal(rules, op):
     """Ступень, фиксация и откат — модулям своего процесса (`gw.upd`, такт набора); с провода — никому."""
     assert rules[op] == Rule(), f"updates.{op} открыта с провода"

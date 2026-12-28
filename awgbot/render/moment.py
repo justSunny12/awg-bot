@@ -16,13 +16,13 @@ from typing import Any
 STORE_TZ = timezone(timedelta(hours=3))          # пояс хранения — UTC+3, постоянный
 
 
-def parse_iso(s: str, tz: tzinfo, *, store: tzinfo = STORE_TZ) -> datetime:
+def parse_iso(s: str, tz: tzinfo) -> datetime:
     """ISO-строка из БД или линка (любое смещение) → aware-datetime в поясе
     показа tz. Наивные строки (без смещения, наследие) — как пояс хранения:
     так они и писались."""
     dt = datetime.fromisoformat(s)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=store)
+        dt = dt.replace(tzinfo=STORE_TZ)
     return dt.astimezone(tz)
 
 
@@ -47,11 +47,10 @@ def tz_tail(at: datetime, tz: tzinfo) -> str:
     return f" ({tz_label(at, tz)})"
 
 
-def fmt_clock_ui(dt: datetime, tz: tzinfo, *, seconds: bool = False, label: bool = True) -> str:
-    """Время без даты: «08:08 (UTC+5)», с секундами — всегда «08:08:14 (UTC+5)»
-    (строка «обновлено …»). Метка — этого момента."""
+def fmt_clock_ui(dt: datetime, tz: tzinfo) -> str:
+    """Время без даты: «08:08 (UTC+5)»; метка — этого момента."""
     dt = dt.astimezone(tz)
-    return dt.strftime("%H:%M:%S" if seconds else "%H:%M") + (tz_tail(dt, tz) if label else "")
+    return dt.strftime("%H:%M") + tz_tail(dt, tz)
 
 
 def fmt_date_ui(dt: datetime, tz: tzinfo, ref: datetime) -> str:

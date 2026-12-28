@@ -294,15 +294,6 @@ class GwFormerCB(CallbackData, prefix="gwf"):
     sign: str
 
 
-class GwMarkCB(CallbackData, prefix="gwm"):
-    """Назначение машины в слот шлюза: pick_list|pick|mark_yes
-    (из моих устройств), new_ask|new_yes (новая машина), remove_ask|remove_yes
-    («🛑 Не шлюз?» из карточки устройства). slot — номер слота; 0 — новый слот."""
-    action: str
-    device_id: int = 0
-    slot: int = 0
-
-
 class GwSlotCB(CallbackData, prefix="gws"):
     """Слоты шлюзов. action:
       list — список слотов; card — карточка слота; add — новый слот;

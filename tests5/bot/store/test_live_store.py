@@ -44,7 +44,7 @@ def test_records_are_capped_oldest_first_and_a_rebind_is_fresh(db):
         live.bind(db, f"fleet:{n}", 77, n + 1, AT)
         if n == 1:
             live.bind(db, "fleet:0", 77, 1, AT)                 # перепривязка — свежая
-    assert live.count(db) == live.CAP
+    assert sum(live.of(db, f"fleet:{n}", 77) is not None for n in range(live.CAP + 1)) == live.CAP
     assert live.of(db, "fleet:0", 77) == 1
     assert live.of(db, "fleet:1", 77) is None
 

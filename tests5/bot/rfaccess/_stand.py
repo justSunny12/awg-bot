@@ -50,7 +50,7 @@ GUEST_SUBJECT = Subject(profile=H, state="up", devices=[switch(31, False, held=T
 OFF = Subject(profile=P, state="off", devices=[], lent=[], on=0, total=0)
 DOMAINS = ["sber.ru", "ozon.ru", "gosuslugi.ru"]
 OWNER = Party(profile=P, name="Вася", bindings=[])
-ADDED = DomainsAdded(added=["sber.ru"], refused=[], over_limit=0, limit=100, routed_now=1, routed_later=0)
+ADDED = DomainsAdded(added=["sber.ru"], refused=[], over_limit=0, limit=100, routed_now=1)
 
 
 def _narrow(api: type, *names: str) -> type:
@@ -78,7 +78,7 @@ async def section(s: Stand, *, subject: Subject = SUBJECT, domains: list[str] | 
     users.answer("get", Profile(id=P, name="Вася", kind="owner", service=False, admin=False, state="active",
                                 participant=9, device_limit=5, created_at=AT))
     s.tg.on("editMessageText", ok(True))
-    nav.set_live(s.db, Place(UID), MID)              # нажимают живое меню
+    nav.touch(s.db, Place(UID), MID)              # нажимают живое меню
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()

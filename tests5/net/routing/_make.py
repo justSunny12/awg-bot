@@ -206,7 +206,7 @@ class RouteHost:
         return Probe(ok=ok, ms=self.ms if ok else None)
 
     def _facts(self, link: str | None, subnets: tuple[str, ...]) -> Facts:
-        return Facts(ip=True, dnsmasq=True, dnsmasq_version="2.90", nftset=True, resolver_unit=True,
+        return Facts(ip=True, dnsmasq=True, nftset=True, resolver_unit=True,
                      link=None if link is None else True,
                      subnets=tuple(SubnetRoute(present=True, dev=MAIN, via=None, text="") for _ in subnets))
 

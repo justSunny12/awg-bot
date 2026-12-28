@@ -25,7 +25,7 @@ async def _says(h, text: str) -> int:
 
 async def test_a_text_for_a_prompt_without_its_dialog_leaves_the_chat_and_is_answered(sockdir):  # noqa: F811
     async with stand(sockdir) as h:
-        nav.set_live(h.s.db, Place(UID), 4100)
+        nav.touch(h.s.db, Place(UID), 4100)
         content.add(h.s.db, Place(UID), 4100)
         mid = await _says(h, "DUMMY phrase of the copies")
         assert _deleted(h, mid), "секрет остался в истории чата"
@@ -36,7 +36,7 @@ async def test_a_text_for_a_prompt_without_its_dialog_leaves_the_chat_and_is_ans
 
 async def test_a_text_without_a_prompt_is_not_touched(sockdir):  # noqa: F811
     async with stand(sockdir) as h:
-        nav.set_live(h.s.db, Place(UID), 4100)
+        nav.touch(h.s.db, Place(UID), 4100)
         sent = len(h.s.tg.sent)
         mid = await _says(h, "привет")
         assert not _deleted(h, mid) and len(h.s.tg.sent) == sent

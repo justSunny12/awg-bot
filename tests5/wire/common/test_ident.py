@@ -15,19 +15,13 @@ B = {"p": "telegram", "s": "100000002"}
 
 
 def test_constants():
-    assert (ident.PROVIDER, ident.MAX, ident.PRINT_LEN, ident.SUBJECT_MAX, ident.HANDLE_MAX) == \
-        ("telegram", 4, 16, 20, 32)
+    assert (ident.PROVIDER, ident.MAX, ident.PRINT_LEN) == ("telegram", 4, 16)
 
 
 def test_a_good_descriptor_comes_back_in_order():
     assert ident.check_descriptor([A, B]) == [A, B]
     assert ident.check_descriptor([B, A]) == [B, A], "порядок важен: первая привязка — основная"
     assert ident.check_descriptor([]) == [], "пустой — без привязок"
-
-
-def test_subjects_in_order():
-    assert ident.subjects([A, B]) == ["100000001", "100000002"]
-    assert ident.subjects([]) == []
 
 
 @pytest.mark.parametrize("raw,why", [

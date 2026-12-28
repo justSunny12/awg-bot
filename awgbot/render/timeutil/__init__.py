@@ -6,6 +6,6 @@ timeutil/ — остаток срока и возраст словами из г
 """
 from __future__ import annotations
 
-from .fmt import _plural_ru, age_ago, age_short, brief_units, ceil_days, fmt_remaining_short, left_brief
+from .fmt import _plural_ru, age_short, brief_units, ceil_days, fmt_remaining_short, left_brief
 
-__all__ = ["_plural_ru", "age_ago", "age_short", "brief_units", "ceil_days", "fmt_remaining_short", "left_brief"]
+__all__ = ["_plural_ru", "age_short", "brief_units", "ceil_days", "fmt_remaining_short", "left_brief"]

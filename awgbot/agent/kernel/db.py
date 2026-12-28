@@ -159,16 +159,13 @@ class Kernel:
         with self._hooks_lock:
             self._hooks.append(fn)
 
-    def rehook(self, conn: sqlite3.Connection | None = None) -> None:
-        """Схема готова: обращения `on_connect`, ответившие «рано», — заново на это соединение, а
+    def rehook(self) -> None:
+        """Схема готова: обращения `on_connect`, ответившие «рано», — заново на соединение этого потока, а
         соединения других потоков получат их при следующем запросе. До этого слова «рано» не
         повторяется: иначе постановка шла бы на каждом запросе к базе без схемы."""
         self._rehooks += 1
         self._local.done = -1
-        if conn is None:
-            self.conn()
-        else:
-            self._hook(conn)
+        self.conn()
 
     def close(self) -> None:
         """Закрыть соединение этого потока и отпустить соединения остальных. Соединение пула,

@@ -26,6 +26,7 @@ from awgbot.render import issue as words
 from awgbot.render.textfmt.atoms import toast_cap
 from tests5.bot._agent import sockdir  # noqa: F401 — фикстура
 from tests5.bot._entry import WHEN, entry
+from tests5.bot._msgs import recorded
 from tests5.bot.devices._gen import CONF, UID, VPN, device, me, press, section, sent
 from tests5.kit.tg import bad
 
@@ -104,7 +105,7 @@ def _at(s, mid: int) -> list[int]:
 async def test_the_previous_live_menu_goes_dim_after_the_content_is_sent(sockdir):
     async with entry(sockdir, me()) as s:
         dp, _ = await section(s, [device(PHONE)])
-        await s.db.run(nav.set_live, Place(UID), PREV)
+        await s.db.run(nav.touch, Place(UID), PREV)
         await press(s, dp, f"d:gen_link:{PHONE}")
         sends = [i for i, m in enumerate(s.tg.sent) if m.__api_method__ == "sendMessage"]
         assert _at(s, PREV) and min(_at(s, PREV)) > sends[0]
@@ -115,7 +116,7 @@ async def test_a_failed_send_leaves_the_previous_live_menu_with_its_buttons(sock
     async with entry(sockdir, me()) as s:
         dp, _ = await section(s, [device(PHONE)])
         s.tg.reset("sendMessage").on("sendMessage", bad("Bad Request: DUMMY"))
-        await s.db.run(nav.set_live, Place(UID), PREV)
+        await s.db.run(nav.touch, Place(UID), PREV)
         with contextlib.suppress(TelegramBadRequest):
             await press(s, dp, f"d:gen_link:{PHONE}")
         assert "sendMessage" in s.tg.names()
@@ -133,6 +134,6 @@ async def test_the_secret_is_neither_in_the_bot_records_nor_in_its_log(sockdir, 
             await dp.feed_update(s.bot, s.presses(UID, f"d:gen_file:{PHONE}", mid=501))
         assert ("sendMessage" in s.tg.names()) is (refuse is None)
         assert ("sendDocument" in s.tg.names()) is (refuse is None)
-        assert [r for r in await s.db.run(records.all, UID) if VPN in r.html or "PrivateKey" in r.html] == []
+        assert [h for h in recorded(s.db) if VPN in h or "PrivateKey" in h] == []
         assert await s.db.run(records.get, UID, 900) is None
         assert VPN not in caplog.text and CONF not in caplog.text and "PrivateKey" not in caplog.text

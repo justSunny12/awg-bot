@@ -2,7 +2,8 @@
 
 Кнопки под сообщениями прежней сборки остаются в чатах после обновления: их данные
 разбираются своим классом и упаковываются обратно байт в байт. Снимок строк —
-`fixtures/callbacks-420.txt` (цели кнопок эталонов экранов тега, без классов резерва).
+`fixtures/callbacks-420.txt` (цели кнопок эталонов экранов тега, без классов резерва). Кнопки мастера назначения
+шлюза (`gwm:`) своего класса не имеют: их нажатие — устаревшее (`gateways/test_join.py`).
 """
 from __future__ import annotations
 
@@ -41,7 +42,6 @@ SCHEMA: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "RoutingCB": ("rt", ":", ("action", "ref", "idx", "tag")),
     "BroadcastCB": ("bc", ":", ("action", "ref")),
     "GwJoinCB": ("gwj", ":", ("action", "slot", "jid")),
-    "GwMarkCB": ("gwm", ":", ("action", "device_id", "slot")),
     "GwSlotCB": ("gws", ":", ("action", "slot", "val")),
     "PageCB": ("pg", "|", ("screen", "ref", "page", "back")),
     "ListCB": ("ls", ":", ("kind", "ref", "key", "new")),
@@ -58,7 +58,7 @@ def _classes() -> dict[str, type[CallbackData]]:
 
 
 def _lines() -> list[str]:
-    return [ln for ln in FIXTURE.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith(("#", "gw:"))]
+    return [ln for ln in FIXTURE.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith(("#", "gw:", "gwm:"))]
 
 
 def _by_prefix() -> dict[str, type[CallbackData]]:
@@ -70,7 +70,7 @@ def test_the_classes_are_those_of_the_release_without_the_reserve():
     for name, cls in _classes().items():
         prefix, sep, fields = {**SCHEMA, **ADDED}[name]
         assert (cls.__prefix__, cls.__separator__, tuple(cls.model_fields)) == (prefix, sep, fields), name
-    assert not {"rsv", "pa"} & set(_by_prefix())
+    assert not {"rsv", "pa", "gwm"} & set(_by_prefix())
 
 
 def test_prefixes_are_unique():

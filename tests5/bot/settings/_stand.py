@@ -72,7 +72,7 @@ TABLE = HostTable(present=True, current=True, in_file=True, nat=True, admins=[Ad
 PORT = PortFact(table=Port(22), sshd="listening", listening=[Port(22)], why=None, drift=False)
 OWNER = SshdOwner(kind="none", port=Port(22), files=[], effective=[Port(22)])
 # доступ через шлюзы: числа автомата по умолчаниям ключей, два источника общих списков, списки ещё не качались
-MONITOR = Monitor(probe=30, window=10, need=5, auto=True, min_interval=600, standby_probe=300, idle_probe=300)
+MONITOR = Monitor(probe=30, window=10, need=5, auto=True, min_interval=600, idle_probe=300)
 FEEDS = ("https://lists.example.org/a.lst", "https://lists.example.org/b.lst")
 NO_LISTS = Lists(count=0, updated_at=None, sources=[Source(url=u, count=0, bad=None) for u in FEEDS])
 # доступ через шлюзы развёрнут и работает на двух шлюзах: корень «🛰 Шлюзы» показывает все свои строки и тумблеры
@@ -113,8 +113,7 @@ ANSWERS: dict[str, dict[str, Any]] = {
     "slots": {"rekey_slots": [], "old_uplink": [], "list": GATEWAYS, "joins": [], "links": [],
               "peer_nets": PeerNets(state="few", slots=[])},
     "routing": {"engine": ROUTING, "active": Active(slot=1, switched_at=None, hold=None), "enabled_put": ROUTING,
-                "slots": [SlotHealth(slot=n, standing="alive", verdict="ok", bad_for=0, down_since=None, up_streak=9,
-                                     stable=True) for n in (1, 2)],
+                "slots": [SlotHealth(slot=n, standing="alive", verdict="ok", bad_for=0, down_since=None, up_streak=9) for n in (1, 2)],
                 "monitor": MONITOR, "lists": NO_LISTS, "grants": []},
     "health": {"awg_module": AwgModule("3.1", "s")},
     "traffic": {"bonus": Bonus("gb", gb=100), "poll_now": None},

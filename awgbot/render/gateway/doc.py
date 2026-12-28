@@ -142,9 +142,9 @@ def uplink_refused(error: object) -> str:
     return _uplink_refused_words(html.escape(str(error or "ошибка"), quote=False))
 
 
-def uplink_revert_failed(back_why: object, error: object = "") -> str:
+def uplink_revert_failed(back_why: object) -> str:
     """Пояснение итога: причина — текст системы как есть."""
-    return _uplink_revert_failed_words(html.escape(str(back_why or error or "ошибка"), quote=False))
+    return _uplink_revert_failed_words(html.escape(str(back_why or "ошибка"), quote=False))
 
 
 

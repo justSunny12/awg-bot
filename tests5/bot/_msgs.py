@@ -13,11 +13,11 @@ from typing import Any, TypeVar
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from awgbot.bot.keyboards.common import append_hide_row, hide_only
+from awgbot.bot.keyboards.common import hide_only
 from awgbot.bot.lists import msgs
 from awgbot.bot.lists.msgs import heal, scan
 from awgbot.bot.place import Place
-from awgbot.bot.store import meta, open_store, snaps
+from awgbot.bot.store import Db, meta, open_store, snaps
 from awgbot.bot.store import msgs as records
 from awgbot.bot.tg import pace as tg_pace
 from awgbot.bot.tg import rich
@@ -31,9 +31,9 @@ UTC3 = timezone(timedelta(hours=3))
 T0 = datetime(2026, 10, 27, 14, 5, tzinfo=UTC3)
 USERNAME = "awgtest_bot"
 MENU = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="👥 Пользователи", callback_data="m:users")]])
-EXTEND = append_hide_row(InlineKeyboardMarkup(inline_keyboard=[[
-    InlineKeyboardButton(text="⏱ Продлить", callback_data="ext:take:5")]]))
 HIDE = hide_only()
+EXTEND = InlineKeyboardMarkup(inline_keyboard=[
+    [InlineKeyboardButton(text="⏱ Продлить", callback_data="ext:take:5")], *HIDE.inline_keyboard])
 T = TypeVar("T")
 
 
@@ -181,6 +181,12 @@ class Rig:
 
     def close(self) -> None:
         self.db.close()
+
+
+def recorded(db: Db) -> list[str]:
+    """HTML каждой записи учёта, какого бы чата она ни была: пусто — записей нет."""
+    with db.read() as cur:
+        return [str(r[0]) for r in cur.execute("SELECT html FROM ui_msg ORDER BY chat_id, message_id")]
 
 
 def kb_json(markup: InlineKeyboardMarkup) -> str:

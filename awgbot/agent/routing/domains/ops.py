@@ -95,8 +95,7 @@ def add(c: Core, profile: ProfileId, entries: list[Entry]) -> DomainsAdded:
     if added:
         sync.reconcile(c)
         routed = preseed(c, added)
-    return DomainsAdded(added=list(added), refused=refused, over_limit=over, limit=limit, routed_now=routed,
-                        routed_later=len(added) - routed)
+    return DomainsAdded(added=list(added), refused=refused, over_limit=over, limit=limit, routed_now=routed)
 
 
 def remove(c: Core, profile: ProfileId, domain: Domain) -> bool:

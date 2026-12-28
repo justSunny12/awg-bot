@@ -173,7 +173,7 @@ def _yes(slot: int, val: str = kb.FROM_LIST):
 
 def _health(slot: int, standing: str, bad_for: int = 0) -> SlotHealth:
     return SlotHealth(slot=slot, standing=standing, verdict="down" if standing == "dead" else None, bad_for=bad_for,
-                      down_since=None, up_streak=0, stable=False)
+                      down_since=None, up_streak=0)
 
 
 VEGA_NAME, ORION_NAME = terms.name(VEGA.id, VEGA.name, VEGA.label), terms.name(ORION.id, ORION.name)

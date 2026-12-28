@@ -18,13 +18,13 @@ from awgbot.common import timeouts
 
 OPS = ops_of(slots_api.Api, "slots")
 
-READS_ADMIN = ("list", "get", "can_add", "by_device", "links", "link", "rekey_state", "rekey_slots", "channels",
-               "channel", "cfg", "drift", "lan", "lan_space", "peers", "peer_nets", "smb", "smb_tunnel", "own_lists",
+READS_ADMIN = ("list", "get", "can_add", "links", "link", "rekey_state", "rekey_slots", "channels",
+               "channel", "cfg", "drift", "lan", "lan_space", "peers", "peer_nets", "smb", "smb_tunnel",
                "keep", "joins", "join", "join_command", "join_peek", "candidates",
                "old_uplink")
 ACTS_ADMIN = ("label", "remove", "ping", "rekey", "rekey_cancel", "lan_nets", "lan_mode",
               "join_issue", "join_code", "join_cancel")
-INTERNAL = ("base_link", "base_link_put", "device_put", "link_state", "snapshot", "channel_alive", "channel_touch", "say", "relay", "lan_twins",
+INTERNAL = ("by_device", "own_lists", "base_link", "base_link_put", "device_put", "link_state", "snapshot", "channel_alive", "channel_touch", "say", "relay", "lan_twins",
             "feeds_put", "feeds", "smb_sync", "keep_block", "keep_device_moved", "fw_links", "channel_ports",
             "trusted_addresses")
 SCRIPT = ("remove", "rekey", "rekey_cancel", "lan_nets", "lan_mode", "smb_sync", "join_issue",

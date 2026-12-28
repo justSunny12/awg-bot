@@ -1,20 +1,18 @@
 """Кнопки, ряды и клавиатуры каркаса.
 
 Свойства, на которые опираются экраны: кортеж — кнопка с данными, красная — флагом, ссылка и
-копирование — только через `btn`; `None` и пустые ряды выпадают; подтверждение — отмена первой;
-«скрыть» дописывается последним рядом и не трогает чужие ряды.
+копирование — только через `btn`; `None` и пустые ряды выпадают; «скрыть» — своими словами и данными.
 
-Цена ошибки: разрушительное действие оказывается первой кнопкой под пальцем; у уведомления пропадает
-способ его убрать; условная кнопка оставляет пустой ряд.
+Цена ошибки: у уведомления пропадает способ его убрать; условная кнопка оставляет пустой ряд.
 """
 from __future__ import annotations
 
 import pytest
-from aiogram.types import InlineKeyboardButton, ReplyKeyboardRemove
+from aiogram.types import InlineKeyboardButton
 
-from awgbot.bot import keyboards as kb
 from awgbot.bot import ui
 from awgbot.bot.callbacks import HideCB, Menu
+from awgbot.bot.keyboards import common as kb
 from awgbot.render import chat
 
 
@@ -54,36 +52,15 @@ def test_rows_take_rows_as_they_are_and_drop_gaps():
 
 def test_tails_take_labels_from_render():
     assert ui.back("x") == (chat.BACK, "x")
-    assert ui.to_menu("m:main") == (chat.TO_MENU, "m:main")
     assert ui.back("x", "other") == ("other", "x")
 
 
-def test_confirm_puts_cancel_first_and_danger_on_the_action():
-    m = kb.confirm("back", "do it", "go")
-    (row,) = m.inline_keyboard
-    assert [(b.text, b.callback_data, b.style) for b in row] == [
-        (chat.CONFIRM_CANCEL, "back", None), ("do it", "go", "danger")]
-    (safe,) = kb.confirm("back", "do it", "go", danger=False).inline_keyboard
-    assert safe[1].style is None
+def test_the_hide_keyboard_is_one_button_of_the_frame():
+    (row,) = kb.hide_only().inline_keyboard
+    assert [(b.text, b.callback_data) for b in row] == [(chat.HIDE, HideCB().pack())]
 
 
-def test_hide_row_is_appended_last_and_keeps_rows():
-    base = ui.rows([("a", "1"), ("b", "2")], ("c", "3"))
-    m = kb.append_hide_row(base)
-    assert m.inline_keyboard[:2] == base.inline_keyboard
-    (hide,) = m.inline_keyboard[-1]
-    assert (hide.text, hide.callback_data) == (chat.HIDE, HideCB().pack())
-    assert len(m.inline_keyboard) == 3
-    assert kb.hide_only().inline_keyboard == [[hide]]
-
-
-def test_menu_and_reply_hide():
-    (row,) = kb.to_menu().inline_keyboard
-    assert (row[0].text, row[0].callback_data) == (chat.TO_MENU, Menu(action="main").pack())
-    assert isinstance(kb.reply_hide(), ReplyKeyboardRemove)
-
-
-@pytest.mark.parametrize("name", ["BACK", "TO_MENU", "CANCEL", "CONFIRM_CANCEL", "HIDE"])
+@pytest.mark.parametrize("name", ["BACK", "TO_MENU", "CANCEL", "HIDE"])
 def test_labels_fit_a_row_of_two(name):
     """Подпись каркаса встаёт в ряд из двух кнопок, не обрезаясь у узкого экрана."""
     assert len(getattr(chat, name)) <= 18

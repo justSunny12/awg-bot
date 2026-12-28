@@ -169,8 +169,8 @@ class Scene:
     unit_restarts: int | None = 0                               # `NRestarts` юнита (`None` — systemd не назвал)
     state: GwState = field(default_factory=lambda: GwState(
         installed=True, applied=True, mark="confirmed", gateway_pubkey=UPLINK_PUB,  # type: ignore[arg-type]
-        uplink="unchanged", uplink_if=UPLINK_IF, link_up=True, lan_mode=True, lan_if=LAN_IF,
-        lan_addr=LAN_ADDR, lan_fail="", ssh_port=22, ssh_filter=False, ssh_allow_count=0, router=ROUTER))
+        uplink="unchanged", uplink_if=UPLINK_IF, lan_mode=True, lan_if=LAN_IF,
+        lan_addr=LAN_ADDR, lan_fail="", ssh_port=22, ssh_filter=False, router=ROUTER))
     env: GwEnv = field(default_factory=lambda: GwEnv(
         client_subnet=CLIENT, link_if=LINK_IF, admin_ips=(ADMIN,), lan_mode=True,  # type: ignore[arg-type]
         lan_subnets=(LAN,), resolver=ROUTER, peer_lan_nets=(PEER_LAN,), link_channel_port=CHANNEL_PORT,

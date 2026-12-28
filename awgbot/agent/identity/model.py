@@ -51,11 +51,6 @@ def purpose_of(code: object) -> Purpose | None:
     return next((purpose for purpose, letter in PREFIX.items() if letter == code[0]), None)
 
 
-def admin_shaped(text: object) -> bool:
-    """Текст сообщения — код администратора по форме (пробелы по краям не в счёт)."""
-    return purpose_of(str(text or "").strip()) == "admin"
-
-
 ADMIN_FIRST_CODE_S: Final = 86400                        # срок кода «первый»: выданный установщиком можно ввести в течение суток
 ADMIN_CODE_S: Final = 600                                # срок кодов «добавить» и «заменить»
 ADMIN_MISS_MAX: Final = 5                                # неверных кодов администратора на актора
@@ -132,4 +127,4 @@ TOO_MANY: Final = "too_many"
 __all__ = ["ADMIN_CODE_S", "ADMIN_FIRST_CODE_S", "ADMIN_MISS_MAX", "ADMIN_MISS_WINDOW_S", "Adapter", "AdminChange", "AdminMode", "Binding",
            "BindingRef", "Bindings", "CHAT", "CODE_ALPHABET", "CODE_BODY", "Claimed", "Code", "Denied", "Failed",
            "Handle", "Issued", "Label", "PREFIX", "Participant", "Provider", "Purpose", "Role", "SEEN_REFRESH_S",
-           "StaleLimit", "Subject", "TELEGRAM_MAX", "TargetId", "TargetPurpose", "admin_shaped", "purpose_of"]
+           "StaleLimit", "Subject", "TELEGRAM_MAX", "TargetId", "TargetPurpose", "purpose_of"]

@@ -31,18 +31,6 @@ def age_short(seconds: Any) -> str:
     return f"{d} дн {h} ч" if h else f"{d} дн"
 
 
-def age_ago(seconds: Any) -> str:
-    """«40 с назад» / «12 мин назад» / «3 ч назад» / «2 дн назад» — age_short
-    с «назад»; меньше секунды — «только что», None — пусто (возраст
-    неизвестен)."""
-    if seconds is None:
-        return ""
-    v = int(seconds)
-    if v < 1:
-        return "только что"
-    return age_short(v) + " назад"
-
-
 def _plural_ru(n: int, forms: tuple[str, str, str]) -> str:
     """Русские склонения: forms=(1, 2-4, 5+). Напр. ('день','дня','дней')."""
     return _plural(n, forms[0], forms[1], forms[2])

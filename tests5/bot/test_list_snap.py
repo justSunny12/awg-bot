@@ -10,7 +10,6 @@
 """
 from __future__ import annotations
 
-import html
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -81,9 +80,8 @@ def test_the_tail_row_says_what_the_source_left_out(db):
     assert isinstance(noted, snaps.Snap) and noted.rows[-1] == words.snap_tail(1, 1, False, "NOTE")
 
 
-def test_rows_of_are_escaped_code_rows_and_keep_rows_writes_only_what_did_not_fit(db):
-    assert snapshot.rows_of(["a<b>&", 5]) == [f"<code>{html.escape('a<b>&')}</code>", "<code>5</code>"]
-    rows = snapshot.rows_of(["192.0.2.1", "192.0.2.2"])
+def test_keep_rows_writes_only_what_did_not_fit(db):
+    rows = ["<code>192.0.2.1</code>", "<code>192.0.2.2</code>"]
     assert snapshot.keep_rows(db, "alpha_bot", CH, "T", rows, BACK, 2, now=NOW, tz=UTC3) == ""
     assert count(db) == 0
     assert key_of(snapshot.keep_rows(db, "alpha_bot", CH, "T", rows, BACK, 1, now=NOW, tz=UTC3))

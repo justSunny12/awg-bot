@@ -297,11 +297,6 @@ def parse(sender: Side, raw: Mapping[str, Json]) -> Message:
     return Message(kind=cast(Kind, kind), body=out)
 
 
-def kinds(sender: Side) -> tuple[Kind, ...]:
-    """Виды, которые шлёт сторона, — для эталона и для счёта незнакомых слов."""
-    return tuple(k for k, w in WORDS.items() if w.side == sender)
-
-
 def family(kind: Kind) -> Family:
     return WORDS[kind].family
 

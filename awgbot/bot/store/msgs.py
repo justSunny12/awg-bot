@@ -79,11 +79,6 @@ def kb_keeps(kb: str | None) -> bool:
     return any(str(b.get("callback_data") or "") == KEEP_CB for b in _buttons(kb))
 
 
-def kb_has_action(kb: str | None) -> bool:
-    """В клавиатуре есть кнопки кроме «Скрыть» (живое меню, «⏱ Продлить» и т. п.)."""
-    return any(str(b.get("callback_data") or "") not in HIDES for b in _buttons(kb))
-
-
 def _row(r: tuple[Any, ...]) -> Msg:
     try:
         keys = json.loads(r[4])
@@ -112,12 +107,6 @@ def _all(cur: sqlite3.Cursor, chat: int | None) -> list[Msg]:
         rows = cur.execute(f"SELECT {_COLS} FROM ui_msg WHERE chat_id = ? ORDER BY message_id",
                            (int(chat),)).fetchall()
     return [_row(r) for r in rows]
-
-
-def all(db: Db, chat: int | None = None) -> list[Msg]:    # noqa: A001 — имя операции хранилища
-    """Записи — все (такт) или одного чата (правка в действии)."""
-    with db.read() as cur:
-        return _all(cur, chat)
 
 
 def _put(cur: sqlite3.Cursor, chat: int, mid: int, sent: str, html: str, kb: str | None, keys: Iterable[str],

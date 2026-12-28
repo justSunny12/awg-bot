@@ -38,7 +38,7 @@ ASK, YES = GwSlotCB(action="remove_ask", slot=2), GwSlotCB(action="remove_yes", 
 NET = "192.168.1.0/24"
 HOST_DOWN = ("unavailable", {"via": "core", "code": "unavailable"})
 LAN = Lan(slot=2, nets=[], twins=[], addr=None, space=Space(problem=None, table_error="", issues=[]), resolver=None,
-          peer_nets=[], peer_links=[], lists=Delivery(state="none", why=None, at=None), peer_ack=None)
+          peer_nets=[], lists=Delivery(state="none", why=None, at=None), peer_ack=None)
 DEVICE = Device(id=12, profile=1, holder=None, name="Вега", address="192.0.2.12", iface="awg0", keyed=True, gateway=True,
                 foreign=False, handover=False, pair=None, twin_of=None, visible=True, created_at="2026-09-15T12:00:00+05:00")
 SERVED = {"slots": (slots_api.Api, ("lan", "label", "lan_nets", "peers", "lan_space", "remove")),

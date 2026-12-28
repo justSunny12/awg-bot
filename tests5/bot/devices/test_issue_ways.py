@@ -136,7 +136,7 @@ async def test_without_an_exit_the_content_is_bare_not_the_live_menu_and_the_sec
     probe[0][0] = _way(finisher=None)
     async with entry(sockdir, person()) as s:
         dp, _ = await section(s, [device(3)])
-        nav.set_live(s.db, HERE, 77)
+        nav.touch(s.db, HERE, 77)
         await press(s, dp, "one:3")
         (message,) = sent(s, "sendMessage")
         assert message.text == f"<code>{VPN}</code>\n\n{issue_words.finish_link('Phone')}" and message.reply_markup is None

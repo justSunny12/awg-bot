@@ -79,12 +79,6 @@ def take(qid: str) -> bool:
     return True
 
 
-def spent(qid: str) -> bool:
-    """Ответ на нажатие уже взят или ушёл."""
-    got = _presses.get(qid)
-    return got is not None and got.state != OPEN
-
-
 def _send(qid: str) -> bool:
     got = _presses.get(qid)
     if got is None:
@@ -170,4 +164,4 @@ def guard(session: BaseSession) -> None:
         session.middleware(Guard())
 
 
-__all__ = ["CHATS_CAP", "Guard", "QUIET", "arrived", "guard", "late", "latest", "outcome", "say", "spent", "take", "track"]
+__all__ = ["CHATS_CAP", "Guard", "QUIET", "arrived", "guard", "late", "latest", "outcome", "say", "take", "track"]

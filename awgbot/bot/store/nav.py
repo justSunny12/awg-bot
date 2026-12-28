@@ -64,15 +64,6 @@ def touch(db: Db, place: Place, message: int) -> int | None:
     return prev
 
 
-def set_live(db: Db, place: Place, message: int | None) -> None:
-    """Назначить живое меню, не трогая историю; None — живого меню у чата больше нет."""
-    with db.tx() as cur:
-        if message is None:
-            clear(cur, place.chat)
-        else:
-            point(cur, place.chat, message)
-
-
 def forget(db: Db, place: Place, deleted: Iterable[int]) -> None:
     """Живое меню среди удалённых `deleted` — указатель прочь; иначе — без записи. Чтение и снятие — одной
     транзакцией: указатель, ставший другим между ними, не снимается."""

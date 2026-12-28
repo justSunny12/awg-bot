@@ -173,7 +173,6 @@ def test_facts_name_the_binding_as_the_host_sees_it(core_system, core_as, ip):
     ip.route("10.8.1.0/24", "awg0", scope="link", protocol="kernel")
     got = core_as("agent").call("route.facts", link="awggw1", subnets=("10.8.1.0/24", "10.8.2.0/24"))
     assert (got.ip, got.dnsmasq, got.nftset, got.resolver_unit, got.link) == (True, True, True, True, True), got
-    assert "2.90" in got.dnsmasq_version
     assert [s.present for s in got.subnets] == [True, False], got.subnets
     assert got.subnets[0].dev == "awg0" and isinstance(got.subnets[1], SubnetRoute)
 

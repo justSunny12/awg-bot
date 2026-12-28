@@ -59,14 +59,12 @@ class Template:
     variant: str
     role: str
     fn: TemplateFn
-    plain_fn: TemplateFn | None = None
 
     def marked(self, fields: Mapping[str, object], tz: tzinfo) -> str:
         return self.fn(Shown(self.kind, self.variant, self.role, fields, tz))
 
     def plain(self, fields: Mapping[str, object], tz: tzinfo) -> str:
-        shown = Shown(self.kind, self.variant, self.role, fields, tz)
-        return self.plain_fn(shown) if self.plain_fn is not None else plain(self.fn(shown))
+        return plain(self.marked(fields, tz))
 
 
 _REGISTRY: dict[tuple[str, str, str], Template] = {}
@@ -80,8 +78,7 @@ class TemplateError(ValueError):
     """Шаблон назван не по каталогу или дважды."""
 
 
-def template(kind: str, *, variants: Iterable[str] | None = None, roles: Iterable[str] | None = None,
-             plain_fn: TemplateFn | None = None) -> Callable[[TemplateFn], TemplateFn]:
+def template(kind: str, *, variants: Iterable[str] | None = None, roles: Iterable[str] | None = None) -> Callable[[TemplateFn], TemplateFn]:
     """Назвать функцию шаблоном события `kind`: для вариантов `variants` (не названы — для всех
     вариантов записи; у события без вариантов — для него самого) и ролей `roles` (не названы —
     для всех адресатов варианта по каталогу). Тройка вне каталога и тройка, названная дважды, —
@@ -101,7 +98,7 @@ def template(kind: str, *, variants: Iterable[str] | None = None, roles: Iterabl
                 key = (kind, variant, role)
                 if key in _REGISTRY and key not in _stale:
                     raise TemplateError(f"шаблон тройки {key} назван дважды")
-                _REGISTRY[key] = Template(kind, variant, role, fn, plain_fn)
+                _REGISTRY[key] = Template(kind, variant, role, fn)
         return fn
     return register
 

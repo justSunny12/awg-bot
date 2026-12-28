@@ -273,7 +273,7 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
         raise _bad(kind, "variant", "нужна таблица уточнений по вариантам")
     resolved: dict[str, Resolved] = {"": base}
     for variant in variants:
-        resolved[variant] = _variant(kind, raw, base, variant, overrides.get(variant, {}), live_text)
+        resolved[variant] = _variant(kind, base, variant, overrides.get(variant, {}), live_text)
     stray = set(overrides) - set(variants)
     if stray:
         raise _bad(kind, f"variant.{sorted(stray)[0]}", "уточнение варианта, которого нет в перечне")
@@ -301,8 +301,7 @@ def _record(kind: str, raw: Mapping[str, Any]) -> Record:
     return Record(kind=kind, owner=owner, variants=variants, _resolved=resolved, _sample=dict(sample))
 
 
-def _variant(kind: str, raw: Mapping[str, Any], base: Resolved, variant: str, over: object,
-             live_text: str) -> Resolved:
+def _variant(kind: str, base: Resolved, variant: str, over: object, live_text: str) -> Resolved:
     where = f"variant.{variant}"
     if not isinstance(over, Mapping):
         raise _bad(kind, where, "нужна таблица")

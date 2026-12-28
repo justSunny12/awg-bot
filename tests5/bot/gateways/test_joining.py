@@ -354,7 +354,7 @@ async def test_the_message_of_the_join_takes_the_prompt_of_the_menu_away(sockdir
         held["join"] = join
         ctx = h.dp.fsm.get_context(bot=h.s.bot, chat_id=UID, user_id=UID)
         await ctx.update_data(ctx_kind=kb.LIST_KIND, ctx_ref=0)
-        nav.set_live(h.s.db, Place(UID), 4100)
+        nav.touch(h.s.db, Place(UID), 4100)
         content.add(h.s.db, Place(UID), 4100)
         await h.press(GwJoinCB(action=action, slot=2, jid=JID), mid=NOTE_MID)
         assert "probe-list" in _on(h, 4100)[-1] and not content.asked(h.s.db, Place(UID), 4100)

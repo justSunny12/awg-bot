@@ -56,9 +56,8 @@ def test_take_knows_exactly_the_form_names():
 
 
 def test_kinds_by_side_split_the_dictionary():
-    gw, srv = set(kinds.kinds("gateway")), set(kinds.kinds("server"))
-    assert gw | srv == set(kinds.WORDS) and not gw & srv
-    assert gw == {k for k, w in kinds.WORDS.items() if w.side == "gateway"}
+    gw, srv = ({k for k, w in kinds.WORDS.items() if w.side == side} for side in ("gateway", "server"))
+    assert gw | srv == set(kinds.WORDS)
     assert {"hello", "snap", "delta", "cfg_ack"} <= gw
     assert {"role", "need_release", "cfg", "join_eph", "join_refused"} <= srv
 

@@ -59,7 +59,7 @@ class Routing:
         verdict: Verdict | None = next((v for v in _VERDICTS if v == got), None)
         return SlotHealth(slot=SlotId(g.slot), standing=standing, verdict=verdict,
                           bad_for=Seconds(window.bad_ticks(c, g) * c.probe_seconds()),
-                          down_since=_moment(row.down_since), up_streak=row.up, stable=row.up >= UP_STREAK)
+                          down_since=_moment(row.down_since), up_streak=row.up)
 
     def _pick(self, slot: SlotId) -> tuple[Cand, list[Cand]]:
         rows, found = self._rows()

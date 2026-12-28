@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from awgbot.bot.inputs import DAYS_MAX, DEVICES_MAX, TRAFFIC_GB_MAX, parse_uint
+from awgbot.bot.inputs import DEVICES_MAX, TRAFFIC_GB_MAX, parse_uint
 
 
 @pytest.mark.parametrize("raw", ["²", "⑤", "٣", "۵", "1٢", "-1", "+1", "1.5", "1 2", "", None, "abc", "1234567890",
@@ -31,4 +31,4 @@ def test_the_ceiling_of_places_is_the_contract_one():
     assert DEVICES_MAX == 10000
     assert parse_uint(str(DEVICES_MAX), hi=DEVICES_MAX) == DEVICES_MAX
     assert parse_uint(str(DEVICES_MAX + 1), hi=DEVICES_MAX) is None
-    assert TRAFFIC_GB_MAX == 1_000_000 and DAYS_MAX == 3650
+    assert TRAFFIC_GB_MAX == 1_000_000

@@ -30,7 +30,6 @@ Style = Literal["", "primary", "danger"]
 
 GO: Final = "go:"                               # данные перехода: тот же параметр, что у `/start <параметр>`
 DATA_MAX: Final = 64                            # предел данных кнопки у Telegram, байт
-COPY_MAX: Final = 256                           # предел текста кнопки «скопировать»: ссылка `vpn://` в неё не входит
 NEST: Final = "\u2800\u2800"                    # отступ вложенной строки: обычные пробелы в начале ячейки телефон срезает
 HR: Final = "<hr>"
 STEP: Final = " › "                             # между шагами пути
@@ -86,13 +85,6 @@ def when(unix: int, fmt: str, text: str) -> str:
 # ── кнопки ряда ──────────────────────────────────────────────────────────────
 def button(label: str, data: str, style: Style = "") -> str:
     return _button(label, data, style)
-
-
-def copy(label: str, value: str) -> str:
-    """Кнопка «скопировать»: в буфер обмена, без обращения к боту. Длиннее предела Telegram отвергает всё сообщение."""
-    if not 0 < len(value) <= COPY_MAX:
-        raise ValueError(f"rich: copy text of {len(value)} characters")
-    return f'<tg-button type="copy_text" text="{_e(_line(value))}">{_e(_line(label))}</tg-button>'
 
 
 # ── блоки ────────────────────────────────────────────────────────────────────
@@ -272,6 +264,6 @@ def mute(html: str) -> str:
     return _WORD.sub(r"\1", _ROW.sub("", html.partition(HR)[0]))
 
 
-__all__ = ["COPY_MAX", "DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "copy", "facts",
+__all__ = ["DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "facts",
            "fold", "foot", "go", "has_fold", "head", "is_page", "layered", "letter", "letter_quote", "mark", "marked", "mute", "para",
            "path", "pressable", "quote", "reopened", "row", "table", "when", "without", "word"]

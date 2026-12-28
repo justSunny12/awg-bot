@@ -1,46 +1,22 @@
-"""Клавиатуры каркаса: убрать клавиатуру у поля ввода, подтверждение, «в меню» под содержимым, «скрыть» у уведомлений (`append_hide_row` дописывает её к
-готовой разметке), ряды листания длинных списков."""
+"""Клавиатуры каркаса: «скрыть» у уведомлений, тумблер «уведомить», ряды листания длинных списков."""
 from __future__ import annotations
 
 import hashlib
 from typing import Callable, Iterable, TypeVar
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import ui
-from awgbot.bot.callbacks import HideCB, HideKeepCB, Menu, PageCB
+from awgbot.bot.callbacks import HideCB, HideKeepCB, PageCB
 from awgbot.render import chat
 
 T = TypeVar("T")
-
-
-def reply_hide() -> ReplyKeyboardRemove:
-    """Убрать клавиатуру у поля ввода (когда открыто главное меню)."""
-    return ReplyKeyboardRemove()
-
-
-def confirm(cancel_cb: ui.Cb, do_text: str, do_cb: ui.Cb, *, danger: bool = True) -> InlineKeyboardMarkup:
-    """Подтверждение: отмена первой, действие второй; разрушительное — красным (style у кнопки,
-    Bot API 9.x; старые клиенты рисуют обычную)."""
-    do: ui.Button = (do_text, do_cb, "danger") if danger else (do_text, do_cb)
-    return ui.rows([(chat.CONFIRM_CANCEL, cancel_cb), do])
 
 
 def notify_toggle(on: bool, cb: ui.Cb) -> tuple[str, ui.Cb]:
     """Тумблер «уведомить пользователя» на экранах правки условий администратором (лимиты, период, продление,
     блокировка, снятие паузы): нажатие переключает и перерисовывает экран."""
     return (chat.NOTIFY_ON if on else chat.NOTIFY_OFF, cb)
-
-
-def to_menu() -> InlineKeyboardMarkup:
-    """Одна кнопка «в меню» — завершитель под содержимым."""
-    return ui.rows(ui.to_menu(Menu(action="main")))
-
-
-def append_hide_row(markup: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
-    """Дописывает «скрыть» ПОСЛЕДНЕЙ строкой к готовой разметке: так у уведомления со своими
-    кнопками действия остаётся способ убрать его из чата."""
-    return ui.rows(*markup.inline_keyboard, (chat.HIDE, HideCB()))
 
 
 def hide_only() -> InlineKeyboardMarkup:
@@ -122,5 +98,5 @@ def turns(screen: str, ref: int, cur: int, total: int, back: ui.Cb, *also: tuple
     return ui.row(*pages, *also)
 
 
-__all__ = ["reply_hide", "confirm", "notify_toggle", "to_menu","append_hide_row", "hide_kept", "hide_only", "kept", "MAX_ROWS",
+__all__ = ["notify_toggle", "hide_kept", "hide_only", "kept", "MAX_ROWS",
            "entry_at", "entry_key", "entry_tag", "page_slice", "page_nav", "turns"]

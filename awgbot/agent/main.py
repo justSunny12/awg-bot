@@ -430,18 +430,17 @@ def _journal() -> None:
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
 
-def unfinished(limit: float, *, before: frozenset[threading.Thread] = frozenset(),
-               monotonic: Callable[[], float] = time.monotonic) -> list[str]:
+def unfinished(limit: float, *, before: frozenset[threading.Thread] = frozenset()) -> list[str]:
     """Дождаться потоков процесса, которых интерпретатор ждал бы на выходе (не демонов: потоки
     исполнителя), — вместе не дольше `limit` секунд; ответ — имена не кончившихся. `before` — потоки, что
     были до входа процесса: их не ждём (чужие входу)."""
-    deadline = monotonic() + limit
+    deadline = time.monotonic() + limit
     here = threading.current_thread()
 
     def ours() -> list[threading.Thread]:
         return [t for t in threading.enumerate() if t is not here and not t.daemon and t not in before]
     for thread in ours():
-        thread.join(timeout=max(0.0, deadline - monotonic()))
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
     return sorted(t.name for t in ours() if t.is_alive())
 
 

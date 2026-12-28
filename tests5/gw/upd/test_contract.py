@@ -56,7 +56,6 @@ def test_the_fields_of_the_command_read():
 
 def test_the_gateway_update_events_are_absent_from_the_catalog():
     removed = {"evt_gateway_updated", "evt_gateway_update_failed", "evt_gateway_reverted"}
-    assert removed.isdisjoint(events.CATALOG)
     assert removed.isdisjoint(shipped().names())
     assert all(not hasattr(events, kind) for kind in removed)
 

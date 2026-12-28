@@ -18,9 +18,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 
-from awgbot.bot import outcome, screens, show
+from awgbot.bot import outcome, screens, show, ui
 from awgbot.bot.callbacks import CancelCB
-from awgbot.bot.keyboards.common import append_hide_row, hide_only
+from awgbot.bot.keyboards.common import hide_only
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav
 from awgbot.bot.tg import answers
@@ -185,7 +185,7 @@ async def test_a_refusal_is_said_once_by_the_kind_of_the_host(rig, pressed):
 
 async def test_a_note_keeps_hide_and_the_target_comes_below(rig):
     live = await menu(rig)
-    note = await rig.send_rich(rich.para("истекает"), append_hide_row(MENU))
+    note = await rig.send_rich(rich.para("истекает"), ui.rows(*MENU.inline_keyboard, *hide_only().inline_keyboard))
     cb = rig.tg.press(CHAT, note)
     with answers.track(cb):
         await rig.run(outcome.done_anew(cb, rig.db, ("main", 0), {}, toast="ok"))
@@ -211,7 +211,7 @@ async def test_the_guard_lets_one_answer_of_a_tracked_press_and_all_of_an_untrac
     tracked, free = rig.tg.press(CHAT, mid, "a"), rig.tg.press(CHAT, mid, "b")
     with answers.track(tracked):
         assert await tracked.answer("один") and await tracked.answer("два")
-        assert answers.spent(tracked.id) and not answers.take(tracked.id)
+        assert not answers.take(tracked.id)
     await free.answer("три")
     await free.answer("четыре")
     assert rig.tg.toasts == ["один", "три", "четыре"]

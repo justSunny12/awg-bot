@@ -85,7 +85,7 @@ class Api(Protocol):
         записан — `failed{why: conf, os}`."""
 
     @read
-    @rule(ADMINS)
+    @internal
     def by_device(self, device: DeviceId) -> SlotId | None:
         """Слот устройства (`None` — не назначено); двойник окна переезда находит слот оригинала."""
 
@@ -294,7 +294,7 @@ class Api(Protocol):
         факт сменился (фильтр входа). `True` — записи менялись."""
 
     @read
-    @rule(ADMINS)
+    @internal
     def own_lists(self, slot: SlotId) -> OwnLists:
         """Свои списки глазами слота."""
 

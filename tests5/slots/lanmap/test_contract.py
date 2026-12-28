@@ -47,7 +47,7 @@ def test_a_stored_subnet_outside_the_table_is_reserved_wide_or_overlap():
 
 def test_the_lan_read_names_nets_twins_space_resolver_and_peers():
     assert [f.name for f in dataclasses.fields(m.Lan)] == ["slot", "nets", "twins", "addr", "space", "resolver",
-                                                           "peer_nets", "peer_links", "lists", "peer_ack"]
+                                                           "peer_nets", "lists", "peer_ack"]
     assert [f.name for f in dataclasses.fields(m.Space)] == ["problem", "table_error", "issues"]
     assert [f.name for f in dataclasses.fields(m.LanPut)] == ["kept", "refused", "twins"]
 

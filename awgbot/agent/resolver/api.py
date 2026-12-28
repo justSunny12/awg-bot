@@ -46,7 +46,7 @@ class Api(Protocol):
         Мгновенная."""
 
     @read
-    @rule(ADMINS)
+    @internal
     def offer_due(self) -> bool:
         """Предлагать ли переход на свой резолвер: адрес публичный, решения ещё нет. Мгновенная."""
 

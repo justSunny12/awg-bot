@@ -92,7 +92,7 @@ async def test_nothing_to_change_is_a_read_and_something_to_change_is_one_write(
         await d.run(nav.forget, here, (5,))
         await d.run(nav.purge, here)
         assert hops.writes() == 0
-        await d.run(nav.set_live, here, 5)
+        await d.run(nav.touch, here, 5)
         await d.run(content.add, here, 4, issued=1)
         hops.clear()
         assert await d.run(content.take_keys, here, 100) == [4]

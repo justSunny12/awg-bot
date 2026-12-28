@@ -176,7 +176,7 @@ def _link(ctx: Ctx, row: SlotRow, env: Mapping[EnvKey, str], out: Want) -> tuple
     text = wgconf.render(conf, "link", stamp=doc.LINK_CONTRACT)
     try:
         # то же правило, что проверяет шлюз: желаемого, которое он заведомо отвергнет, сервер не шлёт
-        check_conf.check_link(LinkConf(conf=text), env, link_cidr=row.link_cidr, allowed=_allowed)
+        check_conf.check_link(LinkConf(conf=text), link_cidr=row.link_cidr, allowed=_allowed)
     except check.CfgRefused as e:
         if ctx.live.tell_once(f"{row.id}:cfg_link_refused:{e.code}"):
             log.warning("slots: документ слота %s — конфиг линка не прошёл проверку: %s", row.id, e.code)

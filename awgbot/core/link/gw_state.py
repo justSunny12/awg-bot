@@ -3,7 +3,8 @@
 Файл итога (`gateway.status`) скрипт обвязки пишет при каждом применении строками
 `КЛЮЧ=значение`: что он решил о помеченном устройстве, аплинк, линк, локальная сеть, порт и
 фильтр sshd, роутер. Причина, по которой не встала локальная сеть, — кодом (`LAN_ERROR`);
-значение не из перечня — поле пусто, строка в журнал.
+значение не из перечня — поле пусто, строка в журнал. Состояние линка и счёт адресов SSH (`LINK`,
+`SSH_ALLOW_COUNT`) в файле — для человека у хоста, агент их не читает.
 
 Метка выпуска (`issued_at`) — секунды эпохи строкой; наружу — моментом.
 """
@@ -57,20 +58,18 @@ def status_of(text: str, installed: bool) -> GwState:
             log.warning("итог обвязки: имя чужого слушателя порта 53 не по форме")
         holder = ""
     port = got.get("SSH_PORT", "")
-    allowed = got.get("SSH_ALLOW_COUNT", "")
     return GwState(
         installed=installed, applied=True,
         mark=cast(GwMark, mark if mark in MARKS else "unmarked"),
         gateway_pubkey=WgKey(pub) if SHAPES[WgKey](pub) else None,
         uplink=cast(GwUplinkState, uplink if uplink in UPLINKS else ""),
         uplink_if=IfName(up_if) if SHAPES[IfName](up_if) else None,
-        link_up=got.get("LINK") == "up", lan_mode=got.get("LAN") == "1",
+        lan_mode=got.get("LAN") == "1",
         lan_if=IfName(lan_if) if SHAPES[IfName](lan_if) else None,
         lan_addr=Addr4(lan_addr) if SHAPES[Addr4](lan_addr) else None,
         lan_fail=cast(LanFail, lan_fail),
         ssh_port=Port(int(port)) if port.isascii() and port.isdigit() and 0 < int(port) < 65536 else None,
         ssh_filter=got.get("SSH_FILTER") == "1",
-        ssh_allow_count=int(allowed) if allowed.isascii() and allowed.isdigit() else 0,
         router=Addr4(router) if SHAPES[Addr4](router) else None,
         lan_holder=holder, lan_holder_addr=Addr4(holder_addr) if SHAPES[Addr4](holder_addr) else None)
 
@@ -86,8 +85,7 @@ class GwStateFiles:
         try:
             text = self._host.read(GW_STATUS).decode("utf-8", "replace")
         except FileNotFoundError:
-            return GwState(installed, False, "unmarked", None, "", None, False, False, None, None, "", None,
-                           False, 0, None)
+            return GwState(installed, False, "unmarked", None, "", None, False, None, None, "", None, False, None)
         except OSError as e:
             raise read_failed(GW_STATUS, e) from None
         return status_of(text, installed)

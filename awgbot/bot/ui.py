@@ -1,7 +1,7 @@
 """ui.py — кнопки и ряды клавиатур, общие у экранов.
 
 Клавиатура пишется рядами как есть (`rows`): ряд — список кнопок, кнопка — `(подпись, данные[,
-"danger"])` или готовая кнопка `btn` (ссылка, копирование); хвосты `back` и `to_menu`. `InlineKeyboardBuilder` в коде экранов не используется: раскладку видно в одном выражении.
+"danger"])` или готовая кнопка `btn` (ссылка, копирование); хвост `back`. `InlineKeyboardBuilder` в коде экранов не используется: раскладку видно в одном выражении.
 
 Кнопки в тексте богатого экрана — `word` (слово в строке) и `row` (ряд): те же подписи и данные, но частью тела.
 
@@ -94,11 +94,6 @@ def back(cb: Cb, text: str = chat.BACK) -> tuple[str, Cb]:
     return (text, cb)
 
 
-def to_menu(cb: Cb, text: str = chat.TO_MENU) -> tuple[str, Cb]:
-    """Хвост «в меню» — на главную роли cb."""
-    return (text, cb)
-
-
 def home(cb: Cb) -> tuple[str, Cb]:
     """Выход сообщения без панели — на главную роли cb."""
     return (bar.EXIT, cb)
@@ -119,4 +114,4 @@ def paged(items: Iterable[T], page: int | None, *, static: int, screen: str, ref
     return out
 
 
-__all__ = ["Cb", "Button", "Row", "back", "btn", "home", "paged", "row", "rows", "to_menu", "word"]
+__all__ = ["Cb", "Button", "Row", "back", "btn", "home", "paged", "row", "rows", "word"]

@@ -66,7 +66,7 @@ async def section(s: Any, *, own: Sequence[Device] = (), held: Sequence[Held] = 
         .answer("devices", list(closures)).answer_with("device", lambda device: Closure(reasons=[], shown=[]))
     s.tg.on("editMessageText", ok(True)).on("sendDocument", ok(message(901))).on("sendAnimation", ok(message(902))) \
         .on("deleteMessage", ok(True))
-    nav.set_live(s.db, Place(UID), MID)              # нажимают живое меню
+    nav.touch(s.db, Place(UID), MID)              # нажимают живое меню
     old = s.link.held()
     await s.agent.stop()
     await s.agent.start()

@@ -40,9 +40,9 @@ def test_the_label_marks_a_keyless_device_a_holder_and_a_gateway():
 
 def test_reasons_keep_the_table_order_and_hide_the_silent_block_from_people():
     got = ["admin_notified", "admin_silent", "expiry"]
-    admin = blocks.profile_reasons(got, for_admin=True)
-    assert admin == blocks.profile_reasons(list(reversed(got)), for_admin=True) and len(admin) == 3
-    assert len(blocks.profile_reasons(got, for_admin=False)) == 2
+    admin = blocks.device_reasons(got, for_admin=True)
+    assert admin == blocks.device_reasons(list(reversed(got)), for_admin=True) and len(admin) == 3
+    assert len(blocks.device_reasons(got, for_admin=False)) == 2
     assert len(blocks.device_reasons(["paused", "user", "nope"], for_admin=False)) == 2
 
 

@@ -40,7 +40,7 @@ def _lan(nets=(), twins=(), issues=(), problem=None, table_error="") -> Lan:
     from awgbot.agent.slots.model import Delivery
     return Lan(slot=1, nets=list(nets), twins=[Twin(real=r, twin=t) for r, t in twins], addr=None,
                space=Space(problem=problem, table_error=table_error, issues=list(issues)), resolver=None, peer_nets=[],
-               peer_links=[], lists=Delivery(**NO_SENT), peer_ack=None)
+               lists=Delivery(**NO_SENT), peer_ack=None)
 
 
 def _issue(kind: str, net: str, other: str | None = None) -> LanIssue:

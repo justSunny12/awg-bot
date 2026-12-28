@@ -41,13 +41,12 @@ def test_a_profile_without_a_grant_cannot_edit_its_list(w, op):
     assert w.rt.domains(p) == []
 
 
-def test_added_domains_go_in_order_and_are_routed_now_or_later(make):
+def test_added_domains_go_in_order(make):
     w, p = _allowed(make)
     w.web.dns = {"news.example.org": ["203.0.113.5"]}
     with w.as_(700):
         got = w.rt.domains_add(p, ["news.example.org", "shop.example.net"])
     assert got.added == ["news.example.org", "shop.example.net"] and got.refused == []
-    assert got.routed_now + got.routed_later == 2
     assert w.rt.domains(p) == ["news.example.org", "shop.example.net"]
 
 

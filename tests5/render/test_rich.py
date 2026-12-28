@@ -65,8 +65,7 @@ def test_longest_button_data_passes():
 
 
 @pytest.mark.parametrize("make", [rich.head, rich.para, rich.quote, rich.foot, rich.mark, rich.fold,
-                                  lambda t: rich.word(t, "x"), lambda t: rich.facts([(t, "")]), lambda t: rich.facts([("", t)]),
-                                  lambda t: rich.copy(t, "x"), lambda t: rich.copy("x", t)])
+                                  lambda t: rich.word(t, "x"), lambda t: rich.facts([(t, "")]), lambda t: rich.facts([("", t)])])
 def test_a_name_typed_in_two_lines_is_one_line_and_not_a_failure_of_the_screen(make):
     assert make("a\nb") == make("a b")
 
@@ -101,20 +100,6 @@ def test_fold_summary_takes_no_button():
 def test_long_quote_is_expandable_on_request():
     assert "expandable" not in _Tree(rich.quote("a")).one("blockquote")
     assert "expandable" in _Tree(rich.quote("a", more=True)).one("blockquote")
-
-
-def test_copy_carries_the_value_whole():
-    value = 'vpn://a&"b"<c>'
-    got = _Tree(rich.copy("a", value)).one("tg-button")
-    assert got == {"type": "copy_text", "text": value}
-
-
-def test_copy_longer_than_telegram_takes_is_an_error():
-    longest = "x" * rich.COPY_MAX
-    assert _Tree(rich.copy("a", longest)).one("tg-button")["text"] == longest
-    for value in ("", longest + "x"):
-        with pytest.raises(ValueError):
-            rich.copy("a", value)
 
 
 # ── готовое тело ─────────────────────────────────────────────────────────────

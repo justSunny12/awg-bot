@@ -108,14 +108,13 @@ class Active:
 @dataclass(frozen=True)
 class SlotHealth:
     """Живость слота выбора по замерам такта: `bad_for` — сколько длится недоступность (0 — доступен) и с какого
-    момента (`down_since`); `up_streak` — хороших замеров подряд; `stable` — набрал серию «стабильно жив»."""
+    момента (`down_since`); `up_streak` — хороших замеров подряд."""
     slot: SlotId
     standing: Standing
     verdict: Verdict | None
     bad_for: Seconds
     down_since: Moment | None
     up_streak: Count
-    stable: bool
 
 
 @dataclass(frozen=True)
@@ -185,14 +184,13 @@ class DomainRefused:
 
 @dataclass(frozen=True)
 class DomainsAdded:
-    """Итог добавления: добавлено, отказано (с кодом), сверх потолка; `routed_now` — уже направлено досевом,
-    `routed_later` — направится при первом запросе."""
+    """Итог добавления: добавлено, отказано (с кодом), сверх потолка; `routed_now` — уже направлено досевом
+    (прочие — при первом запросе)."""
     added: list[Domain]
     refused: list[DomainRefused]
     over_limit: Count
     limit: Count
     routed_now: Count
-    routed_later: Count
 
 
 @dataclass(frozen=True)
@@ -214,7 +212,7 @@ class Lists:
 @dataclass(frozen=True)
 class Monitor:
     """Числа автомата для экрана: период замера, окно замеров и сколько неудач в нём делают слот недоступным,
-    автопереключение и его наименьший интервал, период замера запасного (0 — не мерить); `idle_probe` — период
+    автопереключение и его наименьший интервал; `idle_probe` — период
     замера слота, несущего трафик, когда через него никто не ходит (`probe` × `app.routing.probe_idle_multiplier`;
     0 — мерить каждый такт)."""
     probe: Seconds
@@ -222,7 +220,6 @@ class Monitor:
     need: Count
     auto: bool
     min_interval: Seconds
-    standby_probe: Seconds
     idle_probe: Seconds
 
 

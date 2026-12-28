@@ -100,8 +100,4 @@ def has_hide(kb: str | None) -> bool:
     return msgs.kb_has_hide(kb)
 
 
-def has_action(kb: str | None) -> bool:
-    return msgs.kb_has_action(kb)
-
-
-__all__ = ["SNAP", "has_action", "has_hide", "kb_json", "keys", "markup_from", "secret", "strip", "without_hide"]
+__all__ = ["SNAP", "has_hide", "kb_json", "keys", "markup_from", "secret", "strip", "without_hide"]

@@ -98,7 +98,7 @@ def test_the_intercept_address_mirrors_the_delivery_script():
 
 WANT = {
     "users": Want("read", ADMINS),
-    "offer_due": Want("read", ADMINS),
+    "offer_due": Want("read"),
     "decision_put": Want("act", ADMINS, CHAT),
     "dns_for": Want("read"), "admin": Want("read"), "admin_state": Want("read"),
     "admin_addr": Want("read"),

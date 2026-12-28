@@ -29,38 +29,38 @@ def _link(text=LINK):
 
 
 def test_good_link_passes():
-    p = cc.check_link(_link(), M.ENV, link_cidr=CIDR)
+    p = cc.check_link(_link(), link_cidr=CIDR)
     assert p.get("Interface", "Address") == "10.99.0.2/30" and p.stamp == "1"
 
 
 def test_link_with_two_peers_is_refused():
     text = LINK + "\n[Peer]\nPublicKey = " + PEER_PUB + "\nAllowedIPs = 10.99.0.5/32\n"
     with pytest.raises(check.CfgRefused):
-        cc.check_link(_link(text), M.ENV, link_cidr=CIDR)
+        cc.check_link(_link(text), link_cidr=CIDR)
 
 
 def test_link_address_outside_the_link_net_is_refused():
     with pytest.raises(check.CfgRefused) as e:
-        cc.check_link(_link(LINK.replace("10.99.0.2/30", "10.99.0.6/30")), M.ENV, link_cidr=CIDR)
+        cc.check_link(_link(LINK.replace("10.99.0.2/30", "10.99.0.6/30")), link_cidr=CIDR)
     assert e.value.code == "link_not_in_cidr"
 
 
 def test_link_address_changed_against_the_standing_one_is_refused():
     with pytest.raises(check.CfgRefused) as e:
-        cc.check_link(_link(), M.ENV, link_cidr=CIDR, address="10.99.0.1/30")
+        cc.check_link(_link(), link_cidr=CIDR, address="10.99.0.1/30")
     assert e.value.code == "link_address_changed"
 
 
 def test_link_keys_fixed_outside_a_rekey():
     other = keys.pubkey_of(V.LINK_PRIV)
     with pytest.raises(check.CfgRefused) as e:
-        cc.check_link(_link(), M.ENV, link_cidr=CIDR, fixed={"PublicKey": other})
+        cc.check_link(_link(), link_cidr=CIDR, fixed={"PublicKey": other})
     assert e.value.code == "link_keys_fixed"
 
 
 def test_link_comments_other_than_the_stamp_are_refused():
     with pytest.raises(check.CfgRefused):
-        cc.check_link(_link(LINK.replace("[Peer]", "# note\n[Peer]")), M.ENV, link_cidr=CIDR)
+        cc.check_link(_link(LINK.replace("[Peer]", "# note\n[Peer]")), link_cidr=CIDR)
 
 
 def test_link_allowed_ips_rule_of_the_side_is_applied():
@@ -70,13 +70,13 @@ def test_link_allowed_ips_rule_of_the_side_is_applied():
         seen.append(tuple(entries))
         return "link_allowed_ips"
     with pytest.raises(check.CfgRefused) as e:
-        cc.check_link(_link(), M.ENV, link_cidr=CIDR, allowed=rule)
+        cc.check_link(_link(), link_cidr=CIDR, allowed=rule)
     assert e.value.code == "link_allowed_ips" and seen, "правило стороны не позвано"
 
 
 def test_link_key_outside_the_allow_list_is_refused():
     with pytest.raises(check.CfgRefused):
-        cc.check_link(_link(LINK.replace("PersistentKeepalive = 25\n", "PostUp = rm -rf /\n")), M.ENV, link_cidr=CIDR)
+        cc.check_link(_link(LINK.replace("PersistentKeepalive = 25\n", "PostUp = rm -rf /\n")), link_cidr=CIDR)
 
 
 def test_uplink_needs_table_off_and_keys_of_the_form():

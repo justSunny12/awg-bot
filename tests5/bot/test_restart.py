@@ -108,7 +108,7 @@ async def test_a_refused_edit_is_not_waited_for_and_the_main_screen_follows(db):
 
 async def test_the_report_is_no_longer_the_live_menu_when_the_main_screen_comes(db):
     """Главная новым сообщением удаляет прежнее живое меню: отчёт на его месте пропал бы сразу после правки."""
-    nav.set_live(db, Place(77), 4242)
+    nav.touch(db, Place(77), 4242)
     seen: list[object] = []
 
     async def panel(_bot, place):

@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.agent.kernel.sched import Period
+from awgbot.agent.routing.model import UP_STREAK
 from awgbot.agent.slots.model import SlotRoute
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
@@ -88,7 +89,7 @@ def test_the_active_slot_is_first_among_the_slots(make):
     w = _two(make)
     got = w.rt.slots()
     assert got[0].slot == w.rt.active().slot and got[0].standing == "alive"
-    assert all(h.stable for h in got), "три хороших замера подряд не сделали слот стабильным"
+    assert all(h.up_streak >= UP_STREAK for h in got), "три хороших замера подряд не сделали слот стабильным"
 
 
 def test_a_switch_by_hand_moves_the_traffic_and_is_not_said(make):

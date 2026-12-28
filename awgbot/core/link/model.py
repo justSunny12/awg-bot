@@ -146,14 +146,12 @@ class GwState:
     gateway_pubkey: WgKey | None
     uplink: GwUplinkState
     uplink_if: IfName | None
-    link_up: bool
     lan_mode: bool
     lan_if: IfName | None
     lan_addr: Addr4 | None
     lan_fail: LanFail
     ssh_port: Port | None
     ssh_filter: bool
-    ssh_allow_count: Annotated[int, Min(0)]
     router: Addr4 | None
     # при `lan_fail == "lan_port53"` — кто держит порт 53: имя процесса (не узнать — пусто) и адрес, на котором он
     # слушает (на всех адресах — `0.0.0.0`; не назван — `None`); при иной причине оба пусты

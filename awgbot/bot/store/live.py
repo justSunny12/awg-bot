@@ -53,9 +53,4 @@ def drop(db: Db, rows: Sequence[tuple[str, int, int]]) -> None:
         cur.executemany("DELETE FROM ui_live WHERE key = ? AND chat = ? AND message = ?", rows)
 
 
-def count(db: Db) -> int:
-    with db.read() as cur:
-        return int(cur.execute("SELECT COUNT(*) FROM ui_live").fetchone()[0])
-
-
-__all__ = ["CAP", "bind", "count", "drop", "held", "of", "unbind"]
+__all__ = ["CAP", "bind", "drop", "held", "of", "unbind"]

@@ -42,9 +42,3 @@ def marked(groups: Mapping[str, int], mailed: int = 0) -> str:
     if mailed:
         out.append(f"Письмом уже ушло: {mailed}")
     return "\n".join(out)
-
-
-def plain(groups: Mapping[str, int], mailed: int = 0) -> str:
-    """Та же сводка простым текстом (письмо, терминал)."""
-    from awgbot.render.events import plain as to_plain
-    return to_plain(marked(groups, mailed))

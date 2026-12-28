@@ -50,7 +50,7 @@ class Space:
 class Lan:
     """Локальные сети слота: подсети, их адреса в туннеле, адрес шлюза в его сети, пространство, резолвер, который
     получит шлюз с VPN-транзитом (`None` — своего нет: шлюз возьмёт запасной через аплинк), подсети соседей в
-    туннеле и соседи с VPN-транзитом, доставка фидов и что шлюз сказал о подсетях соседей."""
+    туннеле, доставка фидов и что шлюз сказал о подсетях соседей."""
     slot: SlotId
     nets: list[Net4]
     twins: list[Twin]
@@ -58,7 +58,6 @@ class Lan:
     space: Space
     resolver: Addr4 | None
     peer_nets: list[Net4]
-    peer_links: list[SlotId]
     lists: Delivery
     peer_ack: PeerNetsSeen | None
 

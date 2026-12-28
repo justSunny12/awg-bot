@@ -24,7 +24,7 @@ from awgbot.bot.store import msgs as records
 from awgbot.bot.tg import rich
 from awgbot.render.textfmt import rich as blocks
 from tests5.bot import _chat
-from tests5.bot._msgs import CHAT, EXTEND, HIDE, MENU, OTHER, T0, Rig, kb_json
+from tests5.bot._msgs import CHAT, EXTEND, HIDE, MENU, OTHER, T0, Rig, kb_json, recorded
 
 
 @pytest.fixture
@@ -61,13 +61,13 @@ async def test_sent_is_the_date_of_the_telegram_answer(rig):
 async def test_a_message_with_no_link_and_no_hide_leaves_no_record(rig):
     await rig.send("📋 <b>Свои сайты</b>", MENU)
     await rig.send("просто текст", None)
-    assert records.all(rig.db) == []
+    assert recorded(rig.db) == []
 
 
 async def test_a_not_html_send_leaves_no_record(rig):
     key = rig.snap()
     await rig.run(rig.bot.send_message(CHAT, "x " + rig.link(key), reply_markup=HIDE, parse_mode="MarkdownV2"))
-    assert records.all(rig.db) == [] and rig.row(key) == (0, "")
+    assert recorded(rig.db) == [] and rig.row(key) == (0, "")
 
 
 async def test_own_heal_requests_are_not_recorded(rig):
@@ -76,7 +76,7 @@ async def test_own_heal_requests_are_not_recorded(rig):
         await rig.send("✅ Готово")
     finally:
         msgs.OWN.reset(token)
-    assert records.all(rig.db) == []
+    assert recorded(rig.db) == []
 
 
 # ── правка и удаление ──
@@ -139,7 +139,7 @@ async def test_a_refused_send_binds_nothing(rig):
     rig.tg.refuse("sendMessage", _chat.forbidden)
     with pytest.raises(TelegramForbiddenError):
         await rig.send("Итог " + rig.link(key))
-    assert rig.row(key) == (0, "") and records.all(rig.db) == []
+    assert rig.row(key) == (0, "") and recorded(rig.db) == []
 
 
 async def test_a_database_failure_does_not_break_the_send(rig, monkeypatch, caplog):
@@ -262,7 +262,7 @@ async def test_a_document_caption_with_hide_only_is_recorded_and_the_caption_edi
 async def test_a_media_group_leaves_no_record(rig):
     key = rig.snap()
     await rig.run(rig.bot.send_media_group(CHAT, [InputMediaPhoto(media="DUMMYPHOTO", caption=rig.link(key))]))
-    assert records.all(rig.db) == [] and rig.row(key) == (0, "")
+    assert recorded(rig.db) == [] and rig.row(key) == (0, "")
 
 
 async def test_hide_put_on_an_old_photo_by_a_caption_edit_is_taken_off_at_once(rig):

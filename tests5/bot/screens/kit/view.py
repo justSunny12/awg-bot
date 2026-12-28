@@ -139,9 +139,7 @@ def telegram_problems(root: Node, html: str) -> list[str]:
         kind = b.attrs.get("type")
         if kind == "callback_data" and not 1 <= len(b.attrs.get("data", "").encode()) <= rich.DATA_MAX:
             out.append(f"данные кнопки «{b.text}» — вне 1…{rich.DATA_MAX} байт")
-        elif kind == "copy_text" and not 1 <= len(b.attrs.get("text", "")) <= rich.COPY_MAX:
-            out.append(f"текст копирования «{b.text}» — вне 1…{rich.COPY_MAX}")
-        elif kind not in ("callback_data", "copy_text"):
+        elif kind != "callback_data":
             out.append(f"вид кнопки «{b.text}»: {kind}")
         if b.attrs.get("style", "") not in ("", "link", "primary", "danger"):
             out.append(f"стиль кнопки «{b.text}»: {b.attrs['style']}")

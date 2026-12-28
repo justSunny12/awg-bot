@@ -49,7 +49,7 @@ ON = replace(ORION, lan_mode=True, lan_subnets=["192.0.2.0/24"])
 NONE = Delivery(state="none", why=None, at=None)
 SENT = Delivery(state="ok", why=None, at=AT)
 LAN = Lan(slot=1, nets=["192.0.2.0/24"], twins=[], addr=None, space=Space(problem=None, table_error="", issues=[]),
-          resolver=None, peer_nets=[], peer_links=[], lists=NONE, peer_ack=None)
+          resolver=None, peer_nets=[], lists=NONE, peer_ack=None)
 SMB = Smb(slot=1, own=2, peer=1, delivery=SENT, tunnel=False)
 TRANSIT = Transit(iface="eth0", addr="192.0.2.20", subnet="192.0.2.0/24", resolver="192.0.2.20", uplink="awg-up",
                   domains=120, nets=40, updated_at=AT, lan_pkts=7, at=AT)

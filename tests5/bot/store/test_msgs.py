@@ -53,9 +53,8 @@ def test_the_hide_data_is_the_hide_button_of_the_bot():
 
 
 def test_buttons_are_told_apart_and_unreadable_keyboard_has_none():
-    assert msgs.kb_has_hide(kb("x", "hd")) and msgs.kb_has_action(kb("x", "hd"))
-    assert msgs.kb_has_hide(HIDE) and not msgs.kb_has_action(HIDE)
-    assert not msgs.kb_has_hide("{nope") and not msgs.kb_has_action("") and not msgs.kb_has_hide(None)
+    assert msgs.kb_has_hide(kb("x", "hd")) and msgs.kb_has_hide(HIDE) and not msgs.kb_has_hide(kb("x"))
+    assert not msgs.kb_has_hide("{nope") and not msgs.kb_has_hide("") and not msgs.kb_has_hide(None)
 
 
 def test_a_record_is_kept_only_for_a_reason(db):
@@ -64,7 +63,7 @@ def test_a_record_is_kept_only_for_a_reason(db):
     put(db, mid=3, html=DOOR)
     key = snap(db)
     assert put(db, mid=4, keys=[key]) is True
-    assert [m.mid for m in msgs.all(db, 1)] == [2, 3, 4]
+    assert [n for n in range(1, 6) if msgs.get(db, 1, n)] == [2, 3, 4]
     rec = msgs.get(db, 1, 4)
     assert rec is not None and rec.keys == (key,) and rec.html == "<a>" and rec.sent == SENT
 
@@ -192,8 +191,7 @@ def test_due_one_and_the_chat_filter(db):
     put(db, chat=-1, mid=1, kb=HIDE, sent="garbage")
     put(db, chat=-100, mid=1, kb=HIDE, sent="garbage")
     assert [d.chat for d in msgs.due(db, now=NOW, tz=UTC3, chat=-1)] == [-1]
-    assert [m.chat for m in msgs.all(db, -1)] == [-1]
-    assert len(msgs.all(db)) == 2
+    assert msgs.get(db, -1, 1) and msgs.get(db, -100, 1), "вопрос по одному чату снял запись"
     one = msgs.due_one(db, -100, 1, now=NOW, tz=UTC3)
     assert one is not None and one.hide
     assert msgs.due_one(db, -100, 2, now=NOW, tz=UTC3) is None
@@ -214,7 +212,7 @@ def test_sweep_drops_records_unchanged_for_90_days(db):
     put(db, mid=1, kb=HIDE, now=NOW - timedelta(days=91))
     put(db, mid=2, kb=HIDE, now=NOW - timedelta(days=89))
     assert msgs.sweep(db, now=NOW) == 1
-    assert [m.mid for m in msgs.all(db)] == [2]
+    assert msgs.get(db, 1, 1) is None and msgs.get(db, 1, 2) is not None
     assert msgs.sweep(db, now=NOW) == 0
 
 

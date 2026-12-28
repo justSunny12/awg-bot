@@ -13,7 +13,7 @@ from typing import Callable, Final, Mapping, Sequence, cast
 
 from awgbot.agent.wire.gwchan.check import (HOST_RE, CfgRefused, check_admin, check_env,
                                             check_server, check_watch, norm, port)
-from awgbot.agent.wire.gwchan.doc import Doc, EnvPut, LinkConf, UplinkConf
+from awgbot.agent.wire.gwchan.doc import Doc, LinkConf, UplinkConf
 from awgbot.agent.wire.gwchan.kinds import Json
 from awgbot.agent.wire.gwchan.reasons import CfgWhy
 from awgbot.agent.wire.gwchan.wgconf import Parsed, WgConfError, is_pubkey, parse, render, set_value, split_list, to_lines
@@ -25,7 +25,7 @@ from awgbot.core.link.model import ConfKind, conf_check
 AllowedCheck = Callable[[Sequence[str]], CfgWhy | None]
 
 
-def check_link(conf: LinkConf, env: EnvPut, *, link_cidr: str, address: str = "",
+def check_link(conf: LinkConf, *, link_cidr: str, address: str = "",
                fixed: Mapping[str, str] | None = None, allowed: AllowedCheck | None = None) -> Parsed:
     """Конфиг линка: белый список вида `link`, ровно один `[Peer]`, только штамп в комментариях, `Address` —
     тот же адрес в той же /30 (`address` — стоящий; пусто — при сопряжении), ключи, PSK и обфускация — те же,
@@ -120,7 +120,7 @@ def check_doc(doc: Doc, *, link_cidr: str, address: str = "", fixed: Mapping[str
     env = check_env({str(k): v for k, v in doc.env.items()})
     return Doc(
         gen=doc.gen, hash=doc.hash, env=env,
-        link=None if doc.link is None else _link_checked(check_link(doc.link, env, link_cidr=link_cidr,
+        link=None if doc.link is None else _link_checked(check_link(doc.link, link_cidr=link_cidr,
                                                                     address=address, fixed=fixed, allowed=allowed)),
         server=None if doc.server is None else check_server({"name": doc.server.name}),
         watch=None if doc.watch is None else check_watch(dict(doc.watch)),

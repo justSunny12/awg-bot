@@ -15,8 +15,6 @@ from typing import Final, Literal
 PROVIDER: Final = "telegram"             # поставщик описателя идентичности
 MAX: Final = 4                           # привязок в описателе — не больше
 PRINT_LEN: Final = 16
-SUBJECT_MAX: Final = 20                  # знаков номера аккаунта
-HANDLE_MAX: Final = 32                   # знаков короткого имени без «@»
 _SUBJECT: Final = re.compile(r"[1-9][0-9]{0,19}\Z")
 _HANDLE: Final = re.compile(r"[A-Za-z0-9_]{1,32}\Z")
 _KEYS: Final = frozenset({"p", "s", "h"})
@@ -64,11 +62,6 @@ def check_descriptor(raw: object) -> list[Entry]:
             entry["h"] = handle
         out.append(entry)
     return out
-
-
-def subjects(descriptor: list[Entry]) -> list[str]:
-    """Номера привязок по порядку."""
-    return [entry["s"] for entry in descriptor]
 
 
 def descriptor_print(descriptor: list[Entry]) -> str:

@@ -24,7 +24,6 @@ from typing import Final, Literal
 FORMAT: Final = 1
 SUM: Final = 4                          # байт контрольной суммы
 OBF_LEN: Final = 3 + 4 + 32             # Jc, Jmin, Jmax; S1–S4; H1–H4
-HOST_MAX: Final = 63
 _HOST_RE: Final = re.compile(r"[A-Za-z0-9.-]{1,63}\Z")
 _B64: Final = re.compile(r"[A-Za-z0-9_-]{40,400}")
 _VERSION: Final = re.compile(r"[0-9]{1,3}(\.[0-9]{1,3}){2,3}")

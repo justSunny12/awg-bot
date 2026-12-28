@@ -114,22 +114,11 @@ def test_the_settings_signal_and_refusal_are_the_settings_modules():
     assert refused["owner"] == "agent.settings" and set(refused["variants"]) == {"start", "edit", "fixed"}
 
 
-@pytest.mark.parametrize("name", EVENTS[:40])
-def test_shipped_names_and_variants_are_known_to_the_constants(name):
-    """`events.problem` знает каждую пару каталога, `events.name` пишет её через точку."""
-    variants = SHIPPED[name].get("variants") or [""]
-    for v in variants:
-        assert events.problem(name, v) is None, f"{name}.{v} не из каталога для events.problem"
-        assert events.name(name, v) == (f"{name}.{v}" if v else name)
-    assert events.problem(name, "no_such_variant") == "variant"
-    assert events.problem(name + "_x") == "kind"
-
-
 @pytest.mark.parametrize("name", SIGNALS)
-def test_a_shipped_signal_is_a_constant_and_not_a_pair_of_an_event(name):
-    """Имя сигнала — константа того же написания; парой события (`events.problem`) сигнал не назвать."""
+def test_a_shipped_signal_is_a_constant_and_not_an_event(name):
+    """Имя сигнала — константа того же написания; события с таким именем нет — выпустить его событием не выйдет."""
     assert getattr(events, name) == name
-    assert events.problem(name) == "kind"
+    assert name not in events_load.catalog()
 
 
 def test_every_sample_fits_its_kind():

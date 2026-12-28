@@ -76,7 +76,7 @@ def test_beyond_the_telegram_limit_ahead_is_text(clock):
 
 
 def test_the_old_methods_do_not_depend_on_who_looks():
-    for name in ("dt", "date", "clock", "dt_bare", "clock_bare", "ago"):
+    for name in ("dt", "date", "clock", "dt_bare"):
         assert getattr(VIEWER, name)(at(SOON)) == getattr(SERVER, name)(at(SOON)), name
     assert VIEWER.end(at(SOON)) == SERVER.end(at(SOON)) and VIEWER.period(at(NOW), at(SOON)) == SERVER.period(at(NOW), at(SOON))
     assert Clock(PLUS5, NOW).viewer is False, "часы без слова о смотрящем — прежние, в поясе показа"

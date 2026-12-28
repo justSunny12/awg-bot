@@ -256,8 +256,7 @@ class ServerHost:
         """`route.facts`: обвязка развёрнута — всё на месте (кроме резолвера, если мир его снял), подсети
         пользователей идут в интерфейс сервера; до развёртывания значений обвязки хост не видел — линка нет."""
         routes = tuple(SubnetRoute(present=True, dev=IfName(IFACE), via=None, text=f"{n} dev {IFACE}") for n in subnets)
-        return Facts(ip=True, dnsmasq=self.dnsmasq, dnsmasq_version="2.90" if self.dnsmasq else "",
-                     nftset=True, resolver_unit=True,
+        return Facts(ip=True, dnsmasq=self.dnsmasq, nftset=True, resolver_unit=True,
                      link=None if link is None else "routeprov" in self.jobs.values(), subnets=routes)
 
     def route_state(self) -> State:

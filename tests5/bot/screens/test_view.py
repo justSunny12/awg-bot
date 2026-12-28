@@ -43,7 +43,7 @@ def test_a_full_screen_and_its_layer_pass():
               rich.quote("пояснение", "словами", more=True), rich.row(rich.button("f", "x:f"), rich.button("g", "x:g", "danger")))
     assert place(*screen) == []
     assert layer(rich.quote("<b>?</b>"), rich.row(rich.button("🗑 Удалить", "x:y", "danger"), CANCEL)) == []
-    assert bare(rich.para("a " + rich.copy("b", "c"))) == []
+    assert bare(rich.para("a " + rich.word("b", "x:c"))) == []
 
 
 @pytest.mark.parametrize("html, what", [
@@ -54,7 +54,6 @@ def test_a_full_screen_and_its_layer_pass():
     ("<details><summary>" + rich.go("rf", "a") + "</summary></details>", "<tg-button> внутри <summary>"),
     ('<p><tg-button type="callback_data" data="a"><b>x</b></tg-button></p>', "<b> внутри <tg-button>"),
     ('<p><tg-button type="callback_data" data="">x</tg-button></p>', "данные кнопки"),
-    (f'<p><tg-button type="copy_text" text="{"x" * (rich.COPY_MAX + 1)}">x</tg-button></p>', "текст копирования"),
     ('<p><tg-button type="web_app" data="a">x</tg-button></p>', "вид кнопки"),
     ('<p><tg-button type="callback_data" style="green" data="a">x</tg-button></p>', "стиль кнопки"),
     ('<p><tg-button type="callback_data" data="a"> </tg-button></p>', "без подписи"),

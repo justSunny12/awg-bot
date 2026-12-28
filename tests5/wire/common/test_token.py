@@ -18,7 +18,7 @@ OBF = tw.Obf(jc=4, jmin=40, jmax=70, s=(10, 20, 30, 40), h=((100, 200), (300, 40
 
 
 def test_frame_constants():
-    assert (tw.FORMAT, tw.SUM, tw.OBF_LEN, tw.HOST_MAX) == (1, 4, 39, 63)
+    assert (tw.FORMAT, tw.SUM, tw.OBF_LEN) == (1, 4, 39)
 
 
 @pytest.mark.parametrize("version,raw", [("5.0.0.1", "05000001"), ("5.0.0", "05000000"), ("4.12.255", "040cff00"),

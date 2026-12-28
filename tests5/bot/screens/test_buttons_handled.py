@@ -91,7 +91,7 @@ async def test_a_door_counts_only_where_its_screen_is() -> None:
 
 
 def test_the_buttons_are_found_under_the_message_and_in_its_text() -> None:
-    line = f"  [⬅️ Меню | m:main] {rich.word('a', 'm:info')}{rich.button('b', 'dd:1:ask', 'danger')}{rich.copy('c', 'data=x')}"
+    line = f"  [⬅️ Меню | m:main] {rich.word('a', 'm:info')}{rich.button('b', 'dd:1:ask', 'danger')}<tg-button type=\"copy_text\" text=\"data=x\">c</tg-button>"
     assert [m.group(1) or m.group(2) for m in BUTTON.finditer(line)] == ["m:main", "m:info", "dd:1:ask"]
 
 

@@ -67,7 +67,7 @@ def _slot(n: int, name: str, label: str = "") -> Slot:
 
 def _health(n: int, standing: str) -> SlotHealth:
     return SlotHealth(slot=n, standing=standing, verdict=None, bad_for=0, down_since=None,
-                      up_streak=3 if standing == "alive" else 0, stable=standing == "alive")
+                      up_streak=3 if standing == "alive" else 0)
 
 
 def _narrow(api: type, *names: str) -> type:

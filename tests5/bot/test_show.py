@@ -21,7 +21,6 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from awgbot.bot import screens, show, tidy
 from awgbot.bot.callbacks import CancelCB
-from awgbot.bot.keyboards import common as kb
 from awgbot.bot.place import Place
 from awgbot.bot.store import content, nav, open_store
 from awgbot.bot.tg import refusals
@@ -188,7 +187,7 @@ async def test_start_over_deletes_live_menu_outside_history(chat, db):
     после /start в чате ровно одно живое меню — новое."""
     bot, tg = chat
     first = await live_menu(bot, tg, db)
-    await finish(tg, db, CH, "done", kb.to_menu())
+    await finish(tg, db, CH, "done", menu("done"))
     fin = nav.live(db, Place(CH))
     await show.show_parts(tg.says(CH), db, "screen", menu("s"))     # экран на месте завершителя
     await tidy.start_over(bot, db, Place(CH))
@@ -243,7 +242,7 @@ async def test_cleanup_removes_tracked_except_keep_and_forgets_deleted_live(chat
     for m in (a, b):
         await db.run(content.add, Place(CH), m.message_id)
     fin = tg.post(CH, "f", menu("f"))
-    await db.run(nav.set_live, Place(CH), fin)
+    await db.run(nav.touch, Place(CH), fin)
     await db.run(content.add, Place(CH), fin)
     await tidy.cleanup_content(bot, db, Place(CH), keep=b.message_id)
     assert set(tg.chats[CH]) == {b.message_id}
@@ -390,9 +389,9 @@ async def test_back_to_context_without_any_screen_sends_nothing(chat, db):
 async def test_the_exit_under_the_content_is_live_and_tracked(chat, db):
     bot, tg = chat
     prev = await live_menu(bot, tg, db)
-    await finish(tg, db, CH, "done", kb.to_menu())
+    await finish(tg, db, CH, "done", menu("done"))
     fin = nav.live(db, Place(CH))
-    assert fin != prev and tg.chats[CH][fin]["kb"] == kb.to_menu() and not tg.has(CH, prev)
+    assert fin != prev and tg.chats[CH][fin]["kb"] == menu("done") and not tg.has(CH, prev)
     assert content.pop(db, Place(CH)) == [fin]
     assert fin not in nav.pop_history(db, Place(CH))
 
@@ -406,7 +405,7 @@ async def test_forget_secret_deletes_and_failure_is_silent(chat):
 
 
 async def test_forget_nav_if_takes_one_or_many(db):
-    await db.run(nav.set_live, Place(CH), 9)
+    await db.run(nav.touch, Place(CH), 9)
     await tidy.forget_nav_if(db, Place(CH), 1, 2)
     assert nav.live(db, Place(CH)) == 9
     await tidy.forget_nav_if(db, Place(CH), 9)
@@ -442,7 +441,7 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
             await tidy.cleanup_content(bot, db, Place(CH))
             await show.send_menu(tg.says(CH), db, f"b{step}", menu(f"b{step}"))
         elif op == "fin":
-            await finish(tg, db, CH, f"f{step}", kb.to_menu())
+            await finish(tg, db, CH, f"f{step}", menu("done"))
         elif op == "purge":
             # /start: история меню и живое меню вне её, затем уборка служебных
             await tidy.start_over(bot, db, Place(CH))

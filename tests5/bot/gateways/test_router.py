@@ -48,7 +48,7 @@ NET = "192.0.2.0/24"
 OFF = replace(ORION, lan_subnets=[NET])
 ON = replace(OFF, lan_mode=True)
 LAN = Lan(slot=1, nets=[NET], twins=[], addr=None, space=Space(problem=None, table_error="", issues=[]), resolver=None,
-          peer_nets=[], peer_links=[], lists=Delivery(state="none", why=None, at=None), peer_ack=None)
+          peer_nets=[], lists=Delivery(state="none", why=None, at=None), peer_ack=None)
 LIVE = Channel(slot=1, online=True, link_fresh=True, since=None, seen_at=None, ever=True, has_snap=True, snapshot_at=None,
                version="5.0.0", awg_generation=None, outdated=False, other=None, clock_skew=None, egress_ok=None,
                lan_addr=None, srv_ep=None, fault=None)

@@ -47,11 +47,11 @@ def is_long(text: str) -> bool:
     return _u16(text) > TOAST_BRIEF
 
 
-def toast_cap(text: object, limit: int = TOAST_MAX, *, html: bool = False) -> str:
+def toast_cap(text: object) -> str:
     """toast с заглавной первой буквой: причины отказа сервисы отдают со строчной
     (они же идут в строки карточки после двоеточия), а всплывашка — целое предложение."""
     plain = str(text or "")
-    return toast(plain[:1].upper() + plain[1:], limit, html=html)
+    return toast(plain[:1].upper() + plain[1:])
 
 
 def toast(text: object, limit: int = TOAST_MAX, *, html: bool = False) -> str:

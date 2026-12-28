@@ -106,12 +106,11 @@ def subnet_route_of(routes: list[Any]) -> SubnetRoute:
     return SubnetRoute(False, None, None, "")
 
 
-def dnsmasq_build(out: str) -> tuple[str, bool]:
-    """Из `dnsmasq --version`: строка версии и есть ли в сборке `nftset` (без `no-`)."""
-    first = out.strip().splitlines()[0][:FACT_LINE] if out.strip() else ""
+def nftset_built(out: str) -> bool:
+    """Из `dnsmasq --version`: есть ли в сборке `nftset` (без `no-`)."""
     opts = " " + " ".join(line.split(":", 1)[1] for line in out.splitlines()
                           if line.startswith("Compile time options:")) + " "
-    return first, (" nftset " in opts and " no-nftset " not in opts)
+    return " nftset " in opts and " no-nftset " not in opts
 
 
 # ── исполнение ────────────────────────────────────────────────────────
@@ -128,12 +127,11 @@ class Probes:
         ip_ok = self._ok(["ip", "-V"]) or self._ok(["ip", "--version"])
         try:
             done = self._host.run(["dnsmasq", "--version"], timeout=READ_S, ok=range(256))
-            dnsmasq, nftset = dnsmasq_build(done.out)
-            dnsmasq_present = True
+            dnsmasq, nftset = True, nftset_built(done.out)
         except ApiError as e:
             if e.name != "unavailable":
                 raise
-            dnsmasq, nftset, dnsmasq_present = "", False, False
+            dnsmasq, nftset = False, False
         unit = f"{self._unit}.service"
         unit_ok = unit in self._out(["systemctl", "list-unit-files", unit])
         link_ok = None if link is None else self._ok(["ip", "link", "show", str(link)])
@@ -144,7 +142,7 @@ class Probes:
             except ValueError:
                 got = []
             routes.append(subnet_route_of(got if isinstance(got, list) else []))
-        return Facts(ip_ok, dnsmasq_present, dnsmasq, nftset, unit_ok, link_ok, tuple(routes))
+        return Facts(ip_ok, dnsmasq, nftset, unit_ok, link_ok, tuple(routes))
 
     def _ok(self, argv: list[str]) -> bool:
         """Код 0; программы нет или она отказала — ложь: это факт, а не отказ."""

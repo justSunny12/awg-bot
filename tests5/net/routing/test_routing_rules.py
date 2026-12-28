@@ -23,10 +23,10 @@ OWN_ACT = Want("act", HANDS, CHAT, owning="self", arg="profile")
 
 WANT = {
     "engine": ADMIN_READ, "active": ADMIN_READ, "slot": ADMIN_READ, "slots": ADMIN_READ, "monitor": ADMIN_READ,
-    "grants": ADMIN_READ, "subjects": ADMIN_READ, "lists": ADMIN_READ, "doctor": ADMIN_READ,
+    "grants": ADMIN_READ, "lists": ADMIN_READ, "doctor": ADMIN_READ,
     "provision": ADMIN_ACT, "enabled_put": ADMIN_ACT, "probe": ADMIN_ACT, "switch": ADMIN_ACT,
     "grants_put": ADMIN_ACT, "lists_refresh": ADMIN_ACT,
-    "release": Want("act"), "slot_policy_put": Want("act"), "table": Want("read"),
+    "release": Want("act"), "slot_policy_put": Want("act"), "table": Want("read"), "subjects": Want("read"),
     "grant": OWN_READ, "subject": OWN_READ, "domains": OWN_READ,
     "device": Want("read", HANDS, owning="device", arg="device"),
     "subject_put": OWN_ACT, "domains_add": OWN_ACT, "domain_remove": OWN_ACT, "domains_clear": OWN_ACT,

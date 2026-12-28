@@ -46,7 +46,7 @@ LINKED = Link(slot=1, iface="awg-link-gw", port=Port(51821), cidr=Net4("10.250.0
               ping=Ping(ms=61, at=AT), ping_failed=False, rekey=Rekey(stage="", since=None, print="", auto="", busy=False),
               i1=I1(state="set", tries=0, next_at=None))
 SPACE = Space(problem=None, table_error="", issues=[])
-LAN = Lan(slot=1, nets=[], twins=[], addr=None, space=SPACE, resolver=None, peer_nets=[], peer_links=[], lists=NONE_SENT,
+LAN = Lan(slot=1, nets=[], twins=[], addr=None, space=SPACE, resolver=None, peer_nets=[], lists=NONE_SENT,
           peer_ack=None)
 SMB = Smb(slot=1, own=2, peer=1, delivery=NONE_SENT, tunnel=False)
 BUILT = Cfg(slot=1, gen=4, gen_gateway=4, due=[], failed=[], applied_at=AT, retry=False, env_err=None, link_err=None, uplink_err=None)

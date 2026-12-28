@@ -50,7 +50,7 @@ def _link(slot: int, *, busy: bool = False, rekey: Rekey | None = None) -> Link:
 
 def _alive(*alive: int) -> list[SlotHealth]:
     return [SlotHealth(slot=n, standing="alive" if n in alive else "dead", verdict=None, bad_for=0, down_since=None,
-                       up_streak=0, stable=False) for n in (1, 2)]
+                       up_streak=0) for n in (1, 2)]
 
 
 def _here(sockdir, *, offered=(1, 2), going=(), waits=(), listed=(ORION, VEGA), alive=(1, 2), active=1):

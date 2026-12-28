@@ -83,7 +83,7 @@ class Revs:
         """Своя запись конфига: до неё — пометка, после — отметка записанного в ход как своя."""
         with self._cond:
             track = self._track(iface)
-            self._observe(iface, track, self._rev(iface))         # что лежало до записи (и чужое тоже)
+            self._observe(track, self._rev(iface))         # что лежало до записи (и чужое тоже)
             track.writing += 1
         try:
             yield
@@ -146,7 +146,7 @@ class Revs:
             if track.writing:
                 return track.log[-1].rev if track.log else self._rev(iface)
             rev = self._rev(iface)
-            self._observe(iface, track, rev)
+            self._observe(track, rev)
             return rev
 
     def _answer(self, iface: str, seen: str | None, now: str) -> ConfChange:
@@ -157,11 +157,11 @@ class Revs:
                 got = ConfChange(ConfRev(now), foreign=True, known=False)
             else:
                 got = ConfChange(ConfRev(now), foreign=any(not m.ours for m in list(track.log)[at + 1:]), known=True)
-            self._observe(iface, track, now)
+            self._observe(track, now)
             track.log[-1].issued = True                       # её вызывающий принесёт следующим `seen`
             return got
 
-    def _observe(self, iface: str, track: _Track, rev: str) -> None:
+    def _observe(self, track: _Track, rev: str) -> None:
         # первая отметка хода — точка отсчёта, а не чужая запись: до неё служба хоста ничего не видела
         if not track.log or track.log[-1].rev != rev:
             track.log.append(_Mark(rev, not track.log))

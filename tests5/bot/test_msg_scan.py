@@ -87,10 +87,11 @@ def test_kb_json_round_trips_and_ignores_non_inline_keyboards():
     assert scan.markup_from("") is None and scan.markup_from("[") is None and scan.markup_from("{}") is None
 
 
-def test_has_hide_and_has_action():
-    assert scan.has_hide(kb_json(HIDE)) and not scan.has_action(kb_json(HIDE))
-    assert scan.has_hide(kb_json(EXTEND)) and scan.has_action(kb_json(EXTEND))
-    assert not scan.has_hide(kb_json(MENU)) and scan.has_action(kb_json(MENU))
+def test_hide_is_told_from_the_buttons_of_actions():
+    """«Есть действие» — после снятия «Скрыть» клавиатура осталась."""
+    assert scan.has_hide(kb_json(HIDE)) and scan.without_hide(kb_json(HIDE)) == ""
+    assert scan.has_hide(kb_json(EXTEND)) and scan.without_hide(kb_json(EXTEND))
+    assert not scan.has_hide(kb_json(MENU)) and scan.without_hide(kb_json(MENU))
     one = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="x", callback_data=HIDE_CB)]])
     assert scan.has_hide(kb_json(one))
 
@@ -98,7 +99,7 @@ def test_has_hide_and_has_action():
 @pytest.mark.parametrize("data", [HIDE_CB, KEEP_CB])
 def test_both_hides_are_hides_and_only_one_keeps_the_message(data):
     kb = _kb([("👥", "m:users")], [("Скрыть", data)])
-    assert scan.has_hide(kb) and scan.has_action(kb) and not scan.has_action(_kb([("Скрыть", data)]))
+    assert scan.has_hide(kb) and scan.without_hide(kb) and scan.without_hide(_kb([("Скрыть", data)])) == ""
     assert scan.without_hide(kb) == scan.without_hide(_kb([("👥", "m:users")]))
     assert kb_keeps(kb) is (data == KEEP_CB)
 

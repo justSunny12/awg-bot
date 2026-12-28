@@ -229,10 +229,6 @@ class StateTable:
     def holds(self, key: str) -> bool:
         return _home(key) == self.name
 
-    def keys_of(self, keys: Iterable[str]) -> tuple[str, ...]:
-        """Ключи перечня, которые лежат в этой таблице, — в порядке перечня."""
-        return tuple(k for k in keys if self.holds(k))
-
     def ref(self, schema: str = "") -> str:
         return f"{schema}.{self.name}" if schema else self.name
 

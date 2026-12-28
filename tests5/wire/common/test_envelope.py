@@ -234,19 +234,6 @@ def test_pack_takes_the_time_from_the_caller():
     assert env.unpack(KEY, line)["ts"] == 12345
 
 
-def test_split_cuts_into_parts_of_at_most_size_and_joins_back():
-    blob = "x" * (env.CHUNK * 2 + 5)
-    parts = env.split(blob)
-    assert "".join(parts) == blob and len(parts) == 3 and all(len(p) <= env.CHUNK for p in parts)
-    assert env.split("abc", 2) == ["ab", "c"]
-
-
-def test_split_refuses_more_than_max_chunks():
-    with pytest.raises(ValueError):
-        env.split("x" * (env.MAX_CHUNKS + 1), 1)
-    assert len(env.split("x" * env.MAX_CHUNKS, 1)) == env.MAX_CHUNKS
-
-
 def test_tcp_keepalive_answers_a_flag_instead_of_breaking_the_session():
     """Не вышло включить keepalive (не Linux) — `False`, сессия работает и так; исключением это не кончается."""
     import socket

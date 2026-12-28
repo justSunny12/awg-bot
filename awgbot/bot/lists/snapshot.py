@@ -14,8 +14,7 @@
 """
 from __future__ import annotations
 
-import html
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from datetime import datetime, tzinfo
 
 from awgbot.bot.store import Db, snaps
@@ -41,11 +40,6 @@ def keep(db: Db, username: str, chat: int, title: str, rows: Sequence[str], back
     return links.build(KIND, key=key) if key else ""
 
 
-def rows_of(items: Iterable[object]) -> list[str]:
-    """Строки снимка — каждый элемент `<code>` (адреса, имена): копируются нажатием."""
-    return [f"<code>{html.escape(str(x))}</code>" for x in items]
-
-
 def keep_rows(db: Db, username: str, chat: int, title: str, rows: Sequence[str], back: str, shown: int, *,
               now: datetime, tz: tzinfo) -> str:
     """Готовые строки (HTML) снимком, только если их больше, чем текст показал (`shown`); иначе — пусто."""
@@ -54,4 +48,4 @@ def keep_rows(db: Db, username: str, chat: int, title: str, rows: Sequence[str],
     return keep(db, username, chat, title, rows, back, now=now, tz=tz)
 
 
-__all__ = ["KIND", "keep", "keep_rows", "rows_of"]
+__all__ = ["KIND", "keep", "keep_rows"]

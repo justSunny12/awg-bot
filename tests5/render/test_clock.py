@@ -164,47 +164,43 @@ def test_an_endless_period_ends_with_infinity():
     assert C.end(None) == INFINITY
 
 
-def test_ago_and_remaining_are_counted_from_now_of_the_clock():
-    assert C.ago(at(NOW - timedelta(minutes=5))) == "5 мин назад"
-    assert C.ago(at(NOW)) == "только что"
+def test_the_remainder_is_said_from_ready_seconds():
     assert C.remaining(3 * 86400 + 7200) == "3 дня 2 часа"
 
 
 HOST_REF = datetime(2026, 6, 15, 10, 0, tzinfo=timezone.utc)
 BERLIN = ZoneInfo("Europe/Berlin")
-# момент; на экране, дата, время, конец срока, часть ввода (как скопирует человек), «назад» — строки прежних
+# момент; на экране, дата, время, конец срока, часть ввода (как скопирует человек) — строки прежних
 # форматтеров для пояса BERLIN и «сейчас» HOST_REF: прошлый год, зима и лето, завтра, этот и следующий месяц
 SAMPLES = [
     ("2025-05-12T09:00:00+00:00", "12.05.25 11:00 (UTC+2)", "12.05.25", "11:00 (UTC+2)", "12.05.25 11:00 (UTC+2)",
-     "12.05.2025 11:00", "399 дн 1 ч назад"),
+     "12.05.2025 11:00"),
     ("2026-05-06T15:00:41+00:00", "06.05 17:00 (UTC+2)", "06.05", "17:00 (UTC+2)", "06.05 17:00 (UTC+2)",
-     "06.05.2026 17:00:41", "39 дн 18 ч назад"),
+     "06.05.2026 17:00:41"),
     ("2026-06-14T10:00:00+00:00", "14.06 12:00 (UTC+2)", "14.06", "12:00 (UTC+2)", "14.06 12:00 (UTC+2)",
-     "14.06.2026 12:00", "24 ч назад"),
+     "14.06.2026 12:00"),
     ("2026-06-15T15:00:41+00:00", "15.06 17:00 (UTC+2)", "15.06", "17:00 (UTC+2)", "15.06 17:00 (UTC+2)",
-     "15.06.2026 17:00:41", None),
+     "15.06.2026 17:00:41"),
     ("2026-06-16T10:00:00+00:00", "16.06 12:00 (UTC+2)", "16.06", "12:00 (UTC+2)", "16.06 12:00 (UTC+2)",
-     "16.06.2026 12:00", None),
+     "16.06.2026 12:00"),
     ("2026-06-17T15:00:41+00:00", "17.06 17:00 (UTC+2)", "17.06", "17:00 (UTC+2)", "17.06 17:00 (UTC+2)",
-     "17.06.2026 17:00:41", None),
-    ("2026-07-03T09:00:00+00:00", "03.07 11:00 (UTC+2)", "03.07", "11:00 (UTC+2)", "03.07", "03.07.2026 11:00",
-     None),
+     "17.06.2026 17:00:41"),
+    ("2026-07-03T09:00:00+00:00", "03.07 11:00 (UTC+2)", "03.07", "11:00 (UTC+2)", "03.07", "03.07.2026 11:00"),
     ("2026-07-30T15:00:41+00:00", "30.07 17:00 (UTC+2)", "30.07", "17:00 (UTC+2)", "30.07",
-     "30.07.2026 17:00:41", None),
+     "30.07.2026 17:00:41"),
     ("2027-01-01T10:00:00+00:00", "01.01.27 11:00 (UTC+1)", "01.01.27", "11:00 (UTC+1)", "01.01.27",
-     "01.01.2027 11:00", None),
+     "01.01.2027 11:00"),
 ]
 
 
-@pytest.mark.parametrize("iso, shown, date, clock_, end, typed, ago", SAMPLES)
-def test_the_same_strings_as_the_old_formatters(iso, shown, date, clock_, end, typed, ago):
+@pytest.mark.parametrize("iso, shown, date, clock_, end, typed", SAMPLES)
+def test_the_same_strings_as_the_old_formatters(iso, shown, date, clock_, end, typed):
     clock = Clock(BERLIN, HOST_REF.astimezone(BERLIN))
     m = at(datetime.fromisoformat(iso))
     assert (clock.dt(m), clock.date(m), clock.clock(m), clock.end(m)) == (shown, date, clock_, end)
     assert copied(clock.fmt_input(m)) == typed
     assert clock.parse_input(typed) == m
     assert clock.end_bare(m) == end.split(" (")[0], "конец без метки — тот же конец, только без неё"
-    assert (clock.ago(m) if ago is not None else None) == ago
 
 
 def test_the_label_and_the_quiet_hours_as_the_old_formatters():

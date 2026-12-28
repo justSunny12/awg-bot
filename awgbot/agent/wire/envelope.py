@@ -180,17 +180,6 @@ def seq_of(raw: Mapping[str, Json]) -> int:
         return 0
 
 
-def split(blob: str, size: int = CHUNK) -> list[str]:
-    """Длинное поле тела — частями не длиннее `size` знаков, не больше `MAX_CHUNKS` (больше —
-    `ValueError`): так режутся фиды для шлюза (`lists_part`)."""
-    if size <= 0:
-        raise ValueError("size")
-    parts = [blob[i:i + size] for i in range(0, len(blob), size)] or [""]
-    if len(parts) > MAX_CHUNKS:
-        raise ValueError("too_many_chunks")
-    return parts
-
-
 def tcp_keepalive(sock: object, *, idle: int = KEEPALIVE_IDLE, interval: int = KEEPALIVE_INTERVAL,
                   count: int = KEEPALIVE_COUNT) -> bool:
     """Включить TCP keepalive на сокете сессии (поток ядра, не прикладной байт: в простое канал шлёт только

@@ -30,9 +30,8 @@ def test_the_mailed_line_only_when_something_went_by_mail():
 
 @pytest.mark.parametrize("role", ["admin", "user", "holder", ""])
 def test_the_digest_names_no_terminal_command(role):
-    """Глагола списка событий в терминале нет — сводка его не зовёт никому, ни в чате, ни письмом."""
+    """Глагола списка событий в терминале нет — сводка его не зовёт никому."""
     assert "awg-bot" not in compose.digest(_d(role)).text
-    assert "awg-bot" not in words.plain({"traffic": 6})
 
 
 def test_the_digest_has_only_hide():

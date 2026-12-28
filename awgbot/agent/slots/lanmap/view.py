@@ -76,9 +76,8 @@ def lan(ctx: Ctx, w: World, slot: int) -> Lan:
     if snap is not None and snap.peer_nets is not None:
         peer_ack = PeerNetsSeen(ok=snap.peer_nets.ok, missing=[m[:64] for m in snap.peer_nets.missing])
     peer_nets = [Net4(str(p)) for p in peer_prefixes(w, r)]
-    links = [SlotId(n) for n in w.transit if n != r.id] if peer_nets else []
     return Lan(slot=SlotId(r.id), nets=[Net4(n) for n in r.lan_subnets], twins=pairs(w, r), addr=addr,
-               space=space_of(ctx, w, r), resolver=resolver_of(ctx), peer_nets=peer_nets, peer_links=links,
+               space=space_of(ctx, w, r), resolver=resolver_of(ctx), peer_nets=peer_nets,
                lists=ctx.parts.gw.lists(SlotId(r.id)), peer_ack=peer_ack)
 
 

@@ -121,7 +121,6 @@ class Facts:
     """Обвязка транзита со слов хоста — факты для самопроверки."""
     ip: bool                                       # `ip` есть
     dnsmasq: bool                                  # резолвер установлен
-    dnsmasq_version: Annotated[str, Max(FACT_LINE)]
     nftset: bool                                   # сборка резолвера умеет наборы nftables
     resolver_unit: bool                            # юнит службы резолвера есть
     link: bool | None                              # интерфейс линка есть; не спрашивали — None

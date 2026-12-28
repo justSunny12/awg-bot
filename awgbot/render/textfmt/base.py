@@ -44,14 +44,13 @@ def _e(s: object) -> str:
 # единица, объём и склонение — render/units (общие у агента и бота), здесь те же объекты
 
 
-def used_of_limit(used: int, limit_bytes: int, note: str = "") -> str:
+def used_of_limit(used: int, limit_bytes: int) -> str:
     """«8,99 из 50 ГБ» (единица одна, по большему, — не повторяем);
-    без лимита — «8,99 ГБ». note — чей лимит, в скобках: «… (лимит
-    устройства)»; лимит профиля — без пометки."""
+    без лимита — «8,99 ГБ»."""
     if not limit_bytes:
         return volume(used)
     unit, ub = unit_for(used, limit_bytes)
-    return f"{amount(used, ub)} из {amount(limit_bytes, ub)} {unit}" + (f" ({note})" if note else "")
+    return f"{amount(used, ub)} из {amount(limit_bytes, ub)} {unit}"
 
 
 # ─────────────────────────────────────────────────────────────────────────────

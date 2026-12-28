@@ -29,7 +29,7 @@ VEGA = Slot(id=2, device=12, name="Вега", label="дача", link="awg-link-g
             usable=True, created_at=AT)
 WORKING = Engine(provisioned=True, awake=True, enabled=True, working=True, why=None, layer=None, net=None, passing=True)
 CARRYING = Active(slot=1, switched_at=None, hold=None)
-ALIVE = tuple(SlotHealth(slot=n, standing="alive", verdict="ok", bad_for=0, down_since=None, up_streak=9, stable=True)
+ALIVE = tuple(SlotHealth(slot=n, standing="alive", verdict="ok", bad_for=0, down_since=None, up_streak=9)
               for n in (1, 2))
 SERVED: dict[str, tuple[type, tuple[str, ...]]] = {
     "slots": (slots_api.Api, ("list", "get")),

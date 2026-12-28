@@ -25,7 +25,7 @@ from typing import Final
 from awgbot.proto.types import Moment
 from awgbot.render import moment as _m
 from awgbot.render.textfmt.rich import when
-from awgbot.render.timeutil.fmt import age_ago, fmt_remaining_short
+from awgbot.render.timeutil.fmt import fmt_remaining_short
 
 YEARS: Final = (2000, 2199)                      # годы, в которых ввод даты — дата, а не опечатка
 INFINITY: Final = "∞"                            # конец бессрочного периода
@@ -66,10 +66,6 @@ class Clock:
     def dt_bare(self, at: Moment) -> str:
         """«12.10 18:00» — без метки пояса: для строки под другой датой, которая её несёт."""
         return _m.fmt_dt_ui(self._at(at), self.tz, self.now, label=False)
-
-    def clock_bare(self, at: Moment) -> str:
-        """«18:00» — без метки пояса: для строки под другой датой, которая её несёт."""
-        return _m.fmt_clock_ui(self._at(at), self.tz, label=False)
 
     def end(self, at: Moment | None) -> str:
         """Конец периода словами показа; `None` — «∞»."""
@@ -114,10 +110,6 @@ class Clock:
         if not 0 < unix <= self.now.timestamp() + TG_AHEAD_S:
             return text
         return when(unix, fmt, text)
-
-    def ago(self, at: Moment) -> str:
-        """Сколько прошло до «сейчас» — словами показа («5 мин назад»)."""
-        return age_ago(int(self.elapsed(at)))
 
     def elapsed(self, at: Moment) -> float:
         """Секунд от `at` до «сейчас» этого показа."""

@@ -86,7 +86,6 @@ def test_the_stale_action_words_are_the_release_toast():
 @pytest.mark.parametrize("ours, path, name", [
     ("HIDE", "awgbot/bot/keyboards/common.py", "hide_only"),
     ("HIDE", "awgbot/bot/keyboards/common.py", "append_hide_row"),
-    ("CONFIRM_CANCEL", "awgbot/bot/keyboards/common.py", "confirm"),
     ("MENU_COMMAND", "awgbot/runtime/main/startup.py", "_menu_command"),
 ])
 def test_inline_words_are_the_release_words(ours, path, name):

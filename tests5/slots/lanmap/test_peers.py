@@ -1,4 +1,4 @@
-"""Связь подсетей (`peers`, `peer_nets`, `Lan.peer_nets`, `Lan.peer_links`): только пригодные слоты с VPN-транзитом и
+"""Связь подсетей (`peers`, `peer_nets`, `Lan.peer_nets`): только пригодные слоты с VPN-транзитом и
 не меньше двух; адреса соседа — в его префиксе пространства; выключенное пространство, слот без транзита и шлюз
 другой линии — причиной; подсети соседей уходят шлюзу в `AllowedIPs` шлюзовой стороны линка (`SlotLink.peer_lan_nets`).
 
@@ -79,7 +79,6 @@ def test_a_slot_of_another_line_is_not_taken(w):
 def test_the_lan_read_names_the_neighbours(w):
     _three(w, t3=True)
     got = w.slots.lan(1)
-    assert sorted(got.peer_links) == [2, 3]
     assert sorted(str(n) for n in got.peer_nets) == [prefix(2), prefix(3)], \
         "подсети соседей в туннеле — не их префиксы целиком"
     assert all(_inside(p.twins, p.slot) for p in w.slots.peers(1).peers)

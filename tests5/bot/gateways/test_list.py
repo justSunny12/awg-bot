@@ -38,7 +38,7 @@ UNTIL = "2026-12-12T19:00:00+05:00"
 
 def _health(slot: int, standing: str = "alive", verdict: str | None = "ok", bad_for: int = 0) -> SlotHealth:
     return SlotHealth(slot=slot, standing=standing, verdict=verdict, bad_for=bad_for,
-                      down_since=None, up_streak=0, stable=False)
+                      down_since=None, up_streak=0)
 
 
 def _join(slot: int, kind: str, state: str, name: str, row: bool) -> Join:

@@ -223,10 +223,10 @@ class GatewayHost:
         up = self._uplink()
         return GwState(installed=True, applied=True, mark=self.mark, gateway_pubkey=None,  # type: ignore[arg-type]
                        uplink="unchanged" if up else "", uplink_if=IfName(UPLINK) if up else None,
-                       link_up=self.link_up, lan_mode=self.lan_mode,
+                       lan_mode=self.lan_mode,
                        lan_if=IfName(WAN) if self.lan_mode else None,
                        lan_addr=Addr4(LAN_ADDR) if self.lan_mode else None, lan_fail="",
-                       ssh_port=Port(self.ssh_port), ssh_filter=False, ssh_allow_count=0, router=Addr4(ROUTER))
+                       ssh_port=Port(self.ssh_port), ssh_filter=False, router=Addr4(ROUTER))
 
     def gw_env(self) -> GwEnv:
         """`link.gw_env`: параметры юнита обвязки; записанное `gw_env_put` и сопряжением — поверх стоявших."""
