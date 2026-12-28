@@ -1,0 +1,7 @@
+{
+  "schema": 2,
+  "version": "5.0.0",
+  "awg_gen": 1,
+  "compat_floor": "5.0.0",
+  "requires": "5.0.0"
+}

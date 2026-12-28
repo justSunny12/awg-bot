@@ -1,0 +1,1 @@
+{"body":{"clamps":["awglink1"],"dst":["vpn_u2"],"hooks":["192.0.2.0/25"],"mark":1,"rules":[["rt_src_u2","vpn_u2"]],"src":{"rt_src_u2":["192.0.2.30","192.0.2.31"]}},"gen":1}
