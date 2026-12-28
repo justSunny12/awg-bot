@@ -4,7 +4,7 @@
 Сервер отвечает пачкой; агент шлюза — своей пачкой мгновенных чтений и долгим чтением проверок рядом. Все три идут разом:
 молчащий шлюз держит экран не дольше одного предела, а не их суммы. Нет связи — «Нагрузка» и «Здоровье» говорят об этом,
 строк питания и дисков нет, остальное — со слов сервера; момент замера тогда не выдумывается. Шлюз чужой линии
-выпусков или на версии старше сервера — сказано под путём; чужой линии действий шлюзу («Сделать активным», «Восстановить») нет.
+выпусков, на версии старше сервера или с ушедшими часами — сказано под путём; чужой линии действий шлюзу («Сделать активным», «Восстановить») нет.
 
 Пинг — сам значение: нажатие меряет заново, карточка на месте с подсвеченным новым значением; «нет ответа» — исход
 замера, а не отказ. Второе нажатие, пока первое меряет, уходит без замера: замер — несколько секунд службы хоста.
@@ -57,18 +57,18 @@ def _gw(got: Any, n: int) -> tuple[bool, list[Any]]:
 
 async def _read(link: Link, slot: int) -> tuple[list[Any], Any, Any, Any]:
     """Пачка сервера, пачка шлюза, проверки шлюза, документ настроек слота — разом; пачка сервера — как есть, без
-    отказов. Документ — рядом с пачкой: сервер собирает его чтением службы хоста."""
+    отказов. Документ и канал слота (часы шлюза) — рядом с пачкой: сервер собирает их чтением службы хоста."""
     slots = link.of(slots_api.Api, "slots")
     mon = link.of(mon_api.Api, "gw.mon", to=slot)
     updates = link.of(updates_api.Api, "updates")
-    server, own, checks, cfg = await asyncio.gather(
+    server, own, checks, slow = await asyncio.gather(
         link.batch(slots.get.call(slot), link.of(routing_api.Api, "routing").active.call(), slots.link.call(slot),
                    slots.lan.call(slot), slots.smb.call(slot), link.of(traffic_api.Api, "traffic").of_gateways.call(),
                    updates.gateway.call(slot), updates.installed.call()),
         reads.tried(link.batch(link.of(health_api.Api, "health", to=slot).resources.call(), mon.hardware.call(), to=slot),
                     common.SLOW_READ),
-        reads.tried(mon.state(), common.SLOW_READ), reads.tried(slots.cfg(slot), common.SLOW_READ))
-    return reads.batch_ok(server, NO_SLOT), own, checks, cfg
+        reads.tried(mon.state(), common.SLOW_READ), reads.tried(link.batch(slots.cfg.call(slot), slots.channel.call(slot)), common.SLOW_READ))
+    return reads.batch_ok(server, NO_SLOT), own, checks, slow
 
 
 def _unbuilt(cfg: Any) -> str:
@@ -81,7 +81,8 @@ def _unbuilt(cfg: Any) -> str:
 
 async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pinged | None = None) -> screens.Parts:
     """(текст, панель) карточки; слота нет — отказ «слота нет» наружу. `pinged` — замер, только что сделанный."""
-    (s, active, ln, lan, smb, usage, agent, installed), own, checks, cfg = await _read(link, slot)
+    (s, active, ln, lan, smb, usage, agent, installed), own, checks, slow = await _read(link, slot)
+    cfg, channel = [slow] * 2 if isinstance(slow, RemoteError) else slow
     heard, (res, hw) = _gw(own, 2)
     told, (health,) = _gw([checks], 1)
     smart_failed = hw is not None and hw.smart == "fail"
@@ -120,6 +121,9 @@ async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pi
     notes = [words.unbuilt(why)] if why else [] if s.usable else [words.other_line()]
     if s.usable and agent is not None and hosts.behind(str(agent.version), str(installed.version)):
         notes.append(words.behind(str(agent.version), str(installed.version)))
+    skew = None if isinstance(channel, RemoteError) else channel.clock_skew
+    if skew is not None:
+        notes.append(words.clock_off(int(skew)))
     return words.page(top, notes, rows, *blocks), common.under()
 
 

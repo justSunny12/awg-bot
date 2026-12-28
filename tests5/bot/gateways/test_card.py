@@ -20,7 +20,7 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Disk, Load, Resources
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import (I1, NO_SLOT, Cfg, Delivery, Lan, LanIssue, Link, Ping, Rekey, Smb, Space, Twin)
+from awgbot.agent.slots.model import (I1, NO_SLOT, Cfg, Channel, Delivery, Lan, LanIssue, Link, Ping, Rekey, Smb, Space, Twin)
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Flow
 from awgbot.agent.updates import api as updates_api
@@ -50,6 +50,8 @@ LAN = Lan(slot=1, nets=[], twins=[], addr=None, space=SPACE, resolver=None, peer
           peer_ack=None)
 SMB = Smb(slot=1, own=2, peer=1, delivery=NONE_SENT, tunnel=False)
 BUILT = Cfg(slot=1, gen=4, gen_gateway=4, due=[], failed=[], applied_at=AT, retry=False, env_err=None, link_err=None, uplink_err=None)
+HEARD = Channel(slot=1, online=True, link_fresh=True, since=AT, seen_at=AT, ever=True, has_snap=True, snapshot_at=AT, version="5.0.1",
+                awg_generation=1, outdated=False, other=None, clock_skew=None, egress_ok=True, lan_addr=None, srv_ep=None, fault=None)
 USED = DeviceUsage(device=11, limit=0, profile_limit=0, month=Flow(rx=3 * GIB, tx=GIB), period=Flow(rx=0, tx=0),
                    rf_month=Flow(rx=0, tx=0), last_handshake=None, online=True)
 RES = Resources(cpu=Load(shown=12, centi=1200), ram=Load(shown=37, centi=3700), disk=Load(shown=5, centi=500),
@@ -60,10 +62,10 @@ HW = Hardware(hostname="gw", temp_mc=48500, power=Power(now=(), ever=()), smart=
               module=Module(version="", srcversion="", tag=""), at=AT, fresh=True)
 AGENT = FleetGw(slot=1, version="5.0.1", online=True, active=True, release=True, participant=True, step=None)
 FINE = Health(fresh=True, checks=(Check(code="guard", ok=True),), egress_ok=True, problems=0, at=AT)
-SERVED = {"slots": (slots_api.Api, ("link", "lan", "smb", "ping", "cfg")), "traffic": (traffic_api.Api, ("of_gateways",)),
+SERVED = {"slots": (slots_api.Api, ("link", "lan", "smb", "ping", "cfg", "channel")), "traffic": (traffic_api.Api, ("of_gateways",)),
           "updates": (updates_api.Api, ("gateway", "installed")),
           "health": (health_api.Api, ("resources",)), "gw.mon": (mon_api.Api, ("state", "hardware"))}
-ANSWERS = {"slots": {"link": LINKED, "lan": LAN, "smb": SMB, "ping": 43, "cfg": BUILT}, "traffic": {"of_gateways": [USED]},
+ANSWERS = {"slots": {"link": LINKED, "lan": LAN, "smb": SMB, "ping": 43, "cfg": BUILT, "channel": HEARD}, "traffic": {"of_gateways": [USED]},
            "updates": {"gateway": AGENT, "installed": Installed(version="5.0.1", digest="", release_build=True, generation=1)},
            "health": {"resources": RES}, "gw.mon": {"state": FINE, "hardware": HW}}
 GATEWAY_OPS = (("health", "resources"), ("gw.mon", "hardware"), ("gw.mon", "state"))
@@ -191,6 +193,22 @@ async def test_a_gateway_behind_the_server_is_told_with_both_versions(sockdir, v
         await h.press(CARD1)
         assert (words.behind(version, "5.0.1") in h.shown) is said
         assert h.shown.count("5.0.1") == int(said), "версия сервера названа не той строкой"
+
+
+@pytest.mark.parametrize("skew", [180, -7200])
+async def test_a_gateway_whose_clock_went_off_is_told_which_way(sockdir, skew):
+    """Канал часов не сверяет: кроме карточки, об ушедших часах не скажет никто, а по ним идут TLS и расписания."""
+    async with _stand(sockdir, slots={"channel": dataclasses.replace(HEARD, clock_skew=skew)}) as h:
+        await h.press(CARD1)
+        assert words.clock_off(skew) in h.shown and words.clock_off(-skew) not in h.shown
+
+
+async def test_a_channel_not_read_keeps_the_card_and_the_word_about_settings(sockdir):
+    built = dataclasses.replace(BUILT, env_err="wide_net")
+    async with _stand(sockdir, slots={"cfg": built}) as h:
+        _set(h, "slots", "channel", refuse=("failed", {"why": "io"}))
+        await h.press(CARD1)
+        assert words.unbuilt("wide_net") in h.shown
 
 
 async def test_a_gateway_missing_from_the_fleet_keeps_the_card(sockdir):
@@ -399,4 +417,4 @@ async def test_the_card_costs_four_lines_and_only_long_readings_go_alone(sockdir
         got = await h.s.agent.lines_of(lambda: h.press(CARD1))
     assert got == sorted([("slots.get", "routing.active", "slots.link", "slots.lan", "slots.smb", "traffic.of_gateways",
                            "updates.gateway", "updates.installed"),
-                          ("health.resources", "gw.mon.hardware"), ("gw.mon.state",), ("slots.cfg",)])
+                          ("health.resources", "gw.mon.hardware"), ("gw.mon.state",), ("slots.cfg", "slots.channel")])

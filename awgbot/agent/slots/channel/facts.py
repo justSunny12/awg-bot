@@ -26,7 +26,7 @@ from awgbot.agent.slots.store import SlotRow
 from awgbot.common.version import numbers
 from awgbot.proto.errors import ApiError
 from awgbot.proto import release as own_release
-from awgbot.proto.types import VERSION_MAX, Addr4, IfName, Moment, Seconds, Version
+from awgbot.proto.types import VERSION_MAX, Addr4, IfName, Moment, Version
 
 log = logging.getLogger("awgbot.agent.slots")
 
@@ -97,15 +97,16 @@ def _addr(text: str | None) -> Addr4 | None:
         return None
 
 
-def _skew(ctx: Ctx, slot: int) -> Seconds | None:
+def _skew(ctx: Ctx, slot: int) -> int | None:
+    """Часы шлюза минус часы сервера, с: `ts` снимка против момента приёма; меньше `SKEW_S` — `None`."""
     ts, at = ctx.store.state.text("gwlink_snap_ts", slot), ctx.store.state.text("gwlink_snap_at", slot)
     if not ts or not at:
         return None
     try:
-        got = abs(int(ctx.clock.parse(ts).timestamp() - ctx.clock.parse(at).timestamp()))
+        got = int(ctx.clock.parse(ts).timestamp() - ctx.clock.parse(at).timestamp())
     except ValueError:
         return None
-    return Seconds(got) if got >= SKEW_S else None
+    return got if abs(got) >= SKEW_S else None
 
 
 def _srv_ep(ctx: Ctx, slot: int) -> Addr4 | None:

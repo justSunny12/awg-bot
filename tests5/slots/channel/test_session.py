@@ -199,7 +199,7 @@ def test_a_line_of_a_past_session_does_not_pass_in_the_next_one(w):
 # ── часы ─────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("off, want", [
-    (timedelta(days=1), 86400), (timedelta(minutes=5), 300), (-timedelta(minutes=5), 300),
+    (timedelta(days=1), 86400), (timedelta(minutes=5), 300), (-timedelta(minutes=5), -300),
     (timedelta(minutes=1), None)])
 def test_the_gateway_clock_is_not_checked_and_its_skew_shows_from_two_minutes(w, off, want):
     gw = w.usable_slot(1)

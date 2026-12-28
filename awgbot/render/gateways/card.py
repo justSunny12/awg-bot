@@ -91,6 +91,12 @@ def behind(gateway: str, server: str) -> str:
     return rich.para(f"🟡 Шлюз на {esc_q(ver(gateway))}, сервер AWG на {esc_q(ver(server))} — обнови его в {PLACE}")
 
 
+def clock_off(skew: int) -> str:
+    """Часы шлюза разошлись с часами сервера на `skew` секунд (больше нуля — спешат): по ним идут TLS и расписания."""
+    side = "спешат" if skew > 0 else "отстают"
+    return rich.para(f"⚠️ Часы шлюза {side} на {age_short(abs(skew))} — проверь на нём синхронизацию времени")
+
+
 def link(iface: str, port: int, handshake_s: float | None) -> str:
     """«`awg-link-gw:51821` · хендшейк 40 с»; рукопожатия не было — так и сказано."""
     seen = NO_HANDSHAKE if handshake_s is None else f"хендшейк {age_short(handshake_s)}"
@@ -203,6 +209,6 @@ def page(top: str, notes: Sequence[str], rows: Sequence[tuple[str, str]], *block
 
 __all__ = ["ADDRESS", "ALL", "CARRIES", "DISKS", "HEALTH_ASK", "HEALTH_BAD", "HEALTH_OK", "HEALTH_SMART", "KEYS", "LINK", "LOAD",
            "MAKE_ACTIVE", "NOT_MEASURED", "NO_ADDRESS", "NO_DATA", "NO_HANDSHAKE", "OFF", "ON", "PING", "PING_ASK",
-           "PING_SILENT", "POWER", "RECALL", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address", "behind",
+           "PING_SILENT", "POWER", "RECALL", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address", "behind", "clock_off",
            "foot", "head", "health", "keys_wait", "link", "load", "network", "other_line", "page", "ping", "power", "smb", "switch",
            "traffic", "traffic_label", "unbuilt", "unseen"]
