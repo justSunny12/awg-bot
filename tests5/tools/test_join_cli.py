@@ -353,7 +353,11 @@ def test_going_prints_the_number_for_each_going_phase(rig, monkeypatch, capsys, 
 
 @pytest.mark.parametrize("got", [P("refused", why="refused", refused_why="code"), None], ids=["refused", "none"])
 def test_going_prints_nothing_for_a_refused_or_missing_pairing(rig, monkeypatch, capsys, got):
+    """Шлюз, который ещё не был подключён, — отдельным словом: прежних ключей у него нет."""
     _script(rig, monkeypatch, Script(P("pairing"), before=got))
+    run = _run(rig, capsys, "--going", env={})
+    assert run.rc == agentcli.RC_OK and run.lines == [cli.NEW]
+    _admin(rig)
     run = _run(rig, capsys, "--going", env={})
     assert run.rc == agentcli.RC_OK and run.out == ""
 

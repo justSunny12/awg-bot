@@ -4,7 +4,7 @@ tools/join.py — подключение шлюза к серверу AWG ком
 эту команду руками не набирает.
 
     AWG_JOIN_TOKEN=<команда> python -m tools.join   сопряжение через агента (`gw.join.begin`) и ход до итога
-    python -m tools.join --going                    номер идущего сопряжения (stdout) или пусто
+    python -m tools.join --going                    номер идущего сопряжения (stdout), `new` или пусто
 
 Токен — только окружением: argv виден в `ps` и в журнале sudo, а в выводе команды его нет. Линк по ключам токена,
 запись сопряжения и сессию с сервером ведёт агент шлюза; команда печатает ход — рамку с кодом сверки, неверный код,
@@ -13,7 +13,8 @@ tools/join.py — подключение шлюза к серверу AWG ком
 «линк поднят» нет: её печатает только начатое заново сопряжение.
 
 `--going` — для установщика: номер печатается, пока сопряжение идёт или доведено (та же команда — без вопроса
-«ключи будут заменены»); отказ сервера и «сопряжения нет» — пусто.
+«ключи будут заменены»). Сопряжения нет или сервер его закрыл: шлюз ещё ни разу не был подключён (администратора у него
+нет — его назначает верный код) — `new`, и терять ему нечего; был — пусто.
 
 Коды: 0 — шлюз подключён (у `--going` — ответ получен), 1 — отказ (агент, сервер, срок, линия выпусков, линк),
 2 — не по форме, 3 — агент не принимает команды, 130 — прерван человеком (подключение идёт дальше в агенте).
@@ -38,6 +39,7 @@ from tools import agentcli
 USAGE: Final = "usage: AWG_JOIN_TOKEN=<команда подключения> python -m tools.join | python -m tools.join --going"
 ENV: Final = "AWG_JOIN_TOKEN"
 GOING_FLAG: Final = "--going"
+NEW: Final = "new"                             # шлюз ещё не был подключён: спрашивать о прежних ключах не о чем
 # фазы, в которых повтор той же команды линк не трогает (`gw.join` `begin.GOING`): из договора, не из тела соседа
 GOING: Final = frozenset((*OPEN, "done"))
 POLL_S: Final = 1.0
@@ -45,6 +47,7 @@ RC_INTERRUPTED: Final = 130
 RULE: Final = "─" * 42
 OP_BEGIN: Final = "gw.join.begin"
 OP_PROGRESS: Final = "gw.join.progress"
+OP_ADMIN: Final = "identity.admin"
 
 _WHY: Final = {
     "code": "сервер AWG закрыл подключение: код не подтверждён трижды.\n"
@@ -219,13 +222,18 @@ def _join(link: agentcli.Keyed, token: str, sleep: Callable[[float], None], now:
 
 
 def _going(link: agentcli.Keyed) -> int:
+    op = OP_PROGRESS
     try:
         got = cast(join_api.Api, agentcli.of(join_api.Api, "gw.join", link)).progress()
+        if got is not None and got.phase in GOING:
+            print(got.id)
+            return agentcli.RC_OK
+        op = OP_ADMIN
+        if agentcli.identity(link).admin() is None:
+            print(NEW)
     except RemoteError as e:
-        _err(agentcli.refusal(OP_PROGRESS, e, host="шлюза", caller=link))
+        _err(agentcli.refusal(op, e, host="шлюза", caller=link))
         return agentcli.RC_REFUSED
-    if got is not None and got.phase in GOING:
-        print(got.id)
     return agentcli.RC_OK
 
 

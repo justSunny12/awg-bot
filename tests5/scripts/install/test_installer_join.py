@@ -245,6 +245,15 @@ def test_another_none_or_no_answer_about_the_running_command_is_asked(tmp_path, 
     assert r.returncode == 0 and calls == [GOING] and "отмена — ничего не изменено" in r.stdout, (r.stderr, calls)
 
 
+@pytest.mark.parametrize("have", ["3.4.0", "3.3.1"])
+@pytest.mark.parametrize("tty", [True, False])
+def test_a_gateway_never_connected_is_not_asked_about_former_keys(tmp_path, have, tty):
+    """Подключение отменили до кода и выполнили новую команду: прежних ключей нет, вопрос о них лишний."""
+    r, calls = _existing(tmp_path, have, "3.4.0", "n", going="new", tty=tty)
+    assert r.returncode == 0 and "Продолжить?" not in r.stdout + r.stderr, r.stderr
+    assert "ещё не подключён — подключаю" in r.stdout and calls[0] == GOING and len(calls) == 2, calls
+
+
 def test_without_a_terminal_it_asks_for_yes(tmp_path):
     """Трубой кита терминала нет — не молчаливое «нет» и не падение
     read, а внятный отказ; с --yes — подключение без вопроса."""
