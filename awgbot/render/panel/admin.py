@@ -272,7 +272,7 @@ def tail_facts(t: Tail) -> list[tuple[str, str]]:
         tag, n, total = t.run
         rows.append((f"🟡 Обновление до {_e(ver(tag))}", rich.go(links.UPD, f"{n} из {total}")))
     elif t.available:
-        rows.append(("⬆️ Доступна версия", rich.go(links.CHANGES, ver(t.available))))
+        rows.append(("⬆️ Доступно обновление", rich.go(links.CHANGES, ver(t.available))))
     return rows + migration_facts(t.migration)
 
 
