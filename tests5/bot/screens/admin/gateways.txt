@@ -2131,20 +2131,35 @@
 = edit #1
 <p><b>Теперь настроим роутер</b></p>
 <p>Готовые команды для терминала (подставь АДРЕС_ШЛЮЗА в локальной подсети роутера):</p>
-<tg-button-row><tg-button type="callback_data" data="gws:router_on:1:mt">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router_on:1:ow">OpenWrt</tg-button></tg-button-row>
+<details><summary>MikroTik (RouterOS 7)</summary>
 <pre>/routing table add disabled=no fib name=antiblock
-/ip firewall mangle
-add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
-add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
-    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip route add dst-address=0.0.0.0/0 gateway=АДРЕС_ШЛЮЗА routing-table=antiblock
-/ip firewall filter
-add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
-/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
-<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
-<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
-<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button><tg-button type="callback_data" data="gws:lan_undo:1:router_on">Отмена</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+/ip firewall mangle add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
+/ip firewall mangle add action=mark-routing chain=prerouting comment=all-LAN-via-gw new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter disable [find action=fasttrack-connection]
+/ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
+/ip dhcp-server lease make-static [find address=АДРЕС_ШЛЮЗА dynamic=yes]
+/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА
+/ipv6 nd set [find] disabled=yes
+/ipv6 dhcp-server disable [find]</pre>
+</details>
+<details><summary>OpenWRT</summary>
+<pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables
+for o in \
+  network.gw=route network.gw.interface=lan network.gw.target=0.0.0.0/0 network.gw.gateway=АДРЕС_ШЛЮЗА network.gw.table=vpn \
+  network.gw1=rule network.gw1.src=АДРЕС_ШЛЮЗА/32 network.gw1.priority=100 network.gw1.lookup=main \
+  network.gw2=rule network.gw2.src=192.168.88.0/24 network.gw2.dest=192.168.88.0/24 network.gw2.priority=110 network.gw2.lookup=main \
+  network.gw3=rule network.gw3.src=192.168.88.0/24 network.gw3.priority=120 network.gw3.lookup=vpn \
+  firewall.gw=rule firewall.gw.name=asym-via-gw firewall.gw.src=lan firewall.gw.dest=lan firewall.gw.src_ip=192.168.88.0/24 firewall.gw.proto=all firewall.gw.target=ACCEPT \
+  firewall.@defaults[0].drop_invalid=0 firewall.@defaults[0].flow_offloading=0 firewall.@defaults[0].flow_offloading_hw=0 \
+  dhcp.gw=host dhcp.gw.ip=АДРЕС_ШЛЮЗА dhcp.gw.mac=$(awk &#x27;$1==&quot;АДРЕС_ШЛЮЗА&quot;{print $4}&#x27; /proc/net/arp) dhcp.lan.ra=disabled dhcp.lan.dhcpv6=disabled
+do uci set $o; done
+uci add_list dhcp.lan.dhcp_option=6,АДРЕС_ШЛЮЗА
+uci commit
+reload_config</pre>
+</details>
+<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button><tg-button type="callback_data" data="gws:lan_undo:1:">Отмена</tg-button></tg-button-row>
 ~! VPN за шлюзом включён — шлюз не на связи: применит, когда появится
 
 ### adm.gw.lan_yes.router — включён — сразу «🛜 Настройка роутера»: адрес шлюз называет, применив настройки
@@ -2152,20 +2167,35 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 = edit #1
 <p><b>Теперь настроим роутер</b></p>
 <p>Готовые команды для терминала:</p>
-<tg-button-row><tg-button type="callback_data" data="gws:router_on:1:mt.192.168.88.20">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router_on:1:ow.192.168.88.20">OpenWrt</tg-button></tg-button-row>
+<details><summary>MikroTik (RouterOS 7)</summary>
 <pre>/routing table add disabled=no fib name=antiblock
-/ip firewall mangle
-add action=accept chain=prerouting comment=anti-loop src-address=192.168.88.20
-add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
-    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip route add dst-address=0.0.0.0/0 gateway=192.168.88.20 routing-table=antiblock
-/ip firewall filter
-add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
-/ip dhcp-server network set [find] dns-server=192.168.88.20</pre>
-<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
-<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
-<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button><tg-button type="callback_data" data="gws:lan_undo:1:router_on">Отмена</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
+/ip firewall mangle add action=accept chain=prerouting comment=anti-loop src-address=192.168.88.20
+/ip firewall mangle add action=mark-routing chain=prerouting comment=all-LAN-via-gw new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter disable [find action=fasttrack-connection]
+/ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
+/ip dhcp-server lease make-static [find address=192.168.88.20 dynamic=yes]
+/ip dhcp-server network set [find] dns-server=192.168.88.20
+/ipv6 nd set [find] disabled=yes
+/ipv6 dhcp-server disable [find]</pre>
+</details>
+<details><summary>OpenWRT</summary>
+<pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables
+for o in \
+  network.gw=route network.gw.interface=lan network.gw.target=0.0.0.0/0 network.gw.gateway=192.168.88.20 network.gw.table=vpn \
+  network.gw1=rule network.gw1.src=192.168.88.20/32 network.gw1.priority=100 network.gw1.lookup=main \
+  network.gw2=rule network.gw2.src=192.168.88.0/24 network.gw2.dest=192.168.88.0/24 network.gw2.priority=110 network.gw2.lookup=main \
+  network.gw3=rule network.gw3.src=192.168.88.0/24 network.gw3.priority=120 network.gw3.lookup=vpn \
+  firewall.gw=rule firewall.gw.name=asym-via-gw firewall.gw.src=lan firewall.gw.dest=lan firewall.gw.src_ip=192.168.88.0/24 firewall.gw.proto=all firewall.gw.target=ACCEPT \
+  firewall.@defaults[0].drop_invalid=0 firewall.@defaults[0].flow_offloading=0 firewall.@defaults[0].flow_offloading_hw=0 \
+  dhcp.gw=host dhcp.gw.ip=192.168.88.20 dhcp.gw.mac=$(awk &#x27;$1==&quot;192.168.88.20&quot;{print $4}&#x27; /proc/net/arp) dhcp.lan.ra=disabled dhcp.lan.dhcpv6=disabled
+do uci set $o; done
+uci add_list dhcp.lan.dhcp_option=6,192.168.88.20
+uci commit
+reload_config</pre>
+</details>
+<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button><tg-button type="callback_data" data="gws:lan_undo:1:">Отмена</tg-button></tg-button-row>
 ~ VPN за шлюзом включён — шлюз применит сам
 
 ### adm.gw.lan_yes.off — выключен — шлюз применит сам; экран VPN за шлюзом
@@ -2215,68 +2245,76 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
   [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ Уже включён
 
-### adm.gw.router — настройка роутера: MikroTik, шлюз не на связи — адрес заглушкой
+### adm.gw.router — настройка роутера: шлюз не на связи — адрес заглушкой
 > press gws:router:1:
 = edit #1
 <p><b>Настроим роутер</b></p>
 <p>Готовые команды для терминала (подставь АДРЕС_ШЛЮЗА в локальной подсети роутера):</p>
-<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow">OpenWrt</tg-button></tg-button-row>
+<details><summary>MikroTik (RouterOS 7)</summary>
 <pre>/routing table add disabled=no fib name=antiblock
-/ip firewall mangle
-add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
-add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
-    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip route add dst-address=0.0.0.0/0 gateway=АДРЕС_ШЛЮЗА routing-table=antiblock
-/ip firewall filter
-add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
-/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА</pre>
-<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
-<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
+/ip firewall mangle add action=accept chain=prerouting comment=anti-loop src-address=АДРЕС_ШЛЮЗА
+/ip firewall mangle add action=mark-routing chain=prerouting comment=all-LAN-via-gw new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter disable [find action=fasttrack-connection]
+/ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
+/ip dhcp-server lease make-static [find address=АДРЕС_ШЛЮЗА dynamic=yes]
+/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА
+/ipv6 nd set [find] disabled=yes
+/ipv6 dhcp-server disable [find]</pre>
+</details>
+<details><summary>OpenWRT</summary>
+<pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables
+for o in \
+  network.gw=route network.gw.interface=lan network.gw.target=0.0.0.0/0 network.gw.gateway=АДРЕС_ШЛЮЗА network.gw.table=vpn \
+  network.gw1=rule network.gw1.src=АДРЕС_ШЛЮЗА/32 network.gw1.priority=100 network.gw1.lookup=main \
+  network.gw2=rule network.gw2.src=192.168.88.0/24 network.gw2.dest=192.168.88.0/24 network.gw2.priority=110 network.gw2.lookup=main \
+  network.gw3=rule network.gw3.src=192.168.88.0/24 network.gw3.priority=120 network.gw3.lookup=vpn \
+  firewall.gw=rule firewall.gw.name=asym-via-gw firewall.gw.src=lan firewall.gw.dest=lan firewall.gw.src_ip=192.168.88.0/24 firewall.gw.proto=all firewall.gw.target=ACCEPT \
+  firewall.@defaults[0].drop_invalid=0 firewall.@defaults[0].flow_offloading=0 firewall.@defaults[0].flow_offloading_hw=0 \
+  dhcp.gw=host dhcp.gw.ip=АДРЕС_ШЛЮЗА dhcp.gw.mac=$(awk &#x27;$1==&quot;АДРЕС_ШЛЮЗА&quot;{print $4}&#x27; /proc/net/arp) dhcp.lan.ra=disabled dhcp.lan.dhcpv6=disabled
+do uci set $o; done
+uci add_list dhcp.lan.dhcp_option=6,АДРЕС_ШЛЮЗА
+uci commit
+reload_config</pre>
+</details>
 <tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
-### adm.gw.router.ow — настройка роутера: OpenWrt
-> press gws:router:1:ow
-= edit #1
-<p><b>Настроим роутер</b></p>
-<p>Готовые команды для терминала:</p>
-<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt.192.168.88.20">MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow.192.168.88.20">• OpenWrt</tg-button></tg-button-row>
-<pre>echo '200 vpn' &gt;&gt; /etc/iproute2/rt_tables
-ip route add default via 192.168.88.20 table vpn
-ip rule add from 192.168.88.20 priority 100 lookup main
-ip rule add from 192.168.88.0/24 to 192.168.88.0/24 priority 110 lookup main
-ip rule add from 192.168.88.0/24 priority 120 lookup vpn
-iptables -I FORWARD 1 -s 192.168.88.0/24 ! -d 192.168.88.0/24 -j ACCEPT
-uci set firewall.@defaults[0].flow_offloading_hw='0'
-uci set firewall.@defaults[0].flow_offloading='0'
-uci add_list dhcp.lan.dhcp_option='6,192.168.88.20'
-uci commit</pre>
-<p>Порядок важен: сначала исключается сам шлюз, затем трафик внутри сети, потом всё остальное уходит на шлюз. Чтобы правила пережили перезагрузку: <code>ip rule</code>/<code>ip route</code> — в <code>/etc/rc.local</code>, <code>iptables</code> — в <code>/etc/firewall.user</code></p>
-<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
-<tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
-~ (пустой ответ)
-
-### adm.gw.router.addr — настройка роутера: MikroTik с адресом шлюза
+### adm.gw.router.addr — настройка роутера с адресом шлюза
 > press gws:router:1:
 = edit #1
 <p><b>Настроим роутер</b></p>
 <p>Готовые команды для терминала:</p>
-<tg-button-row><tg-button type="callback_data" data="gws:router:1:mt.192.168.88.20">• MikroTik</tg-button><tg-button type="callback_data" data="gws:router:1:ow.192.168.88.20">OpenWrt</tg-button></tg-button-row>
+<details><summary>MikroTik (RouterOS 7)</summary>
 <pre>/routing table add disabled=no fib name=antiblock
-/ip firewall mangle
-add action=accept chain=prerouting comment=anti-loop src-address=192.168.88.20
-add action=mark-routing chain=prerouting comment=all-LAN-via-gw \
-    new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip route add dst-address=0.0.0.0/0 gateway=192.168.88.20 routing-table=antiblock
-/ip firewall filter
-add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
-/ip dhcp-server network set [find] dns-server=192.168.88.20</pre>
-<p>Команды — для RouterOS 7. Правило <code>asym-via-gw</code> — выше <code>drop invalid</code>; fasttrack выключить</p>
-<blockquote expandable>весь трафик сети, кроме самого шлюза и внутреннего, — на шлюз;<br>ответы шлюза идут мимо роутера: правило выше <code>drop invalid</code>;<br>fasttrack и flow offloading выключены;<br>адрес шлюза статический, DHCP раздаёт его как DNS;<br>IPv6 в сети выключен, иначе трафик пойдёт мимо туннеля</blockquote>
+/ip firewall mangle add action=accept chain=prerouting comment=anti-loop src-address=192.168.88.20
+/ip firewall mangle add action=mark-routing chain=prerouting comment=all-LAN-via-gw new-routing-mark=antiblock passthrough=no src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter disable [find action=fasttrack-connection]
+/ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
+/ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
+/ip dhcp-server lease make-static [find address=192.168.88.20 dynamic=yes]
+/ip dhcp-server network set [find] dns-server=192.168.88.20
+/ipv6 nd set [find] disabled=yes
+/ipv6 dhcp-server disable [find]</pre>
+</details>
+<details><summary>OpenWRT</summary>
+<pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables
+for o in \
+  network.gw=route network.gw.interface=lan network.gw.target=0.0.0.0/0 network.gw.gateway=192.168.88.20 network.gw.table=vpn \
+  network.gw1=rule network.gw1.src=192.168.88.20/32 network.gw1.priority=100 network.gw1.lookup=main \
+  network.gw2=rule network.gw2.src=192.168.88.0/24 network.gw2.dest=192.168.88.0/24 network.gw2.priority=110 network.gw2.lookup=main \
+  network.gw3=rule network.gw3.src=192.168.88.0/24 network.gw3.priority=120 network.gw3.lookup=vpn \
+  firewall.gw=rule firewall.gw.name=asym-via-gw firewall.gw.src=lan firewall.gw.dest=lan firewall.gw.src_ip=192.168.88.0/24 firewall.gw.proto=all firewall.gw.target=ACCEPT \
+  firewall.@defaults[0].drop_invalid=0 firewall.@defaults[0].flow_offloading=0 firewall.@defaults[0].flow_offloading_hw=0 \
+  dhcp.gw=host dhcp.gw.ip=192.168.88.20 dhcp.gw.mac=$(awk &#x27;$1==&quot;192.168.88.20&quot;{print $4}&#x27; /proc/net/arp) dhcp.lan.ra=disabled dhcp.lan.dhcpv6=disabled
+do uci set $o; done
+uci add_list dhcp.lan.dhcp_option=6,192.168.88.20
+uci commit
+reload_config</pre>
+</details>
 <tg-button-row><tg-button type="callback_data" data="gws:vpn:1:">✅ Готово</tg-button></tg-button-row>
-  [🏠 | m:main] [👥 | m:clients] [•🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
 
 ### adm.gw.tunnel — адреса в туннеле, какими их знает шлюз

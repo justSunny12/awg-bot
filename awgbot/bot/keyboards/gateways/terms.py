@@ -32,8 +32,6 @@ SSH: Final = "ssh"
 SSH_INSIDE: Final = "ssh_from"             # подсети, которым SSH шлюза открыт мимо фильтра
 VPN: Final = "vpn"
 ROUTER: Final = "router"
-ROUTER_ON: Final = "router_on"             # те же команды сразу после включения режима: с «Отменой»
-ROUTER_NET: Final = "router_net"           # и когда вместе с режимом записана подсеть: «Отмена» убирает и её
 NETS: Final = "nets"                       # адреса подсетей в туннеле списком
 DRIFT: Final = "drift"
 PEERS: Final = "peers"                     # связь подсетей всех шлюзов; слота нет
@@ -107,6 +105,6 @@ def path_of(slot: int, name: str, *above: tuple[str, str]) -> tuple[Step, ...]:
 __all__ = ["CARD", "CARD_KIND", "DRIFT", "DRIFT_KIND", "FROM_LIST", "HEALTH", "HEALTH_KIND", "IN_ADDRESS", "IN_DIRECT",
            "IN_LABEL", "IN_NAME", "IN_NETS", "IN_PORT", "IN_TUNNEL", "JOIN", "KEYS", "LIST_KIND", "NETS",
            "NETS_KIND", "OFF", "ON", "PARAMS", "PATH", "PEERS", "PEERS_KIND", "PROVISION", "RECALL", "REPAIR", "ROOT",
-           "ROUTER", "ROUTER_NET", "ROUTER_ON", "SETUP", "SETUP_KIND", "SSH", "SSH_INSIDE", "SSH_INSIDE_KIND", "SSH_KIND",
+           "ROUTER", "SETUP", "SETUP_KIND", "SSH", "SSH_INSIDE", "SSH_INSIDE_KIND", "SSH_KIND",
            "SWITCH_ASK", "TRANSIT_ASK", "TUNNEL", "TUNNEL_KIND", "USERS", "VPN", "VPN_KIND", "WANTED", "at", "do",
            "path", "path_of", "root", "word"]

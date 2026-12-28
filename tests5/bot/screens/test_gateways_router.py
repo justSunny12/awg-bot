@@ -58,6 +58,7 @@ def _shot(sid: str, steps: tuple, title: str, ready: tuple = READY) -> Shot:
 ADDED = {"adm.gw.lan_ask.other", "adm.gw.lan_ask.typed", "adm.gw.lan_ask.unknown",    # подсеть из вопроса
          "adm.gw.tunnel"}                # адреса в туннеле жили у бота шлюза; у сервера 4.2.0 их не было
 REMOVED = {
+    "adm.gw.router.ow",                   # вкладок нет: оба рецепта на одном экране
     # второго шлюза с VPN за шлюзом стенд двух ролей не даёт: связь подсетей в вопросе — поведением
     "adm.gw.lan_ask.peers",
     # исход выключения не зависит от того, что шлюз сообщил каналу: тот же экран, что adm.gw.lan_yes.off
@@ -81,9 +82,8 @@ PAIRED: tuple[tuple[Shot, PairWorld, bool], ...] = (
      ON, True),
     (_shot("adm.gw.lan_yes.again", (ASK_ON,), "«включить» прежнего экрана при включённом — «Уже включён», вопроса нет"),
      ON, True),
-    (_shot("adm.gw.router", (ROUTER,), "настройка роутера: MikroTik, шлюз не на связи — адрес заглушкой"), ON, False),
-    (_shot("adm.gw.router.ow", (press("gws:router:1:ow"),), "настройка роутера: OpenWrt"), ON, True),
-    (_shot("adm.gw.router.addr", (ROUTER,), "настройка роутера: MikroTik с адресом шлюза"), ON, True),
+    (_shot("adm.gw.router", (ROUTER,), "настройка роутера: шлюз не на связи — адрес заглушкой"), ON, False),
+    (_shot("adm.gw.router.addr", (ROUTER,), "настройка роутера с адресом шлюза"), ON, True),
     (_shot("adm.gw.tunnel", (press("gws:tunnel:1:"),), "адреса в туннеле, какими их знает шлюз"), ON, True),
 )
 SHOTS = tuple(c[0] for c in PAIRED)

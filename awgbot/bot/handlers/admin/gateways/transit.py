@@ -245,8 +245,7 @@ async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
     else:
         toast = words.done(on, _applied(channel))
         if on:
-            action = kb.ROUTER_ON if row.lan_subnets else kb.ROUTER_NET
-            await router.issue(cb, db, ctx, slot, action=action, addr=str(held[ADDR]), toast=toast, alert=is_long(toast), state=state)
+            await router.issue(cb, db, ctx, slot, wrote=not row.lan_subnets, addr=str(held[ADDR]), toast=toast, alert=is_long(toast), state=state)
         else:
             await outcome.done_here(cb, db, vpn, ctx, toast=toast, alert=is_long(toast), trace=toast, state=state)
 

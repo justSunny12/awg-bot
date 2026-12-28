@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from dataclasses import replace
 
@@ -348,7 +349,7 @@ async def test_turning_on_says_how_the_gateway_learns_and_opens_the_commands(soc
         await h.press(YES_ON)
         said = tw.done(True, how)
         assert _modes(h) == [(1, True)] and h.answers[-1] == (said, is_long(said))
-        assert rw.mikrotik(NET, "192.0.2.20") in h.shown and kb.at(kb.ROUTER_ON, 1, "ow.192.0.2.20").pack() in _buttons(h)
+        assert rw.code(rw.mikrotik(NET, "192.0.2.20")) in h.shown and kb.at(rkeys.UNDO, 1).pack() in _buttons(h)
 
 
 async def test_turning_off_goes_back_to_vpn(sockdir):
@@ -424,59 +425,52 @@ ADDR = "192.0.2.20"
 UNDO = "lan_undo"
 
 
-def _is(h, recipe: str) -> bool:
-    return recipe in h.shown
+def _is(h, net: str, addr: str) -> bool:
+    """Оба рецепта — с этими подсетью и адресом."""
+    return all(rw.code(one(net, addr)) in h.shown for one in (rw.mikrotik, rw.openwrt))
 
 
-async def test_the_commands_are_one_message_with_two_tabs_and_ready(sockdir):
-    """Команды встают на место экрана: ни экрана над ними, ни второго сообщения."""
+async def test_the_commands_are_one_screen_with_a_fold_for_each_router(sockdir):
+    """Команды встают на место экрана: ни экрана над ними, ни второго сообщения, ни панели; оба рецепта — под катами."""
     async with _stand(sockdir, ON, router=Router(net="198.51.100.0/24", addr=ADDR)) as h:
         await h.press(ROUTER)
-        assert len(_card.bodies(h.s)) == 1 and _is(h, rw.mikrotik(NET, ADDR)) and "198.51.100.0/24" not in h.shown
+        assert len(_card.bodies(h.s)) == 1 and _is(h, NET, ADDR) and "198.51.100.0/24" not in h.shown
         assert h.shown.startswith(f"<p><b>{rw.TITLE}</b>") and rw.PLACEHOLDER not in h.shown and rw.FIRST_ONLY not in h.shown
-        assert _buttons(h) == [kb.at(kb.ROUTER, 1, f"mt.{ADDR}").pack(), kb.at(kb.ROUTER, 1, f"ow.{ADDR}").pack(), kb.at(kb.VPN, 1).pack()]
-        assert relayed(h) == [("gw.lan.router", 1)]
-        await h.press(_buttons(h)[1])
-        assert _is(h, rw.openwrt(NET, ADDR)) and relayed(h) == [("gw.lan.router", 1)], "вкладка несёт адрес"
-
-
-@pytest.mark.parametrize("val", ["ow.<b>", "ow.192.0.2.300", "xx"])
-async def test_a_button_not_in_form_asks_the_gateway(sockdir, val):
-    async with _stand(sockdir, ON) as h:
-        await h.press(kb.at(kb.ROUTER, 1, val))
-        assert relayed(h) == [("gw.lan.router", 1)]
-        assert _is(h, (rw.openwrt if val.startswith(rkeys.OW) else rw.mikrotik)(NET, ADDR))
+        assert [rw.MIKROTIK, rw.OPENWRT] == re.findall(r"<details><summary>(.*?)</summary>", h.shown)
+        assert _buttons(h) == [kb.at(kb.VPN, 1).pack()] and relayed(h) == [("gw.lan.router", 1)]
+        await h.press(kb.at(kb.ROUTER, 1, "ow.192.0.2.1"))
+        assert _is(h, NET, ADDR), "кнопка прежнего вида открывает тот же экран"
 
 
 async def test_the_address_is_where_the_gateway_stands_before_it_applied_anything(sockdir):
     seats = (Seat("198.51.100.0/24", "198.51.100.9"), Seat(NET, "192.0.2.77"))
     async with _stand(sockdir, ON, router=Router(net=None, addr=None, seats=seats)) as h:
         await h.press(ROUTER)
-        assert _is(h, rw.mikrotik(NET, "192.0.2.77"))
+        assert _is(h, NET, "192.0.2.77")
 
 
 async def test_an_unknown_address_is_a_placeholder_and_it_is_said(sockdir):
     async with _stand(sockdir, ON, router=Router(net=NET, addr=None)) as h:
         await h.press(ROUTER)
-        assert _is(h, rw.mikrotik(NET, rw.PLACEHOLDER)) and f"(подставь {rw.PLACEHOLDER} в локальной подсети роутера):" in h.shown
+        assert _is(h, NET, rw.PLACEHOLDER) and f"(подставь {rw.PLACEHOLDER} в локальной подсети роутера):" in h.shown
         h.modules["gw.lan"].reset("router").refuse("router", *AWAY)
-        await h.press(_buttons(h)[1])
-        assert _is(h, rw.openwrt(NET, rw.PLACEHOLDER)) and len(relayed(h)) == 2, "адреса нет — вкладка спрашивает снова"
+        await h.press(ROUTER)
+        assert _is(h, NET, rw.PLACEHOLDER)
 
 
 async def test_several_subnets_say_only_the_first_works_and_none_is_a_placeholder(sockdir):
     async with _stand(sockdir, replace(ON, lan_subnets=[NET, "198.51.100.0/24"])) as h:
         await h.press(ROUTER)
-        assert rw.FIRST_ONLY in h.shown and _is(h, rw.mikrotik(NET, ADDR))
+        assert rw.FIRST_ONLY in h.shown and _is(h, NET, ADDR)
     async with _stand(sockdir, replace(ON, lan_subnets=[])) as h:
         await h.press(ROUTER)
-        assert _is(h, rw.mikrotik(rw.NET_PLACEHOLDER, rw.PLACEHOLDER))
+        assert _is(h, rw.NET_PLACEHOLDER, rw.PLACEHOLDER)
 
 
 async def test_another_line_is_not_asked_and_says_to_update(sockdir):
     async with _stand(sockdir, replace(ON, usable=False)) as h:
         await h.press(ROUTER)
-        assert words.OTHER_LINE in h.shown and _is(h, rw.mikrotik(NET, rw.PLACEHOLDER))
+        assert words.OTHER_LINE in h.shown and _is(h, NET, rw.PLACEHOLDER)
 
 
 async def test_a_removed_gateway_opens_the_list_instead_of_the_commands(sockdir):
@@ -494,11 +488,8 @@ async def test_cancel_turns_the_mode_off_and_takes_back_what_yes_wrote(sockdir, 
         slots.reset("lan_mode").answer_with("lan_mode", lambda **_: slots.reset("get").answer_with("get", lambda slot: ON) and None)
         await h.press(ASK_ON)
         await h.press(YES_ON)
-        assert h.shown.startswith(f"<p><b>{rw.TITLE_ON}</b>") and _is(h, rw.mikrotik(NET, ADDR)), "адрес узнал ещё вопрос"
-        action = kb.ROUTER_NET if fresh else kb.ROUTER_ON
-        assert _buttons(h)[-1] == kb.at(UNDO, 1, action).pack()
-        await h.press(_buttons(h)[1])
-        assert h.shown.startswith(f"<p><b>{rw.TITLE_ON}</b>") and _buttons(h)[-1] == kb.at(UNDO, 1, action).pack(), "вкладка помнит путь"
+        assert h.shown.startswith(f"<p><b>{rw.TITLE_ON}</b>") and _is(h, NET, ADDR), "адрес узнал ещё вопрос"
+        assert _buttons(h) == [kb.at(kb.VPN, 1).pack(), kb.at(UNDO, 1, rkeys.NET if fresh else "").pack()]
         await h.press(_buttons(h)[-1])
         assert _put(h)[-1] == (False, NET if fresh else None)
         assert h.answers[-1] == (rw.UNDONE, False) and "probe-vpn" in h.shown
@@ -506,7 +497,7 @@ async def test_cancel_turns_the_mode_off_and_takes_back_what_yes_wrote(sockdir, 
 
 async def test_cancel_of_a_mode_already_off_sends_nothing(sockdir):
     async with _stand(sockdir) as h:
-        await h.press(kb.at(UNDO, 1, kb.ROUTER_NET))
+        await h.press(kb.at(UNDO, 1, rkeys.NET))
         assert _put(h) == [] and h.answers[-1] == (rw.UNDONE_BEFORE, False) and "probe-vpn" in h.shown
 
 

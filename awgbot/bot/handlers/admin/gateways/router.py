@@ -1,7 +1,5 @@
-"""router.py — команды роутеру для VPN за шлюзом: один экран на месте нажатого, вкладки MikroTik и OpenWrt,
-«Готово» — на экран VPN за шлюзом.
-
-Команды — в самом экране: рядом ничего не остаётся, следующий экран встаёт на его место.
+"""router.py — команды роутеру для VPN за шлюзом: один экран на месте нажатого, рецепты MikroTik и OpenWRT — под катами,
+«Готово» — на экран VPN за шлюзом. Панели разделов под ним нет: это шаг, а не место.
 
 Открывают его два пути: сразу после включения режима (`issue`) и словом «настроить» экрана. Сразу после включения под
 командами есть «Отмена»: режим выключается, а подсеть, записанная вместе с ним, убирается — всё, как было до вопроса. У уже
@@ -10,12 +8,11 @@
 Подсеть знает сервер — она есть и без связи; в командах — первая, и при нескольких так и сказано. Адрес шлюза знает только
 шлюз: после включения его принёс вопрос, иначе шлюз спрашивается рядом с чтением сервера и с пределом — зависший экран не
 держит. Адрес ищется по подсети среди тех, где шлюз стоит: настройки он мог ещё не применить. Не узнан — в командах
-заглушка, и сказано, что подставить. Шлюз другой линии выпусков не спрашивается. Кнопка без вкладки открывает MikroTik.
+заглушка, и сказано, что подставить. Шлюз другой линии выпусков не спрашивается.
 """
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -26,7 +23,7 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import NO_SLOT, Slot
-from awgbot.bot import dialog, outcome, screens, show
+from awgbot.bot import dialog, outcome, screens, show, ui
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers.admin.gateways import common
@@ -60,34 +57,18 @@ async def _seen(link: Link, slot: int, addr: str) -> Seen:
     return Seen(row, nets, common.seat_in(far.seats, nets[0]) or ("" if far.addr is None else str(far.addr)))
 
 
-def _shown(s: Seen, action: str, tab: str) -> screens.Parts:
-    net = s.nets[0] if s.nets else ""
+def _shown(s: Seen, title: str, undo: str | None) -> screens.Parts:
     notes = [*([words.FIRST_ONLY] if len(s.nets) > 1 else []), *([] if s.slot.usable else [terms.OTHER_LINE])]
-    recipe = (words.openwrt if tab == keys.OW else words.mikrotik)(net or words.NET_PLACEHOLDER, s.addr or words.PLACEHOLDER)
-    title = words.TITLE if action == kb.ROUTER else words.TITLE_ON
-    slot = int(s.slot.id)
-    return words.page(title, bool(s.addr), notes, keys.tabs(slot, action, tab, s.addr), recipe, keys.answers(slot, action),
-                      net=bool(net)), common.under()
+    return (words.page(title, s.nets[0] if s.nets else "", s.addr, notes, keys.answers(int(s.slot.id), undo)), ui.rows())
 
 
-def _wanted(val: str) -> tuple[str, str]:
-    """Вкладка и адрес из кнопки; адрес не по форме — как не названный: спросим шлюз."""
-    tab, _, addr = val.partition(keys.CARRIED)
-    try:
-        carried = str(ipaddress.IPv4Address(addr)) if addr else ""
-    except ValueError:
-        carried = ""
-    return (tab if tab in dict(keys.TABS) else keys.MT), carried
-
-
-async def issue(cb: CallbackQuery, db: Db, data: Mapping[str, Any], slot: int, *, action: str, addr: str, toast: str = "",
+async def issue(cb: CallbackQuery, db: Db, data: Mapping[str, Any], slot: int, *, wrote: bool, addr: str, toast: str = "",
                 alert: bool = False, state: FSMContext | None = None) -> None:
-    """Исход включения VPN за шлюзом: команды MikroTik на месте нажатого с исходом (`outcome.done_here`). `action` — чем
-    обернётся «Отмена» (`ROUTER_ON`, `ROUTER_NET`), `addr` — адрес, узнанный вопросом. Не собралось — исход скажет
-    главная."""
+    """Исход включения VPN за шлюзом: команды на месте нажатого с исходом (`outcome.done_here`). `wrote` — вместе с
+    режимом записана подсеть, `addr` — адрес, узнанный вопросом. Не собралось — исход скажет главная."""
     parts: screens.Parts | None
     try:
-        parts = _shown(await _seen(data["link"], slot, addr), action, keys.MT)
+        parts = _shown(await _seen(data["link"], slot, addr), words.TITLE_ON, keys.NET if wrote else "")
     except RemoteError:
         parts = None
 
@@ -98,10 +79,9 @@ async def issue(cb: CallbackQuery, db: Db, data: Mapping[str, Any], slot: int, *
 
 async def on_open(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, db: Db, link: Link, **data: Any) -> None:
     slot = callback_data.slot
-    tab, addr = _wanted(callback_data.val)
 
     async def build() -> screens.Parts:
-        return _shown(await _seen(link, slot, addr), callback_data.action, tab)
+        return _shown(await _seen(link, slot, ""), words.TITLE, None)
     await common.opened(cb, db, state, dict(data, link=link), build)
 
 
@@ -114,7 +94,7 @@ async def on_undo(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext,
         async with dialog.pressing(state, show.origin(cb)[2]):
             row = await slots.get(slot)
             if row.lan_mode:
-                net = str(row.lan_subnets[0]) if callback_data.val == kb.ROUTER_NET and len(row.lan_subnets) == 1 else None
+                net = str(row.lan_subnets[0]) if callback_data.val == keys.NET and len(row.lan_subnets) == 1 else None
                 await slots.lan_mode(slot, False, net)
     except dialog.Taken:
         await cb.answer(Toast.stale)
@@ -130,7 +110,7 @@ async def on_undo(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext,
 
 def make_router() -> Router:
     router = Router(name="admin.gateways.router")
-    router.callback_query(GwSlotCB.filter(F.action.in_(keys.OPENS)))(on_open)
+    router.callback_query(GwSlotCB.filter(F.action == kb.ROUTER))(on_open)
     router.callback_query(GwSlotCB.filter(F.action == keys.UNDO))(on_undo)
     return router
 
