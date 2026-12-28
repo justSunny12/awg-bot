@@ -18,6 +18,10 @@ Amnezia в родном экспорте бьёт по k=850 (даёт нера�
 
 Кадры собираются в анимированный GIF (1 сек/кадр, бесконечный цикл), который
 Telegram автоплеит как фото — получателю не нужно открывать файл.
+
+Кадр — байт на пиксель с палитрой из двух цветов, а не RGB: пиксель в пиксель то же, но втрое меньше памяти, и
+записи GIF нечего квантовать. Белый в палитре — первым: так же раскладывает цвета квантование RGB, и байты GIF
+остаются прежними.
 """
 from __future__ import annotations
 
@@ -25,6 +29,7 @@ import base64
 import io
 import math
 import struct
+from typing import Final
 
 import qrcode
 from PIL import Image
@@ -34,6 +39,9 @@ FRAME_DURATION_MS = 1000      # 1 секунда на кадр
 FRAMES = 2                    # делим payload на столько равных частей
 _QR_BOX = 12                  # размер модуля в пикселях (крупнее — легче скан)
 _QR_BORDER = 4                # тихая зона (модулей)
+_WHITE: Final = 0             # номер белого в палитре кадра; чёрный — 1
+_PALETTE: Final = bytes((255, 255, 255, 0, 0, 0))
+_INDEX: Final = (1,) + (_WHITE,) * 255                     # яркость нарисованного (чёрный — 0) → номер в палитре
 
 
 def _vpn_to_blob(vpn_link: str) -> bytes:
@@ -58,12 +66,13 @@ def _chunk_frame(count: int, index: int, data: bytes) -> str:
 
 
 def _qr_image(payload: str) -> Image.Image:
-    """QR-картинка одного кадра (Ecc L, как в экспорте Amnezia)."""
+    """QR-картинка одного кадра (Ecc L, как в экспорте Amnezia), два цвета палитрой `_PALETTE`."""
     qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L,
                        border=_QR_BORDER, box_size=_QR_BOX)
     qr.add_data(payload)
     qr.make(fit=True)
-    image: Image.Image = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+    image: Image.Image = qr.make_image(fill_color="black", back_color="white").convert("L").point(_INDEX)
+    image.putpalette(_PALETTE)
     return image
 
 
@@ -76,12 +85,13 @@ def vpn_link_to_qr_gif(vpn_link: str) -> bytes:
     for index in range(FRAMES):
         piece = blob[index * part:(index + 1) * part]
         images.append(_qr_image(_chunk_frame(FRAMES, index, piece)))
-    # выровнять кадры под общий размер (у равных частей совпадает, но подстрахуемся)
+    # выровнять кадры под общий размер: части нечётного блоба разнятся на байт, и он бывает последним в версии QR
     side = max(im.size[0] for im in images)
     norm = []
     for im in images:
         if im.size[0] != side:
-            canvas = Image.new("RGB", (side, side), "white")
+            canvas = Image.new("P", (side, side), _WHITE)
+            canvas.putpalette(_PALETTE)
             off = (side - im.size[0]) // 2
             canvas.paste(im, (off, off))
             im = canvas
