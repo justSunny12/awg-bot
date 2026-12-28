@@ -17,8 +17,17 @@ build_release.sh кладёт вторым артефактом, выпуск з
 минимум другой версии бот и терминал объяснили бы по-разному. --check читает
 файл так же, как бот (предел 16 КБ, UTF-8, схема); с --expect-version сверяет
 ещё версию сборки, поколение ядра с install/awg.lock и `compat_floor` с
-COMPAT_FLOOR кода. Код 0 — успех; 1 — метаданные не прошли проверку (причина
-в stderr); 2 — неверные аргументы.
+COMPAT_FLOOR кода.
+
+Минимум внутри линии не понижается: и запись, и --check с --expect-version
+отказывают, если `requires` ниже, чем у предыдущего выпуска линии. Хост сверяет
+минимум только самой цели: выпуск с меньшим минимумом провёл бы его мимо ступени,
+которую назвал предыдущий. Предыдущий — старший ниже этой версии и не ниже
+COMPAT_FLOOR из docs/CHANGELOG.md и docs/releases/; его минимум — из его файла.
+Не узнать — отказ, а не «предыдущего нет».
+
+Код 0 — успех; 1 — метаданные не прошли проверку (причина в stderr); 2 — неверные
+аргументы.
 """
 from __future__ import annotations
 
@@ -79,6 +88,58 @@ def build(version: str, gen: int) -> dict:
     return m.check(meta, version)
 
 
+def _num(version: str) -> tuple[int, ...]:
+    """Версия числами в четыре места: «5.0.0» и «5.0.0.0» — одно."""
+    got = tuple(int(x) for x in version.split("."))
+    return got + (0,) * (4 - len(got))
+
+
+def released(root: Path) -> list[str]:
+    """Версии выпусков дерева: записи журнала и файлы метаданных. Вместе: выпуск, у которого потерялось одно из двух,
+    не должен выпасть молча — предыдущим стал бы тот, что перед ним."""
+    try:
+        journal = (root / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"предыдущий выпуск не узнать: docs/CHANGELOG.md не прочитан ({e})") from None
+    got = set(re.findall(r"^## v(\d+\.\d+\.\d+(?:\.\d+)?)(?=\s|$)", journal, re.M))
+    if not got:
+        raise ValueError("предыдущий выпуск не узнать: в docs/CHANGELOG.md нет ни одной записи выпуска")
+    for path in (root / "docs" / "releases").glob("v*.json"):
+        if re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", path.stem[1:]):
+            got.add(path.stem[1:])
+    return sorted(got, key=_num)
+
+
+def previous(version: str, floor: str, root: Path) -> str | None:
+    """Предыдущий выпуск линии; `None` — его нет: версия — сама линия, её хотфикс без выпусков до него либо ниже
+    линии. Версия дальше, а выпусков линии до неё не видно, — отказ: они были, дерево их не знает."""
+    if _num(version) <= _num(floor):
+        return None
+    line = [v for v in released(root) if _num(floor) <= _num(v) < _num(version)]
+    if line:
+        return line[-1]
+    if _num(version)[:3] == _num(floor)[:3]:
+        return None
+    raise ValueError(f"предыдущий выпуск не узнать: ни в docs/CHANGELOG.md, ни в docs/releases нет выпуска линии "
+                     f"{floor} ниже {version}")
+
+
+def check_minimum(meta: dict, root: Path) -> None:
+    """Минимум выпуска — не ниже минимума предыдущего выпуска линии."""
+    m = _schema()
+    prev = previous(meta["version"], meta["compat_floor"], root)
+    if prev is None:
+        return
+    path = root / "docs" / "releases" / f"v{prev}.json"
+    try:
+        was = m.parse(path.read_bytes(), path.stem)["requires"]
+    except (OSError, m.MetaError) as e:
+        raise ValueError(f"минимум предыдущего выпуска v{prev} не узнать: docs/releases/v{prev}.json — {e}") from None
+    if _num(meta["requires"]) < _num(was):
+        raise ValueError(f"минимум {meta['requires']} ниже, чем у предыдущего выпуска v{prev} ({was}): хост ниже {was} "
+                         f"прошёл бы мимо этой ступени")
+
+
 def dump(meta: dict) -> str:
     return json.dumps(meta, ensure_ascii=False, indent=2) + "\n"
 
@@ -90,7 +151,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--write", action="store_true", help="записать docs/releases/vВЕРСИЯ.json")
     ap.add_argument("--check", metavar="FILE", help="проверить готовый файл")
     ap.add_argument("--expect-version",
-                    help="с --check: версия обязана совпасть, поколение — с install/awg.lock")
+                    help="с --check: версия обязана совпасть, поколение — с install/awg.lock, минимум — "
+                         "не ниже предыдущего выпуска линии")
     try:
         args = ap.parse_args(argv[1:])
     except SystemExit:
@@ -108,9 +170,11 @@ def main(argv: list[str]) -> int:
                 if meta["compat_floor"] != compat_floor():
                     raise m.MetaError(f"линия совместимости {meta['compat_floor']!r}, а в awgbot/core/compat.py — "
                                       f"{compat_floor()}")
+                check_minimum(meta, ROOT)
             return 0
         version = args.version or installed_version()
         meta = build(version, awg_generation())
+        check_minimum(meta, ROOT)
     except (m.MetaError, ValueError, OSError) as e:
         print(f"метаданные релиза: {e}", file=sys.stderr)
         return 1

@@ -15,7 +15,8 @@
 #   awg-bot-release.json метаданные релиза (линия, минимум, поколение ядра;
 #                        адресата нет — выпуск всему парку) — второй ассет релиза:
 #                        копия docs/releases/v<версия>.json после проверки схемы,
-#                        версии и поколения ядра (install/awg.lock); его пишет выпуск через
+#                        версии, поколения ядра (install/awg.lock) и минимума (не ниже
+#                        предыдущего выпуска линии); его пишет выпуск через
 #                        tools/release_meta.py (docs/RELEASING.md §4). Нет файла
 #                        у версии с 3.3.0 — сборка останавливается; локальной
 #                        сборке без выпуска — AWG_BUILD_LOCAL=1 (артефакта нет)
@@ -151,7 +152,7 @@ build_meta() {
         exit 1
     fi
     py="${PYTHON:-$ROOT/.venv/bin/python}"; [ -x "$py" ] || py=python3
-    # схема как у бота, версия — эта сборка, поколение — install/awg.lock
+    # схема как у бота, версия — эта сборка, поколение — install/awg.lock, минимум — не ниже предыдущего выпуска линии
     ( cd "$ROOT" && "$py" -m tools.release_meta --check "$src" --expect-version "$ver" ) || exit 1
     install -m 0644 "$src" "$OUT/awg-bot-release.json"
     log "awg-bot-release.json: метаданные v$ver"

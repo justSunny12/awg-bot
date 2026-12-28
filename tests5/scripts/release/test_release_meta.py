@@ -139,9 +139,9 @@ def test_the_tool_checks_files(tmp_path):
 
 
 def test_the_check_compares_the_generation_with_the_lock(tmp_path):
-    ver, gen = tool.installed_version(), tool.awg_generation()
+    ver, gen, floor = tool.installed_version(), tool.awg_generation(), tool.compat_floor()
     path = tmp_path / f"v{ver}.json"
-    path.write_text(json.dumps(_meta(ver, awg_gen=gen)), encoding="utf-8")
+    path.write_text(json.dumps(_meta(ver, floor, awg_gen=gen)), encoding="utf-8")
     assert _run("--check", str(path), "--expect-version", ver).returncode == 0
     path.write_text(json.dumps(_meta(ver, awg_gen=gen + 1)), encoding="utf-8")
     bad = _run("--check", str(path), "--expect-version", ver)
@@ -169,7 +169,7 @@ def test_the_check_compares_the_compat_line_with_the_code(tmp_path):
     не версией в поле — отказ выпуска."""
     ver, gen, floor = tool.installed_version(), tool.awg_generation(), tool.compat_floor()
     path = tmp_path / f"v{ver}.json"
-    path.write_text(json.dumps(_meta(ver, awg_gen=gen, compat_floor=floor)), encoding="utf-8")
+    path.write_text(json.dumps(_meta(ver, floor, awg_gen=gen, compat_floor=floor)), encoding="utf-8")
     assert _run("--check", str(path), "--expect-version", ver).returncode == 0
     path.write_text(json.dumps({k: v for k, v in _meta(ver, awg_gen=gen).items() if k != "compat_floor"}),
                     encoding="utf-8")

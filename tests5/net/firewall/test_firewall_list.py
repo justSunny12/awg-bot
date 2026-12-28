@@ -15,7 +15,7 @@ from awgbot.agent.firewall.model import EntryShape
 from awgbot.proto.errors import ApiError
 from tests5.kit import refused
 
-from ._make import CHAT, TERMINAL, fw_stand, last_put, nets, off, on, tick
+from ._make import CHAT, TERMINAL, fw_stand, last_put, nets, off, on, ports_of, tick
 
 
 def _why(e: pytest.ExceptionInfo[ApiError]) -> tuple[str, object]:
@@ -216,6 +216,24 @@ def test_a_step_forward_that_did_not_stand_takes_the_setting_back_whatever_sshd_
     w.scene.refuse("fw.host_put")
     refused(st.api.ssh_port_put, 2222)
     assert st.api.filter().ssh_port == 22, "шаг вперёд не встал, а настройка осталась на нём"
+
+
+@pytest.mark.parametrize(("sshd", "held"), [([2222], {2222}), ([22, 2222], {22, 2222}), ([22], {22, 2222}),
+                                            (None, {22, 2222}), ([], {2222})],
+                         ids=["moved", "both", "old", "unread", "stopped"])
+def test_settling_on_the_port_already_set_places_the_table_by_the_ports_of_sshd(tmp_path, sshd, held):
+    """Таблица нового порта собрана, пока sshd слушал прежний, и держит оба. Прежний уходит, только когда sshd
+    прочитан и там его нет."""
+    st, w = fw_stand(tmp_path, settings=on("192.0.2.10"), sshd=[22])
+    st.api.ssh_port_put(2222)
+    w.sshd_ports = sshd
+    assert st.api.ssh_port_put(2222, settled=True) == 2222
+    assert ports_of(last_put(w)) == held and last_put(w).ssh_port == 2222
+
+
+def test_a_step_forward_to_the_port_already_set_touches_nothing(tmp_path):
+    st, w = fw_stand(tmp_path, settings=on("192.0.2.10"), sshd=[22])
+    assert st.api.ssh_port_put(22) == 22 and w.scene.puts() == []
 
 
 def test_a_hand_edit_of_the_list_places_the_table_by_the_reaction(tmp_path):
