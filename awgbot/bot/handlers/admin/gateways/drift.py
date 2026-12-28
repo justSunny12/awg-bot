@@ -19,7 +19,7 @@ from aiogram.types import CallbackQuery
 
 from awgbot.agent.slots import api as slots_api
 from awgbot.agent.slots.model import NO_SLOT, Cfg, Channel, Drift, DriftItem
-from awgbot.bot import paging, reads, screens, show
+from awgbot.bot import errors, paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
 from awgbot.bot.handlers.admin.gateways import common
@@ -59,9 +59,12 @@ def _head(usable: bool, ch: Channel, clock: Clock) -> list[str]:
     return words.head(usable, clock.tg_dt(ch.snapshot_at) if stale and ch.snapshot_at is not None else "")
 
 
-def _why(cfg: Cfg | None) -> dict[str, str]:
+def _why(cfg: Cfg | RemoteError) -> dict[str, str]:
     """Раздел документа → почему шлюз его не применил; документа не узнать — пусто: расхождения видны и без причин."""
-    return {} if cfg is None else {str(f.section): cfg_why(str(f.why.code), str(f.why.key), int(f.why.n)) for f in cfg.failed}
+    if isinstance(cfg, RemoteError):
+        errors.note(cfg, errors.kind_of(cfg))
+        return {}
+    return {str(f.section): cfg_why(str(f.why.code), str(f.why.key), int(f.why.n)) for f in cfg.failed}
 
 
 async def parts(link: Link, clock: Clock, slot: int, place: Place | None) -> screens.Parts:
@@ -71,7 +74,7 @@ async def parts(link: Link, clock: Clock, slot: int, place: Place | None) -> scr
         link.batch(slots.get.call(slot), slots.drift.call(slot), slots.channel.call(slot)),
         reads.tried(slots.cfg(slot), limit=common.SLOW_READ))
     s, drift, ch = reads.batch_ok(got, NO_SLOT)
-    why = _why(common.far(cfg))
+    why = _why(cfg)
     steps = gw.path_of(slot, terms.name(slot, str(s.name)))
     d: Drift = drift
     broken = [str(i.kind) for i in d.items if i.kind in words.BROKEN]
