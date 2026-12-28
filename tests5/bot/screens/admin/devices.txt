@@ -897,7 +897,9 @@
 <tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
 </details>
-<p>📱 Мои устройства · 0</p>
+<details open><summary>📱 Мои устройства · 0</summary>
+<p>Устройств пока нет</p>
+</details>
 <table compact striped>
 <tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
 </table>

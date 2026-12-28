@@ -50,6 +50,7 @@ from awgbot.bot.middleware import ADMIN
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
+from awgbot.render.devices import terms as device_terms
 from awgbot.render.panel import admin as words
 from awgbot.render.profiles.roster import state_icon
 from awgbot.render.textfmt import rich
@@ -133,14 +134,19 @@ async def _soon(link: Link, clock: Clock, expiring: list[Expiring], online: set[
     return out
 
 
-def _mine(devices: list[Device], rf_profile: int | None) -> str:
+async def _adding(state: FSMContext | None) -> bool:
+    """Поверх главной открыт ввод имени устройства: «➕ Устройство» на это время снята."""
+    return state is not None and (await state.get_data()).get("ctx_hide") == device_terms.ADD
+
+
+def _mine(devices: list[Device], rf_profile: int | None, adding: bool) -> str:
     """Свои устройства: на виду — первые, кому настройки выдаются (не шлюз, не отдано другу, ключ у сервера есть)."""
     seen = [d for d in devices if not d.gateway and d.holder is None and d.keyed][:ROWS]
     return words.mine_fold(len(devices), [(int(d.id), issue.title(d), kb.issue_words(int(d.id))) for d in seen],
-                           kb.mine_row(more=len(seen) < len(devices), rf_profile=rf_profile))
+                           kb.mine_row(more=len(seen) < len(devices), rf_profile=rf_profile), adding=adding)
 
 
-async def render(*, who: Who, link: Link, clock: Clock, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
+async def render(*, who: Who, link: Link, clock: Clock, state: FSMContext | None = None, **_: Any) -> tuple[str, InlineKeyboardMarkup]:
     """(текст, клавиатура) главной администратора."""
     traffic = link.of(traffic_api.Api, "traffic")
     migration = link.of(migration_api.Api, "migration")
@@ -174,7 +180,7 @@ async def render(*, who: Who, link: Link, clock: Clock, **_: Any) -> tuple[str, 
     rf = _rf(subject)
     gateways = _gateways(got[11], got[12], slot_rows, got[14])
     mine = "" if profile is None else _mine(await reads.devices_all(link, int(profile), got[16]),
-                                            int(profile) if rf else None)
+                                            int(profile) if rf else None, await _adding(state))
     soon = await _soon(link, clock, expiring, people)
     t = words.Traffic(month=int(total.month.rx) + int(total.month.tx),
                       rf=int(total.rf_server.rx) + int(total.rf_server.tx), rf_on=shown.enabled,

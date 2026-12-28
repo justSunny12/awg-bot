@@ -14,6 +14,7 @@ from typing import Final, Literal
 from awgbot.proto.types import Moment
 from awgbot.render import links
 from awgbot.render.clock import Clock
+from awgbot.render.devices.terms import EMPTY as NO_DEVICES
 from awgbot.render.gateways import terms as gw_words
 from awgbot.render.gateways.terms import name as gateway_name
 from awgbot.render.migration import gateways_tail
@@ -219,11 +220,14 @@ def profiles_fold(clock: Clock, *, online: tuple[int, int], expiring: int, unass
 
 
 # ── свои устройства ─────────────────────────────────────────────────────────
-def mine_fold(total: int, devices: Iterable[tuple[int, str, Sequence[str]]], actions: str) -> str:
+def mine_fold(total: int, devices: Iterable[tuple[int, str, Sequence[str]]], actions: str, *,
+              adding: bool = False) -> str:
     """Блок своих устройств: `total` — всего, `devices` — (номер, имя, слова-кнопки выдачи) тех, кому настройки
-    выдаются."""
+    выдаются. Устройств нет — строка с тем, что делать; `adding` — имя первого уже вводят, кнопки в блоке нет, и на неё
+    строка не указывает."""
     rows = [(rich.go(links.param(links.DEV, n), name), " · ".join(ways)) for n, name, ways in devices]
-    return rich.fold(f"{MY_DEVICES} · {total}", rich.facts(rows), actions)
+    none = "" if total else rich.para(NO_DEVICES if adding else f"{NO_DEVICES} — добавь первое кнопкой ниже")
+    return rich.fold(f"{MY_DEVICES} · {total}", none, rich.facts(rows), actions)
 
 
 # ── трафик, обновление, переезд ─────────────────────────────────────────────

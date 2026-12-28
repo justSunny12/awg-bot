@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 
 from awgbot.render.panel import admin as words
+from awgbot.render.textfmt import rich
 
 A = words.Gw(slot=1, name="NASPi", ping=12)
 B = words.Gw(slot=2, name="Pi4", label="офис", ping=30, bad_for=300)
@@ -65,5 +66,6 @@ def test_the_name_is_a_door_and_a_nameless_slot_is_its_number():
 
 def test_hidden_access_is_no_block_and_a_broken_one_lists_no_gateways():
     assert words.rf_fold("", _gws(A), "", "<ROW>") == ""
-    broken = words.rf_fold("broken", _gws(A, (B, "silent")), "", "<ROW>")
-    assert "<table" not in broken and "NASPi" not in broken and "<ROW>" in broken
+    row = rich.row(rich.button("r", "x:r"))
+    broken = words.rf_fold("broken", _gws(A, (B, "silent")), "", row)
+    assert "<table" not in broken and "NASPi" not in broken and row in broken

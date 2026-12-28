@@ -331,6 +331,7 @@
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
 </details>
 <details><summary>📱 Мои устройства · 0</summary>
+<p>Устройств пока нет — добавь первое кнопкой ниже</p>
 <tg-button-row><tg-button type="callback_data" data="as:add">➕ Устройство</tg-button></tg-button-row>
 </details>
 <table compact striped>
