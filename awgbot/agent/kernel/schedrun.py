@@ -27,6 +27,7 @@ from .host.client import Flight
 from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, TASK_STOP_S, Daily, Engine, Every, Job, JobError,
                     Monthly, OnDemand, OnStart, Period, Task, Timer, Weekly, When, module_of, problem, wake_problem,
                     when_problem)
+from .scheddue import ClockWatch, Dues
 from .schedlog import host_gone, job_failed
 from .schedtask import Slot as _Slot, Tasks
 from .schedtimer import SchedTimer
@@ -83,11 +84,8 @@ class Scheduler:
         self._order: tuple[str, ...] = ()
         self._key_owner: dict[str, str] = {}
         self._writes: Any = None
-        # Запуски вне расписания (монотонно): повод (коммит нижнего, правка настройки, `wake`, момент хода, повтор
-        # после сбоя) копится меньшим сроком; отложенный запуск (`after`, старт) заменяется и снимается. В одной
-        # ячейке `after` и `cancel` затирали бы ждущий повод — такт не узнал бы о записи нижнего.
-        self._due: dict[str, float] = {}
-        self._later: dict[str, float] = {}
+        self._dues: Final = Dues(monotonic, self._wall)          # запуски вне расписания; под `_cond`
+        self._watch: Final = ClockWatch(monotonic, self._wall)
         self._threads: list[threading.Thread] = []
         self._ticks: set[threading.Thread] = set()     # идущие запуски вне расписания: остановка их ждёт
         self._stop: Final = threading.Event()
@@ -267,7 +265,7 @@ class Scheduler:
             slot.away = pause is not None and host_gone(e) and not slot.woken
             slot.woken = False
             if pause is not None and not self._stop.is_set():     # останавливающемуся повтор некому исполнить
-                self._defer(job.name, pause, job.jitter if job.network else 0, replace=False)
+                self._defer(job.name, pause, job.jitter if job.network else 0)
             return
         slot.fails, slot.away, slot.woken = 0, False, False
         if delay is None:
@@ -276,7 +274,7 @@ class Scheduler:
         # каждый ход возвращал бы тот же прошедший момент и такт шёл бы без паузы. Стоящий более ранний
         # запуск (повод от коммита нижнего во время хода) момент не отодвигает — берётся меньший срок.
         gap = slot.started + MIN_WAKE_GAP_S - self._mono()
-        self._defer(job.name, max(0.0, delay, gap), job.jitter if job.network else 0, replace=False)
+        self._defer(job.name, max(0.0, delay, gap), job.jitter if job.network else 0, put=self._dues.moment)
 
     def _delay(self, job: Job, nxt: object) -> float | None:
         """Через сколько секунд по часам ядра наступит момент, который вернул ход (`None` — не вернул или
@@ -292,16 +290,30 @@ class Scheduler:
 
     # ── вне расписания ───────────────────────────────────────────────────────
 
-    def _defer(self, name: str, seconds: float, jitter: int = 0, *, replace: bool = True) -> None:
-        """`replace` — отложенный запуск (заменяет прежний отложенный), иначе повод (копится меньшим сроком)."""
-        due = self._mono() + seconds + (random.uniform(0, jitter) if jitter > 0 else 0.0)
+    def _defer(self, name: str, seconds: float, jitter: int = 0, *,
+               put: Callable[[str, float], None] | None = None) -> None:
+        """Поставить срок: `put` — ячейка (`Dues.moment`, `Dues.later`), не названа — повод."""
         with self._cond:
-            if replace:
-                self._later[name] = due
-            else:
-                have = self._due.get(name)
-                self._due[name] = due if have is None else min(have, due)
+            (put or self._dues.reason)(name, seconds + (random.uniform(0, jitter) if jitter > 0 else 0.0))
             self._cond.notify_all()
+
+    def _wall(self) -> float:
+        return self._clock.now().timestamp()
+
+    def _clock_step(self) -> None:
+        """Часы хоста перевели: поправить сроки моментов и периодические такты исполнителя (`scheddue`)."""
+        try:
+            step = self._watch.step()
+            if not step:
+                return
+            log.info("часы хоста переведены на %+.0f с — сроки тактов поправлены", step)
+            with self._cond:
+                self._dues.moved()
+            moved = getattr(self._engine, "clock_moved", None)
+            if callable(moved):
+                moved(step)
+        except Exception:                                # noqa: BLE001 — поток планировщика живёт до остановки
+            log.exception("перевод часов: сроки тактов не поправлены")
 
     def _check_name(self, name: str) -> None:
         with self._lock:
@@ -371,24 +383,19 @@ class Scheduler:
     def _poke(self, slot: _Slot) -> None:
         """Разбудить такт: не чаще раза в `MIN_WAKE_GAP_S`; поводы за это время схлопываются."""
         gap = max(0.0, slot.started + MIN_WAKE_GAP_S - self._mono())
-        self._defer(slot.job.name, gap, slot.job.jitter if slot.job.network else 0, replace=False)
+        self._defer(slot.job.name, gap, slot.job.jitter if slot.job.network else 0)
 
     def _loop(self) -> None:
         """Поток планировщика: исполняет запуски вне расписания, каждый — своим потоком."""
         while True:
+            self._clock_step()
             with self._cond:
-                now = self._mono()
-                ready: dict[str, None] = {}                      # по порядку, без повторов
-                for cell in (self._due, self._later):
-                    for n in [n for n, at in cell.items() if at <= now]:
-                        del cell[n]
-                        ready[n] = None
+                ready = self._dues.ready()
                 # под замком, которым `stop` будит: сверка вне него пропускала остановку до ожидания на весь срок
                 if self._stop.is_set():
                     return
                 if not ready:
-                    wait = min((*self._due.values(), *self._later.values()), default=now + 60) - now
-                    self._cond.wait(timeout=max(0.05, min(wait, 60)))
+                    self._cond.wait(timeout=max(0.05, min((*self._dues.left().values(), 60.0))))
                     continue
             for name in ready:
                 thread = threading.Thread(target=self._tick, args=(name,), name=f"tick:{name}", daemon=True)
@@ -418,7 +425,8 @@ class Scheduler:
         for slot in self._listed():
             when, jitter = self._when(slot.job), slot.job.jitter if slot.job.network else 0
             if isinstance(when, OnStart) or (slot.job.at_start and isinstance(when, (Every, Period))):
-                self._defer(slot.job.name, when.delay if isinstance(when, OnStart) else 0.0, jitter)
+                self._defer(slot.job.name, when.delay if isinstance(when, OnStart) else 0.0, jitter,
+                            put=self._dues.later)
         begin = getattr(self._engine, "start", None)
         if callable(begin) and not getattr(self._engine, "running", False):
             begin()
@@ -465,12 +473,8 @@ class Scheduler:
     def due(self) -> dict[str, float]:
         """Запуски вне расписания, которые ждут своего срока: такт → секунд до запуска (0 — уже
         пора, ждёт потока планировщика)."""
-        now = self._mono()
         with self._cond:
-            at = dict(self._later)
-            for name, due in self._due.items():
-                at[name] = min(due, at.get(name, due))
-            return {name: max(0.0, due - now) for name, due in at.items()}
+            return self._dues.left()
 
     def failures(self) -> dict[str, int]:
         """Сколько раз упал каждый такт с начала процесса."""

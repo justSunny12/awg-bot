@@ -80,8 +80,7 @@ def stand(why: str = "io", every: bool = False):
 
 def _due_run(s, mono: Mono, name: str = NAME) -> None:
     mono.now += s.due()[name]
-    s._due.pop(name, None)
-    s._later.pop(name, None)
+    s._dues.ready()
     s.run_now(name)
 
 

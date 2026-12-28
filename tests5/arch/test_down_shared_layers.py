@@ -43,7 +43,9 @@ KERNEL_LIST = ROOT / "tests5" / "arch" / "down_kernel_files.txt"
 COMMON_LIST = ROOT / "tests5" / "arch" / "down_common_one_part.txt"
 READS_LIST = ROOT / "tests5" / "arch" / "down_reads.txt"
 
-KERNEL_CEILING = 35                                     # файлов ядра вне шагов схемы — новых не появляется
+KERNEL_CEILING = 36                                     # файлов ядра вне шагов схемы — новых не появляется
+# (scheddue.py: сроки запусков вне расписания и перевод часов хоста вынесены из schedrun.py, чтобы тот не перерос
+# 500 строк)
 # (35-й и 36-й — events/digest.py и events/adopt.py: сводка после простоя вынесена из events/queue.py, чтобы он не
 # перерос 500 строк с приёмом события шлюза; приём — правило годности записи источнику и ключи в пространстве
 # источника — своим файлом очереди)

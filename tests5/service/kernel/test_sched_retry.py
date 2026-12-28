@@ -81,8 +81,7 @@ def make(when: Any = None, **kw: Any):
 def due_run(s, mono: Mono) -> None:
     """Срок повтора наступил: поток планировщика снимает его и исполняет ход."""
     mono.now += s.due()[NAME]
-    s._due.pop(NAME, None)             # повтор после сбоя — повод, а не отложенный запуск: `Timer.cancel` его не снимает
-    s._later.pop(NAME, None)
+    s._dues.ready()                    # повтор после сбоя — повод, а не отложенный запуск: `Timer.cancel` его не снимает
     s.run_now(NAME)
 
 

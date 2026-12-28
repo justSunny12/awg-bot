@@ -16,16 +16,16 @@ class SchedTimer:
 
     def wake(self, name: str) -> None:
         self._sched._check_name(name)
-        self._sched._defer(name, 0.0, replace=False)
+        self._sched._defer(name, 0.0)
 
     def after(self, name: str, seconds: int, *, jitter: int = 0) -> None:
         self._sched._check_name(name)
-        self._sched._defer(name, float(max(0, seconds)), max(0, jitter))
+        self._sched._defer(name, float(max(0, seconds)), max(0, jitter), put=self._sched._dues.later)
 
     def cancel(self, name: str) -> None:
         self._sched._check_name(name)
         with self._sched._cond:
-            self._sched._later.pop(name, None)
+            self._sched._dues.cancel(name)
 
     def monitor_s(self) -> int:
         return self._sched.monitor_s()

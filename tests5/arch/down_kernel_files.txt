@@ -27,6 +27,7 @@ awgbot/agent/kernel/idem.py
 awgbot/agent/kernel/merging.py
 awgbot/agent/kernel/migrate.py
 awgbot/agent/kernel/sched.py
+awgbot/agent/kernel/scheddue.py
 awgbot/agent/kernel/schedlog.py
 awgbot/agent/kernel/schedrun.py
 awgbot/agent/kernel/schedtask.py
