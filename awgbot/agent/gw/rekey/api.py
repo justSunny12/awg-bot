@@ -1,7 +1,7 @@
 """api.py — договор gw.rekey и порт `JoinSide` (сессия сопряжения; исполняет `gw/join/serves.py`).
 
 Модуль объявляет ядру (`gw/rekey/build.py` → `Built`): такт `gw.rekey.step` (раз в `TICK_S`, пока переход
-идёт; перехода нет — одно чтение записи раз в `GUARD_S`). Часть канала (`gw/rekey/serves.py::Part`): входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина —
+идёт; перехода нет — страховочный ход раз в `GUARD_S`). Часть канала (`gw/rekey/serves.py::Part`): входящие `link_next`, `link_go`, `link_cancel`; исходящие `link_ack` (причина —
 `wire.gwchan.reasons.RekeyWhy`), `link_done`; фиксация — в `Part.opened` (первое подписанное слово сервера в новой
 сессии; переход после кода сопряжения — портом `JoinSide.fixed()` в той же транзакции). Конфиг перехода встал —
 `gw.channel.reconnect()`: сессия на прежних ключах закрывается, новая — сразу.

@@ -2131,7 +2131,7 @@
 <p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
-<tr><td>Состояние</td><td align="right">🟡 не проверено</td></tr>
+<tr><td>Состояние</td><td align="right">🟢 работает</td></tr>
 <tr><td>🛜 Роутер</td><td align="right">команды · <tg-button type="callback_data" style="link" data="gws:router:1:">открыть</tg-button></td></tr>
 <tr><td>📋 Общие списки</td><td align="right">120 доменов, 40 подсетей · <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
 <tr><td>Свои домены</td><td align="right">нет</td></tr>
@@ -2239,7 +2239,7 @@ add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 
 <p><tg-button type="callback_data" style="link" data="set:rt:open::">Шлюзы</tg-button> › <tg-button type="callback_data" style="link" data="gws:card:1:">NASPi</tg-button> › <b>VPN за шлюзом</b></p>
 <table compact striped>
 <tr><td>Режим</td><td align="right">✅ вкл · <tg-button type="callback_data" style="link" data="gws:lan_ask:1:off">выключить</tg-button></td></tr>
-<tr><td>Состояние</td><td align="right">🟡 не проверено</td></tr>
+<tr><td>Состояние</td><td align="right">🟢 работает</td></tr>
 <tr><td>🛜 Роутер</td><td align="right">команды · <tg-button type="callback_data" style="link" data="gws:router:1:">открыть</tg-button></td></tr>
 <tr><td>📋 Общие списки</td><td align="right">120 доменов, 40 подсетей · <tg-time unix="1768467600" format="r">15.01 14:00</tg-time></td></tr>
 <tr><td>Свои домены</td><td align="right">нет</td></tr>

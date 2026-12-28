@@ -143,6 +143,10 @@ async def settled(p: Pair, gateway: int, slot: int, limit: float = WAIT_S) -> No
         await _tick(gw, "gw.mon.tick")
         await _tick(gw, "gw.mon.push")
         await asyncio.sleep(0.01)
+    # такт, увидевший документ применённым, мог начаться до применения: что VPN за шлюзом сообщает по обходу, он ещё не
+    # знает — нужен такт, весь прошедший после
+    await _tick(gw, "gw.mon.tick")
+    await _tick(gw, "gw.mon.push")
 
 
 async def alive(p: Pair, ticks: int = UP_STREAK, *, step_s: int = BEAT_S, uplink: bool = False) -> None:
