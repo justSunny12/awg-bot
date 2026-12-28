@@ -22,6 +22,10 @@
 не молчит, пока шлюз не успел постучаться. «Сессии нет» — не раньше первого такта процесса: живых сессий нет,
 пока шлюзы не войдут заново.
 
+Сроки «нет рукопожатия» и «от первого такта» меряются монотонными часами, а «последний раз на связи» поправляется на
+перевод часов хоста (`Past`; возраст рукопожатия поправлен уже у `peers`): перевод часов сам тревоги не поднимает и
+настоящую не задерживает.
+
 Звук — настройка сервера «простой со звуком» (`app.monitoring.service_failure_alert_loud`, владелец `peers`):
 выключена — варианты `_calm` (та же тревога по тихим часам); не прочиталась — со звуком.
 """
@@ -29,9 +33,9 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
 from typing import Final, Mapping
 
+from awgbot.agent.kernel.scheddue import Past
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots._ctx import Ctx
 from awgbot.agent.slots.channel import facts, record
@@ -63,16 +67,18 @@ def _judged(ctx: Ctx, slot: int) -> bool:
 
 
 class Watch:
-    """Суждение о молчании слотов; память процесса — момент первого такта."""
+    """Суждение о молчании слотов; память процесса — момент первого такта. `past` — моменты в нынешних
+    часах хоста."""
 
-    def __init__(self, ctx: Ctx) -> None:
+    def __init__(self, ctx: Ctx, past: Past) -> None:
         self._ctx: Final = ctx
-        self._from: datetime | None = None
-        self._bare: dict[str, datetime] = {}           # линк → с какого такта суждения у него нет рукопожатия
+        self._past: Final = past
+        self._from: float | None = None                # монотонные, как и `_bare`
+        self._bare: dict[str, float] = {}              # линк → с какого такта суждения у него нет рукопожатия
 
     def tick(self, live: Mapping[int, Sess], shakes: facts.Shakes) -> None:
         c = self._ctx
-        now = c.clock.now()
+        now = c.clock.monotonic()
         if self._from is None:
             self._from = now
         loud: bool | None = None
@@ -88,7 +94,7 @@ class Watch:
                 continue
             hs_age = facts.age(c, hs)
             if hs_age is None:
-                bare_s = (now - self._bare.setdefault(row.link_if, now)).total_seconds()
+                bare_s = now - self._bare.setdefault(row.link_if, now)
             else:
                 self._bare.pop(row.link_if, None)
                 bare_s = 0.0
@@ -103,7 +109,7 @@ class Watch:
                     loud = _loud(c)
                 self._say(row, why if loud else f"{why}_calm")
 
-    def _why(self, row: SlotRow, now: datetime, hs_age: float | None, bare_s: float, link_ok: bool,
+    def _why(self, row: SlotRow, now: float, hs_age: float | None, bare_s: float, link_ok: bool,
              alive: bool) -> str | None:
         """`bare_s` — сколько у линка нет рукопожатия по памяти процесса (при `hs_age is None`)."""
         assert self._from is not None
@@ -111,14 +117,24 @@ class Watch:
             return "link" if (hs_age is not None or bare_s > LINK_S) else None
         if alive:
             return None
-        quiet_from = self._from
-        seen = record.seen_at(self._ctx, row.id)
+        quiet = now - self._from
+        seen = self._seen_age(row.id)
         if seen is not None:
-            try:
-                quiet_from = max(quiet_from, self._ctx.clock.parse(seen))
-            except ValueError:
-                pass
-        return "agent" if (now - quiet_from).total_seconds() > AGENT_S else None
+            quiet = min(quiet, seen)
+        return "agent" if quiet > AGENT_S else None
+
+    def _seen_age(self, slot: int) -> float | None:
+        """Сколько секунд назад шлюз был на связи; не был или не разобрать — `None`."""
+        c = self._ctx
+        began, seen = self._past.began(), record.seen_at(c, slot)
+        if seen is None:
+            return None
+        try:
+            raw = int(c.clock.parse(seen).timestamp())
+        except ValueError:
+            return None
+        at = self._past.mend(f"seen:{slot}", {"at": raw}, began).get("at")
+        return None if at is None else c.clock.now().timestamp() - at
 
     def _say(self, row: SlotRow, variant: str) -> None:
         c = self._ctx

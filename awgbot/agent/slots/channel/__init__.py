@@ -36,7 +36,7 @@ import threading
 from typing import Callable, Final, Mapping
 
 from awgbot.agent.kernel.sched import Job, Task
-from awgbot.agent.kernel.scheddue import ClockWatch
+from awgbot.agent.kernel.scheddue import CLOCK_STEP_S, Past
 from awgbot.agent.slots import _slot
 from awgbot.agent.slots import jobs as slot_jobs
 from awgbot.agent.slots._ctx import Ctx
@@ -73,9 +73,9 @@ class Part:
         self._calls: Final = Calls(ctx, self._reg)
         self._server: Final = Server(ctx, transport if transport is not None else Tcp(), self._reg, self._role_to,
                                      self._calls)
-        self._silent: Final = silent.Watch(ctx)
-        self._clock: Final = ClockWatch(ctx.monotonic, lambda: ctx.clock.now().timestamp())
-        self._clock.step()                                # точка отсчёта — сборка, а не первый такт
+        self._past: Final = Past(ctx.clock.monotonic, lambda: ctx.clock.now().timestamp())
+        self._moved = 0.0                                 # переводы часов, о которых шлюзы уже спрошены
+        self._silent: Final = silent.Watch(ctx, self._past)
         self._ticks = 0
 
     # ── чтения ───────────────────────────────────────────────────────────────
@@ -225,7 +225,9 @@ class Part:
 
     def _recheck(self) -> None:
         """Часы сервера перевели — расхождение с каждым шлюзом другое, а шлюзы об этом не знают и молчат."""
-        if self._clock.step():
+        moved = self._past.moved()
+        if abs(moved - self._moved) >= CLOCK_STEP_S:
+            self._moved = moved
             for sess in self._reg.lives().values():
                 emit(self._ctx, sess, skew.ask(self._ctx, sess))
 

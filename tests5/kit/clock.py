@@ -24,7 +24,7 @@ class FakeClock:
             raise ValueError("момент часов — с поясом")
         self._now = start
         self._turned = timedelta(0)
-        self.clock = Clock(now=self.now)
+        self.clock = Clock(now=self.now, monotonic=self.monotonic)
 
     def now(self) -> datetime:
         return self._now

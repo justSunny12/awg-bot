@@ -16,13 +16,23 @@
 виден как перевод вперёд, и поправка та же.
 
 Замка в `Dues` нет: зовут под замком планировщика.
+
+Возраст чужого момента (`Past`). Рукопожатие ядро помнит часом хоста, и после перевода часов вперёд все они разом
+«старые», а после перевода назад — «из будущего». `Past` поправляет такой момент на величину переводов, случившихся
+после него: возраст выходит тот, что был бы без перевода, и настоящее молчание видно в прежний срок. Сон хоста — тоже
+перевод вперёд: возраст продолжается с того, каким был до сна.
 """
 from __future__ import annotations
 
-from typing import Callable, Final
+import threading
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Callable, Final, Mapping
 
 TURN_S: Final = 10.0                     # оборот потока планировщика — не реже: столько перевод часов живёт незамеченным
 CLOCK_STEP_S: Final = 2.0                # расхождение за один оборот больше — перевод, а не подводка
+ERAS: Final = 16                         # столько последних эпох помнит `Past`: момент старше — к самой ранней из них
+SLACK_S: Final = CLOCK_STEP_S + 1        # моменты — целые секунды, а перевод до `CLOCK_STEP_S` не замечен
 
 
 class Dues:
@@ -93,4 +103,89 @@ class ClockWatch:
         return 0.0 if base is None or abs(now - base) < CLOCK_STEP_S else now - base
 
 
-__all__ = ["CLOCK_STEP_S", "ClockWatch", "Dues", "TURN_S"]
+@dataclass
+class _Group:
+    """Моменты одного чтения: когда его начали (монотонные) и ключ → (момент как прочитан, эпоха часов)."""
+
+    read: float
+    seen: dict[str, tuple[int, float]] = field(default_factory=dict)
+
+
+class Past:
+    """Моменты по часам хоста, записанные не нами (рукопожатия ядра), — в нынешних часах хоста.
+
+    Эпоха — время между двумя переводами; её число — сумма всех переводов до неё. Момент, отнесённый к своей эпохе,
+    поправляется на переводы после неё. Эпоха узнаётся один раз, когда момент увидели впервые, и помнится, пока он не
+    сменился: часы, переведённые назад, проходят прежние значения заново, и давний момент иначе сошёл бы за свежий.
+
+    Новый момент относится к самой поздней эпохе, в которую он укладывается: не раньше её начала и прошлого чтения, не
+    позже «сейчас». Ни в одну не уложился (часы перевели назад до старта процесса, переводов два за одно чтение) —
+    поправить не на что, известно лишь, что он не позже этого чтения: им и считается. Живой линк так не назван мёртвым,
+    а мёртвый замечен не позже чем через свой обычный срок. Переводов с прошлого чтения не видно — прошлый момент
+    берётся как есть, сколь бы давним он ни был.
+
+    Группа — одно чтение (интерфейс): ключей, которых в нём нет, помнить незачем. Зовут из разных потоков."""
+
+    def __init__(self, monotonic: Callable[[], float], wall: Callable[[], float]) -> None:
+        self._mono: Final = monotonic
+        self._wall: Final = wall
+        self._lock: Final = threading.Lock()
+        self._watch: Final = ClockWatch(monotonic, wall)
+        self._watch.step()
+        self._checked = monotonic()                        # прошлая сверка: перевод случился после неё
+        self._total = 0.0
+        self._eras: Final[deque[tuple[float, float]]] = deque([(self._checked, 0.0)], maxlen=ERAS)
+        self._groups: Final[dict[str, _Group]] = {}
+
+    def moved(self) -> float:
+        """Сумма переводов с создания, с (вперёд — больше нуля): сменилась — часы перевели."""
+        with self._lock:
+            return self._look()
+
+    def began(self) -> float:
+        """Отметка начала чтения — для `mend`: чтение, начатое раньше уже записанного, памяти не меняет."""
+        return self._mono()
+
+    def mend(self, group: str, raws: Mapping[str, int | None], began: float) -> dict[str, int]:
+        """Моменты (секунды эпохи) в нынешних часах; ключа без момента в ответе нет."""
+        with self._lock:
+            total, now, wall = self._look(), self._mono(), self._wall()
+            had = self._groups.get(group)
+            fresh, out = _Group(began), dict[str, int]()
+            for key, raw in raws.items():
+                if not raw:
+                    continue
+                known = had.seen.get(key) if had is not None else None
+                era = known[1] if known is not None and known[0] == raw else \
+                    self._era(raw, now, wall, had.read if had is not None and had.read <= began else None)
+                fresh.seen[key] = (raw, era)
+                out[key] = raw + round(total - era)
+            if had is None or had.read <= began:
+                self._groups[group] = fresh
+            return out
+
+    def _look(self) -> float:
+        at, step = self._mono(), self._watch.step()
+        if step:
+            self._total += step
+            self._eras.append((self._checked, self._total))
+        self._checked = at
+        return self._total
+
+    def _era(self, raw: int, now: float, wall: float, read: float | None) -> float:
+        """Эпоха момента, увиденного впервые; `read` — прошлое чтение его группы (`None` — не было)."""
+        since: float | None = None
+        for n, (start, era) in enumerate(reversed(self._eras), 1):
+            age = wall - raw - (self._total - era)
+            if read is not None and start < read:         # прошлое чтение — уже в этой эпохе, прежние не нужны
+                since = None if n == 1 else read           # переводов с него не было: сверять не с чем
+            else:
+                since = None if read is None and n == len(self._eras) else start
+            if age >= -SLACK_S and (since is None or now - age >= since - SLACK_S):
+                return era
+            if read is not None and start < read:
+                break
+        return self._total - (int(wall) - raw)
+
+
+__all__ = ["CLOCK_STEP_S", "ClockWatch", "Dues", "Past", "TURN_S"]

@@ -5,9 +5,13 @@
 поверх его же помощников времени, чтобы у обеих половин перехода был один
 «сейчас». Пояс хранения постоянный, UTC+3: моменты в базе сравниваются
 строками, и смена пояса показа не должна их сдвигать.
+
+Рядом с «сейчас» — монотонные часы того же хоста: перевод часов их не касается, и возраст, отмеренный ими, от него не
+зависит (`scheddue.Past`).
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Final
@@ -24,9 +28,10 @@ def _now() -> datetime:
 @dataclass(frozen=True)
 class Clock:
     """`now` — текущий момент (с поясом; хранится в поясе хранения). Календарный сдвиг
-    периода подписки — правило модуля `subscription`, не часов."""
+    периода подписки — правило модуля `subscription`, не часов. `monotonic` — монотонные часы, с."""
 
     now: Callable[[], datetime] = _now
+    monotonic: Callable[[], float] = time.monotonic
 
     def parse(self, moment: str) -> datetime:
         """Момент хранения — в дату с поясом. Не разбирается — `ValueError`."""

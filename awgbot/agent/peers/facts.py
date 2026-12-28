@@ -3,6 +3,10 @@
 Пиров кладёт в конфиг и в ядро служба хоста (одна правит файл и приводит к нему ядро; закрытый ключ
 интерфейса за её пределы не выходит). Интерфейс здесь не формальность: во время переезда пир живёт
 в конфиге своего интерфейса, и снятие с другого оставило бы его работать.
+
+Рукопожатие ядро помнит часом хоста. Отсюда его берут все, кто судит о возрасте (живость канала и «шлюз молчит», зонды
+доступа через шлюзы, «на связи» устройств), поэтому перевод часов поправляется здесь, один раз на всех
+(`kernel.scheddue.Past`): возраст рукопожатия от него не меняется.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ from datetime import datetime
 from typing import Final
 
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
+from awgbot.agent.kernel.scheddue import Past
 from awgbot.agent.peers._host import Host
 from awgbot.agent.peers.lanes import Lane, Lanes, no_iface, values
 from awgbot.agent.peers.model import ADDRESS, Head, LinkLive, Live
@@ -37,15 +42,19 @@ class Facts:
         self._lanes: Final = lanes
         self._host: Final = host
         self._clock: Final = clock
+        self._past: Final = Past(clock.monotonic, lambda: clock.now().timestamp())
 
     def _moment(self, epoch: int | None) -> Moment | None:
         if not epoch:
             return None
         return self._clock.moment(datetime.fromtimestamp(int(epoch), STORE_TZ))
 
-    def _live(self, p: PeerState) -> Live:
-        return Live(pub=p.pub, endpoint=p.endpoint, allowed=tuple(p.allowed), handshake=self._moment(p.handshake),
-                    rx=Bytes(int(p.rx)), tx=Bytes(int(p.tx)))
+    def _shown(self, iface: IfName) -> list[tuple[PeerState, Moment | None]]:
+        """Пиры ядра и их рукопожатия в нынешних часах хоста."""
+        began = self._past.began()
+        peers = list(self._host.show(iface))
+        shakes = self._past.mend(str(iface), {str(p.pub): p.handshake for p in peers}, began)
+        return [(p, self._moment(shakes.get(str(p.pub)))) for p in peers]
 
     # ── пиры устройств ───────────────────────────────────────────────────────
 
@@ -101,17 +110,18 @@ class Facts:
         return out
 
     def show(self, iface: IfName) -> list[Live]:
-        return [self._live(p) for p in self._host.show(iface)]
+        return [Live(pub=p.pub, endpoint=p.endpoint, allowed=tuple(p.allowed), handshake=at, rx=Bytes(int(p.rx)),
+                     tx=Bytes(int(p.tx))) for p, at in self._shown(iface)]
 
     def live_addrs(self, iface: IfName) -> list[IfAddr4]:
         return [IfAddr4(a) for a in self._host.live_addrs(iface)]
 
     def link_live(self, iface: IfName) -> LinkLive:
-        peers = list(self._host.show(iface))
+        peers = self._shown(iface)
         if not peers:
             return LinkLive(handshake=None, rx=Bytes(0), tx=Bytes(0), endpoint=None)
-        p = peers[0]
-        return LinkLive(handshake=self._moment(p.handshake), rx=Bytes(int(p.rx)), tx=Bytes(int(p.tx)),
+        p, at = peers[0]
+        return LinkLive(handshake=at, rx=Bytes(int(p.rx)), tx=Bytes(int(p.tx)),
                         endpoint=p.endpoint)
 
 
