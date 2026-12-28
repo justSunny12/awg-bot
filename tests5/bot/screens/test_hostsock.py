@@ -71,6 +71,7 @@ SERVER: list[Case] = [*UPDATE, *((op, args, tuple(STAGE if p[0] == "stage" else 
                       ("iface.show", (IFACE,), ()), ("iface.show", (IFACE,), (_down,)),
                       ("iface.peer_put", (IFACE, PEER), (("iface.peer_put", (IFACE, PEER)),)),
                       ("iface.peer_del", (IFACE, WgKey(UP_PUB)), (("iface.peer_put", (IFACE, PEER)),)),
+                      ("iface.peer_renew", (IFACE, WgKey(UP_PUB)), (("iface.peer_put", (IFACE, PEER)),)),
                       ("iface.addrs", (IFACE,), ()), ("iface.allowed", (IFACE,), (("iface.peer_put", (IFACE, PEER)),)),
                       ("iface.live_addrs", (IFACE,), ()), ("iface.addrs_all", (), ()),
                       ("fw.drop_put", ((Addr4("198.51.100.7"),), 3), ()),

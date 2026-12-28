@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, cast
 
 from awgbot.core.host.model import Boot, BootId, CpuTicks, DiskUse, HostPath, Metrics
@@ -38,6 +38,7 @@ ANSWERS: dict[str, str] = {
     "host.metrics": "metrics", "host.boot": "boot",
     "iface.params": "params", "iface.psk": "psk", "iface.show": "show", "iface.peer_put": "peer_put",
     "iface.peer_del": "peer_del",
+    "iface.peer_renew": "peer_renew",
     "iface.addrs": "addrs", "iface.allowed": "allowed",
     "fw.drop_put": "drop_put", "fw.drop_get": "drop_get",
     "route.host_put": "route_host_put", "route.provision": "route_provision",
@@ -220,6 +221,14 @@ class ServerHost:
         if live is not None and live.address in self.stuck:
             raise HostRefused(HostRefusal(op="iface.peer_del", code="failed", why="", detail="", path=""))
         return self._peers(iface).pop(pub, None) is not None
+
+    def peer_renew(self, iface: str, pub: str) -> bool:
+        """`iface.peer_renew`: пир заново — ключи и адрес прежние, рукопожатия ещё не было, счётчики с нуля."""
+        peers = self._peers(iface)
+        if pub not in peers:
+            return False
+        peers[pub] = replace(peers[pub], handshake=None, rx=0, tx=0)
+        return True
 
     def drop_put(self, addrs: tuple[Addr4, ...], gen: int) -> Applied:
         changed = tuple(addrs) != self.drop
