@@ -11,8 +11,8 @@ from datetime import datetime
 from typing import Final, Literal, Sequence
 
 from awgbot.agent.gw.host._host import Ifaces, Rig, Routes
-from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, LinkPeer, Mark, NamedSet, Plumbing, SshPort,
-                                        Table, UnitState, Uplink)
+from awgbot.agent.gw.host.model import (UPLINK_STALE_S, Handshake, Link, LinkPeer, NamedSet, Plumbing, SshPort,
+                                        StateTold, Table, UnitState, Uplink)
 from awgbot.agent.kernel.clock import STORE_TZ, Clock
 from awgbot.agent.kernel.host import HostRefused
 from awgbot.agent.wire.gwchan import prints, wgconf
@@ -73,19 +73,27 @@ UNREAD: Final[LinkFacts] = (None, None, None)
 POLICY_KEYS: Final = ("PostUp", "PostDown")   # строки политики аплинка дописывает скрипт обвязки, сервер их не шлёт
 
 
+def told(st: GwState | None) -> StateTold:
+    """Что о себе сказал скрипт обвязки (`gateway.status`); не прочитано — «не узнать»."""
+    if st is None:
+        return StateTold("unknown", None, None, False, None, None, None, None)
+    return StateTold(mark=st.mark if st.applied else "unknown", lan_addr=st.lan_addr, router=st.router,
+                     installed=bool(st.installed), lan_if=IfName(str(st.lan_if)) if st.lan_if else None,
+                     lan_fail=str(st.lan_fail), lan_holder=str(st.lan_holder), lan_holder_addr=st.lan_holder_addr)
+
+
+def told_now(host: Rig) -> StateTold | None:
+    """То же чтением сейчас; служба хоста не ответила — `None`."""
+    st = state(host)
+    return None if st is None else told(st)
+
+
 def plumbing(st: GwState | None, unit_now: UnitState, enabled: bool | None, *,
              lan: tuple[tuple[Net4, ...] | None, tuple[str, ...] | None] = (None, None),
              link: LinkFacts = UNREAD, uplink_print: str | None = None) -> Plumbing:
-    mark: Mark = st.mark if st is not None and st.applied else "unknown"
     lan4, lan6 = lan
     contract_, print_, host_ = link
-    return Plumbing(unit=unit_now, enabled=enabled, mark=mark, lan_addr=st.lan_addr if st else None,
-                    router=st.router if st else None, installed=bool(st and st.installed),
-                    lan_if=IfName(str(st.lan_if)) if st is not None and st.lan_if else None,
-                    lan_fail=str(st.lan_fail) if st is not None else None,
-                    lan_holder=str(st.lan_holder) if st is not None else None,
-                    lan_holder_addr=st.lan_holder_addr if st is not None else None,
-                    lan_nets=lan4, lan_nets6=lan6, contract=contract_, link_print=print_, link_host=host_,
+    return Plumbing(unit=unit_now, enabled=enabled, **told(st)._asdict(), lan_nets=lan4, lan_nets6=lan6, contract=contract_, link_print=print_, link_host=host_,
                     uplink_print=uplink_print)
 
 
@@ -365,6 +373,6 @@ def uplink(conf: Conf | None, routes: Routes, ifaces: Ifaces, iface: str, clock:
 
 __all__ = ["CHAINS", "Found", "LINK_IF", "LinkFacts", "POLICY_KEYS", "RSV_IF", "TG_MARK", "UNREAD", "UPLINK_TABLE",
            "conf_endpoint", "endpoint_host", "enabled_of", "env", "forced", "handshake", "lan_nets", "link",
-           "link_facts", "link_if", "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of",
+           "link_facts", "link_if", "moment_of", "peer_of", "plumbing", "set_items", "state", "table", "table_of", "told", "told_now",
            "token", "uplink", "uplink_conf", "uplink_found", "uplink_if", "uplink_named", "uplink_of",
            "uplink_print_of", "uplink_print_seen", "uplink_read"]

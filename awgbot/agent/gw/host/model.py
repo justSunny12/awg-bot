@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, NamedTuple
 
 from awgbot.agent.firewall.model import NetAny
 from awgbot.agent.gw.model import Check, Token
@@ -73,6 +73,18 @@ Mark = Literal["unmarked", "confirmed", "foreign", "unconfirmed", "unknown"]   #
 # перезапуском — `failed`); `retrying` — прогон после отказа: systemd уже перезапускал юнит сам (`NRestarts` > 0), и
 # идёт или стоит в очереди следующая попытка — прогон идёт, но обвязка уже падала
 UnitState = Literal["active", "activating", "retrying", "inactive", "failed", "unknown"]
+
+
+class StateTold(NamedTuple):
+    """Поля `Plumbing`, которые говорит скрипт обвязки (`link.gw_state`): меняет их каждый его прогон."""
+    mark: Mark
+    lan_addr: Addr4 | None
+    router: Addr4 | None
+    installed: bool
+    lan_if: IfName | None
+    lan_fail: Annotated[str, Max(32)] | None
+    lan_holder: Annotated[str, Max(32)] | None
+    lan_holder_addr: Addr4 | None
 
 
 @dataclass(frozen=True)
@@ -346,6 +358,6 @@ SETTINGS: Final = (HANDSHAKE_MAX_AGE, UPLINK_INTERFACE)
 __all__ = ["ACTIVATING", "APPLYING", "Applied", "ApplyBack", "ApplyHow", "ApplyWhy", "ConfSeen", "Env", "FollowState",
            "Followed", "HANDSHAKE_MAX_AGE", "Handshake", "Healed", "INSTALL_WAIT_S", "LINK_PROBE_S", "Link", "LinkPeer",
            "Mark", "NamedSet", "Plumbing", "Probe", "REASSERT_GAP_S", "REASSERT_WAIT_S",
-           "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale",
+           "ReassertState", "ReassertWhy", "Reasserted", "Recovered", "SETTINGS", "SkipWhy", "SshPort", "Stale", "StateTold",
            "RETRYING", "Table", "UNIT_UNREAD", "UNIT_WAIT_S", "UNSURE", "UPLINK_INTERFACE", "UPLINK_PROBE_S", "UPLINK_STALE_S",
            "UPLINK_UNTOUCHED", "UnitState", "Uplink", "UplinkPut", "UplinkState"]

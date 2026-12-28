@@ -248,6 +248,7 @@ class EnvLink:
                     return Applied("ok", (), "unchanged")
                 got = self._settle_owed()
                 if got.state == "ok":
+                    self._facts.state_told(reads.told_now(self._rig))
                     # стоящий конфиг только что прочитан и равен присланному; без линка — мог лечь прошлым вызовом
                     self._facts.link_printed(conf_print(link.conf) if link is not None and link.conf.strip()
                                              else None)
@@ -265,6 +266,8 @@ class EnvLink:
                 self._back.settled()
                 raise
             self._printed(got, link)
+            if got.state == "ok":
+                self._facts.state_told(reads.told_now(self._rig))
             if not (got.state == "retry" and got.why == "unknown") and got.back not in LINK_LOST:
                 self._back.settled()
             return got

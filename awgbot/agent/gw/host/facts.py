@@ -13,6 +13,10 @@
 Такта ещё не было — править нечего: до него отпечатки и так «не узнать». Запись не прошла в базу — строка журнала,
 исход транзакции тот же (на хосте всё уже сделано); прежний отпечаток поправит следующий такт.
 
+Слова скрипта обвязки (`StateTold`: пометка, адрес в локальной сети, роутер) правит и удачная транзакция строк юнита: её
+прогон их сменил, а снимок после неё везёт новый отпечаток `env` — с адресом прошлого такта сервер счёл бы документ
+применённым, а адреса шлюза не знал бы до следующего такта монитора.
+
 Так же счёт месяца линка после переноса с сервера (`month_merge`): в запомненном линке — накопитель, иначе до
 следующего замера читатели `link()` видели бы счёт без перенесённого (копия настроек отправила бы его серверу поверх
 сохранённого). Прочие поля линка не трогаются; такта не было — пустые факты и так читают накопитель; запись не
@@ -23,7 +27,7 @@
 Обход такта идёт без замка применения: такт посреди транзакции прочитал бы промежуточный конфиг (исходы «прежний» —
 откат линка, `reverted` аплинка — факты не трогают и рассчитывают на отпечаток до транзакции), а обход, начатый до
 транзакции и записанный после, лёг бы поверх её отпечатка прежним — сервер слал бы документ ещё раз. Поэтому
-отпечатки из обхода пишутся, только если за весь обход (от его начала до записи) замок применения ни разу не брался
+отпечатки и слова скрипта из обхода пишутся, только если за весь обход (от его начала до записи) замок применения ни разу не брался
 и не был занят; иначе остаются записанные (до первого такта — «не узнать»). Прочие факты обхода пишутся всегда.
 Проверка и чтение записанного — под замком записи базы с первой строки: правка отпечатка транзакцией, пришедшая
 между ними и записью обхода, иначе легла бы раньше и была бы затёрта; так она либо уже видна, либо встаёт за записью
@@ -35,7 +39,7 @@ import dataclasses
 import logging
 from typing import Callable, Final
 
-from awgbot.agent.gw.host.model import ConfSeen, Link, Plumbing, Probe, Uplink
+from awgbot.agent.gw.host.model import ConfSeen, Link, Plumbing, Probe, StateTold, Uplink
 from awgbot.agent.gw.host.month import Month
 from awgbot.agent.gw.host.store import Alive, Seen, Store, WriteFailed
 from awgbot.agent.kernel.clock import Clock
@@ -78,8 +82,11 @@ class Facts:
         plumb = probe.plumbing
         with self._store.tx(immediate=True):
             if not calm():
-                kept = (self._store.seen() or self.blank()).plumbing
+                had = self._store.seen()
+                kept = (had or self.blank()).plumbing
                 plumb = dataclasses.replace(plumb, link_print=kept.link_print, uplink_print=kept.uplink_print)
+                if had is not None:                  # такта ещё не было — слова обхода лучше, чем никаких
+                    plumb = dataclasses.replace(plumb, **{f: getattr(kept, f) for f in StateTold._fields})
             was = self._store.alive()
             ok, at, down = was.ok, was.at, was.down_since
             if link.handshake != "unknown":
@@ -104,6 +111,11 @@ class Facts:
         """Отпечаток стоящего аплинка после транзакции; `None` — исход не узнан."""
         self._printed(lambda p: dataclasses.replace(p, uplink_print=value))
 
+    def state_told(self, got: StateTold | None) -> None:
+        """Слова скрипта обвязки после удачной транзакции строк юнита; `None` — не прочитаны: их обновит такт."""
+        if got is not None:
+            self._printed(lambda p: dataclasses.replace(p, **got._asdict()))
+
     def month_merged(self) -> None:
         """Счёт месяца перенесён с сервера: в запомненном линке — накопитель (см. шапку)."""
         def change(got: Seen) -> Seen:
@@ -119,7 +131,7 @@ class Facts:
         try:
             self._store.seen_change(lambda got: dataclasses.replace(got, plumbing=change(got.plumbing)))
         except WriteFailed as e:
-            log.warning("gateway: отпечаток стоящего конфига в фактах такта не обновлён: %s", e)
+            log.warning("gateway: обвязка в фактах такта после применения не обновлена: %s", e)
 
     def alive_mark(self, ok: bool, at: Moment) -> None:
         """Замер живости вне такта: итог и момент; скачка и счёта простоя не ведёт."""

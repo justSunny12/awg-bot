@@ -66,7 +66,7 @@ PAIRED: tuple[tuple[Shot, PairWorld, bool], ...] = (
     (_shot("adm.gw.lan_ask.off", (ASK_OFF,), "выключить VPN за шлюзом?"), ON, True),
     (_shot("adm.gw.lan_yes", (YES_ON,), "включён без связи со шлюзом — применит, когда появится; команды с заглушкой",
            (*READY, ASK_ON)), OFF, False),
-    (_shot("adm.gw.lan_yes.router", (YES_ON,), "включён — шлюз применит сам; сразу «🛜 Настройка роутера»",
+    (_shot("adm.gw.lan_yes.router", (YES_ON,), "включён — сразу «🛜 Настройка роутера»: адрес шлюз называет, применив настройки",
            (*READY, ASK_ON)), OFF, True),
     (_shot("adm.gw.lan_yes.off", (YES_OFF,), "выключен — шлюз применит сам; экран VPN за шлюзом", (*READY, ASK_OFF)),
      ON, True),
