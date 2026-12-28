@@ -175,15 +175,15 @@ async def test_send_menu_to_returns_the_live_menu(chat, db):
 
 # ── /start и удаление пачками ───────────────────────────────────────────
 
-async def test_purge_menus_deletes_whole_history_and_forgets_live(chat, db):
+async def test_start_over_deletes_whole_history_and_forgets_live(chat, db):
     bot, tg = chat
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(5)]
-    await tidy.purge_menus(bot, db, Place(CH))
+    await tidy.start_over(bot, db, Place(CH))
     assert not any(tg.has(CH, i) for i in ids)
     assert nav.live(db, Place(CH)) is None and nav.pop_history(db, Place(CH)) == []
 
 
-async def test_purge_menus_deletes_live_menu_outside_history(chat, db):
+async def test_start_over_deletes_live_menu_outside_history(chat, db):
     """Живое меню, ставшее живым мимо истории (завершитель и экран на его месте), уходит вместе с ней:
     после /start в чате ровно одно живое меню — новое."""
     bot, tg = chat
@@ -191,29 +191,29 @@ async def test_purge_menus_deletes_live_menu_outside_history(chat, db):
     await finish(tg, db, CH, "done", kb.to_menu())
     fin = nav.live(db, Place(CH))
     await show.show_parts(tg.says(CH), db, "screen", menu("s"))     # экран на месте завершителя
-    await tidy.purge_menus(bot, db, Place(CH))
+    await tidy.start_over(bot, db, Place(CH))
     assert not tg.has(CH, first) and not tg.has(CH, fin) and nav.live(db, Place(CH)) is None
     await show.send_menu(tg.says(CH), db, "m", menu("m"))
     one_live(tg, db)
 
 
-async def test_purge_menus_deletes_the_live_menu_once(chat, db):
+async def test_start_over_deletes_the_live_menu_once(chat, db):
     """Живое меню из истории не удаляется вторым запросом: пачкой — прошлые, оно — отдельно, после них."""
     bot, tg = chat
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(2)]
     tg.calls.clear()
-    await tidy.purge_menus(bot, db, Place(CH))
+    await tidy.start_over(bot, db, Place(CH))
     assert [list(m.message_ids) for n, m in tg.calls if n == "deleteMessages"] == [ids[:1]]
     assert [m.message_id for n, m in tg.calls if n == "deleteMessage"] == [ids[1]]
     assert tg.names().index("deleteMessages") < tg.names().index("deleteMessage")
 
 
-async def test_purge_menus_falls_back_to_one_by_one(chat, db):
+async def test_start_over_falls_back_to_one_by_one(chat, db):
     bot, tg = chat
     ids = [await live_menu(bot, tg, db, label=str(i)) for i in range(3)]
     tg.calls.clear()
     tg.fail["deleteMessages"] = ["Bad Request: message to delete not found"]
-    await tidy.purge_menus(bot, db, Place(CH))
+    await tidy.start_over(bot, db, Place(CH))
     assert not any(tg.has(CH, i) for i in ids) and nav.live(db, Place(CH)) is None
     assert tg.names().count("deleteMessage") == 3
 
@@ -445,8 +445,7 @@ async def test_exactly_one_live_menu_after_any_sequence(chat, db, seed):
             await finish(tg, db, CH, f"f{step}", kb.to_menu())
         elif op == "purge":
             # /start: история меню и живое меню вне её, затем уборка служебных
-            await tidy.purge_menus(bot, db, Place(CH))
-            await tidy.cleanup_content(bot, db, Place(CH))
+            await tidy.start_over(bot, db, Place(CH))
             await show.send_menu(tg.says(CH), db, f"m{step}", menu(f"m{step}"))
         one_live(tg, db)
 

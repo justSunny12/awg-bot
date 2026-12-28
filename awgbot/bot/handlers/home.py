@@ -157,8 +157,7 @@ async def on_start(message: Message, state: FSMContext, db: Db, command: Command
         await code.claim(message, payload, show_main, state=state, db=db, **data)
         return
     bot, place = bot_of(message), Place.of(message)
-    await tidy.purge_menus(bot, db, place)
-    await tidy.cleanup_content(bot, db, place)
+    await tidy.start_over(bot, db, place)
     await show_main(bot, place, state=state, db=db, **data)
 
 

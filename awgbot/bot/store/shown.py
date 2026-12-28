@@ -8,29 +8,53 @@
 """
 from __future__ import annotations
 
+import sqlite3
+
 from awgbot.bot.place import Place
 
 from . import content, nav
 from .db import Db
 
 
-def edited(db: Db, place: Place, message: int, sweep: bool, menu: bool = False) -> tuple[int | None, list[int]]:
+def _ask(cur: sqlite3.Cursor, chat: int, message: int | None) -> None:
+    live = nav.read(cur, chat)
+    asked = message if live is None else live
+    if asked is not None:
+        content.ask(cur, chat, asked)
+
+
+def ask(db: Db, place: Place, message: int | None) -> None:
+    """Живое меню (нет его — сообщение `message`) стало приглашением к вводу — служебное, пока ввод не кончится; уже на
+    учёте или ставить нечего — без записи."""
+    with db.lazy() as cur:
+        _ask(cur, place.chat, message)
+
+
+def edited(db: Db, place: Place, message: int, sweep: bool, menu: bool = False, *,
+           asked: bool = False) -> tuple[int | None, list[int]]:
     """Сообщение `message` правкой стало новым экраном. Было живым меню и `sweep` — выданное не позже его забрано с
     учёта, и само оно (выданное или приглашение к вводу, из которого вышли кнопкой) больше не служебное; ответ — номера
     забранного, кроме него, — их убрать из чата. Не было живым, а стало местом (`menu`: экран с панелью) — живое теперь
     оно, прежнее и выданное им — первым и вторым в ответе: двух меню в чате не бывает. Иначе — (None, []); менять
-    нечего — без записи."""
+    нечего — без записи. `asked` — новый экран — приглашение к вводу: той же транзакцией, что и снятое с учёта, оно
+    служебное (`ask`)."""
     chat = place.chat
     with db.lazy() as cur:
         prev = nav.read(cur, chat)
+        left: int | None = None
+        keys: list[int] = []
         if prev == message:
-            return None, content.release(cur, chat, message) if sweep else []
-        if not menu:
-            return None, []
-        nav.point(cur, chat, message)
-        nav.remember(cur, chat, message)
-        content.forget(cur, chat, message)
-        return prev, [] if prev is None else content.release(cur, chat, prev)
+            if sweep:
+                keys = content.release(cur, chat, message)
+        elif menu:
+            nav.point(cur, chat, message)
+            nav.remember(cur, chat, message)
+            content.forget(cur, chat, message)
+            if prev is not None:
+                left, keys = prev, content.release(cur, chat, prev)
+        if asked:
+            _ask(cur, chat, message)
+        return left, keys
 
 
 def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool = True, keep: int | None = None,
@@ -52,7 +76,7 @@ def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool
         if prev is not None and prev == gone:
             prev = None
             if not live:
-                cur.execute("DELETE FROM ui_nav WHERE chat_id = ?", (chat,))
+                nav.clear(cur, chat)
         keys: list[int] = []
         if live:
             if prev != message:
@@ -70,8 +94,11 @@ def turn(db: Db, place: Place, message: int, *, live: bool = True, history: bool
     return (prev if live else None), keys
 
 
-def take_held(db: Db, place: Place) -> tuple[list[int], int | None]:
+def take_held(db: Db, place: Place, *, left: bool = False) -> tuple[list[int], int | None]:
     """Уборка служебных: забрать их (в порядке выдачи) с учёта и назвать живое меню — одной транзакцией; служебных
-    нет — без записи."""
+    нет — без записи. `left` — живое меню вызывающий из чата уже убрал: указатель снят той же транзакцией, и живого
+    в ответе нет."""
     with db.lazy() as cur:
+        if left:
+            nav.clear(cur, place.chat)
         return content.drain(cur, place.chat), nav.read(cur, place.chat)

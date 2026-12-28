@@ -42,7 +42,7 @@ OWN = "telegram:4242"                    # отметка привязок, пи
 class Queue:
     """Очередь подписчика `telegram`: `put` — строки, `signal` — сигналы; `acks` — исходы по порядку, `waits` —
     номер сигнала каждого `wait`. `zero` — строки, чьё `delivered` агент не принимает (ответ 0); `refuse_ack` —
-    столько следующих `ack` отказывают; `block` — `wait` ждёт этого события."""
+    столько следующих `ack` отказывают, `refuse_rows` — первый `ack` этих строк; `block` — `wait` ждёт этого события."""
 
     def __init__(self) -> None:
         self.cond = threading.Condition()
@@ -55,6 +55,7 @@ class Queue:
         self.zero: set[int] = set()
         self.gone: set[int] = set()
         self.refuse_ack = 0
+        self.refuse_rows: set[int] = set()
         self.block: threading.Event | None = None
         self.hold_waiting: threading.Event | None = None
         self.idle_s = 0.05
@@ -108,6 +109,9 @@ class Queue:
             self.acks.append((tuple(seqs), outcome))
             if self.refuse_ack:
                 self.refuse_ack -= 1
+                raise ApiError("unavailable", {"why": "busy"})
+            if self.refuse_rows.intersection(seqs):
+                self.refuse_rows.difference_update(seqs)
                 raise ApiError("unavailable", {"why": "busy"})
             took = 0
             for s in seqs:

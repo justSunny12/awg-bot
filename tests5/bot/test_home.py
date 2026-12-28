@@ -356,12 +356,12 @@ def card(monkeypatch) -> list[int]:
 @pytest.fixture
 def purged(monkeypatch) -> list[int]:
     calls: list[int] = []
-    real = tidy.purge_menus
+    real = tidy.start_over
 
     async def spy(bot: Any, db: Any, place: Place) -> None:
         calls.append(place.chat)
         await real(bot, db, place)
-    monkeypatch.setattr(tidy, "purge_menus", spy)
+    monkeypatch.setattr(tidy, "start_over", spy)
     return calls
 
 

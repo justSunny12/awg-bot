@@ -22,6 +22,12 @@ def put(cur: sqlite3.Cursor, chat: int, message: int, issued: int) -> None:
                 (chat, message, int(issued)))
 
 
+def ask(cur: sqlite3.Cursor, chat: int, message: int) -> None:
+    """Приглашение к вводу — на учёт внутри чужой транзакции; уже на учёте — без записи."""
+    if not cur.execute("SELECT 1 FROM ui_content WHERE chat_id = ? AND message_id = ?", (chat, message)).fetchone():
+        put(cur, chat, message, 0)
+
+
 def take(cur: sqlite3.Cursor, chat: int, upto: int) -> list[int]:
     """`take_keys` внутри чужой транзакции; выданного нет — без записи."""
     ids = [int(r[0]) for r in cur.execute(
@@ -75,10 +81,14 @@ def take_keys(db: Db, place: Place, upto: int) -> list[int]:
         return take(cur, place.chat, upto)
 
 
-def leave(db: Db, place: Place, message: int) -> list[int]:
-    """`release` одной транзакцией; менять нечего — без записи."""
+def leave(db: Db, place: Place, message: int, *, asked: bool = False) -> list[int]:
+    """`release` одной транзакцией; менять нечего — без записи. `asked` — новый экран сообщения — приглашение к
+    вводу: той же транзакцией оно снова служебное."""
     with db.lazy() as cur:
-        return release(cur, place.chat, message)
+        keys = release(cur, place.chat, message)
+        if asked:
+            ask(cur, place.chat, message)
+        return keys
 
 
 def issued(db: Db, until: int) -> list[tuple[int, int]]:

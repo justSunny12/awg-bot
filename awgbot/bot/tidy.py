@@ -1,5 +1,5 @@
-"""tidy.py — уборка чата: удаление пачками, служебные сообщения при возврате в меню, все прошлые меню при `/start`,
-присланное человеком секретное.
+"""tidy.py — уборка чата: удаление пачками, служебные сообщения при возврате в меню, все прошлые меню и служебные при
+`/start`, присланное человеком секретное.
 
 Живое меню среди удалённого забывается — иначе следующий показ правил бы то, чего в чате нет; неудалённое живое
 гаснет (`drop`). Что показать вместо убранного, решает показ (`show`).
@@ -42,18 +42,28 @@ async def delete_many(bot: Bot, chat: int, ids: Iterable[int]) -> list[int]:
     return left
 
 
-async def purge_menus(bot: Bot, db: Db, place: Place) -> None:
-    """Убрать все прошлые меню чата — повторный /start, «начать заново»: стопка прежних панелей
+async def start_over(bot: Bot, db: Db, place: Place) -> None:
+    """Убрать все прошлые меню чата, за ними служебные — повторный /start, «начать заново»: стопка прежних панелей
     (пусть и без кнопок) над новой заставляла бы листать историю ради одного живого экрана. Уходит
     и живое меню, ставшее живым мимо истории (завершитель, экран на его месте): иначе с новым меню
     в чате остались бы два сообщения с кнопками. Прошлое меню, которое Telegram удалить не даст (старше
     48 ч), молча остаётся — оно и так погашено; такое живое меню гаснет (`drop`). История и живое меню читаются
-    одним заходом, указатель снимается, когда живое меню ушло из чата."""
+    одним заходом; указатель снимается, когда живое меню ушло из чата, — вместе с учётом служебных, до их удаления: сбой
+    посреди удаления меню оставляет служебные на учёте, и ключ среди них убирает следующая уборка."""
     ids, live = await db.run(nav.purge, place)
     await delete_many(bot, place.chat, [i for i in ids if i != live])
     if live is not None:
         await drop(bot, db, place.chat, live)
-        await db.run(nav.set_live, place, None)
+    held, live = await db.run(shown.take_held, place, left=live is not None)
+    await _take_away(bot, db, place, held, live)
+
+
+async def _take_away(bot: Bot, db: Db, place: Place, ids: list[int], live: int | None) -> None:
+    """Служебные `ids`, снятые с учёта, — из чата; живое меню `live` среди них — отдельным запросом, и забыто."""
+    await delete_many(bot, place.chat, [i for i in ids if i != live])
+    if live is not None and live in ids:
+        await drop(bot, db, place.chat, live)
+        await forget_nav_if(db, place, *ids)
 
 
 async def cleanup_content(bot: Bot, db: Db, place: Place, keep: int | None = None) -> list[int]:
@@ -64,11 +74,7 @@ async def cleanup_content(bot: Bot, db: Db, place: Place, keep: int | None = Non
     служебным, знает только учёт. Учёт и живое меню читаются одним заходом; живое меню не среди убранного — больше
     в базу не ходим."""
     held, live = await db.run(shown.take_held, place)
-    ids = [i for i in held if i != keep]
-    await delete_many(bot, place.chat, [i for i in ids if i != live])
-    if live is not None and live in ids:
-        await drop(bot, db, place.chat, live)
-        await forget_nav_if(db, place, *ids)
+    await _take_away(bot, db, place, [i for i in held if i != keep], live)
     return held
 
 
@@ -86,4 +92,4 @@ async def forget_secret(message: Message) -> None:
         pass
 
 
-__all__ = ["DELETE_BATCH", "cleanup_content", "delete_many", "forget_nav_if", "forget_secret", "purge_menus"]
+__all__ = ["DELETE_BATCH", "cleanup_content", "delete_many", "forget_nav_if", "forget_secret", "start_over"]

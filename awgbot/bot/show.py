@@ -115,12 +115,21 @@ async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarku
     сообщением (а было живым меню или стало местом — живым становится новое), прежнее уходит. Место (экран с панелью) на
     сообщении, которое живым меню не было, — кнопка старого сообщения: живое теперь оно, прежнее уходит. `same` — шаг того
     же экрана (гайд): выданное над ним остаётся."""
+    await _edit(cb, db, text, markup, same=same)
+
+
+async def _edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarkup | None, *, same: bool = False,
+                asked: bool = False) -> None:
+    """`edit`; `asked` — экран — приглашение к вводу: служебный, пока ввод не кончится, и на учёт встаёт тем же
+    заходом, что и учёт правки."""
     bot, place, mid = origin(cb)
     chat, menu = place.chat, _is_menu(markup)
     try:
         await body.edit(bot, chat, mid, await _folds(db, chat, mid, text, cb.data or ""), markup)
     except TelegramBadRequest as e:
         if _not_modified(e):
+            if asked:
+                await db.run(shown.ask, place, mid)
             return
         live = await db.run(nav.live, place) == mid
         sent = await body.send(bot, place, text, markup)
@@ -133,10 +142,12 @@ async def edit(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardMarku
         await drop(bot, db, chat, mid)
         if live and not same:
             await sweep_keys(bot, db, place, mid)
+        if asked:
+            await db.run(shown.ask, place, mid)
         return
     # правка прошла — живое ли это меню и выданное над ним узнаются одним заходом: обычное нажатие ходит в базу
     # один раз, а «без изменений» — ни разу
-    prev, keys = await db.run(shown.edited, place, mid, not same, menu)
+    prev, keys = await db.run(shown.edited, place, mid, not same, menu, asked=asked)
     await _gone(bot, db, place, prev, keys)
 
 
@@ -153,14 +164,16 @@ async def edit_nav(cb: CallbackQuery, db: Db, text: str, markup: InlineKeyboardM
 
 
 async def _send_menu(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None,
-                     keep: int | None = None, silent: bool = False, same: bool = False) -> Message:
+                     keep: int | None = None, silent: bool = False, same: bool = False,
+                     asked: bool = False) -> Message:
     """Меню новым сообщением; ответ — оно. Прежнее живое уходит после отправки: сорвалась
     она — человек остаётся с прежним меню, а не без всякого. Новое живое, история, учёт прежнего и выданного над
     ним (`shown.turn`) — одним заходом и одной транзакцией сразу после
     отправки; удаление из чата — после неё. keep — сообщение, которое вызывающий уже превратил в след: уходит
-    только выданное над ним. same — шаг того же экрана (гайд): выданное остаётся."""
+    только выданное над ним. same — шаг того же экрана (гайд): выданное остаётся. asked — меню —
+    приглашение к вводу: служебное, пока ввод не кончится."""
     sent = await body.send(bot, place, text, markup, silent=silent)
-    prev, keys = await db.run(shown.turn, place, sent.message_id, keep=keep, same=same)
+    prev, keys = await db.run(shown.turn, place, sent.message_id, keep=keep, same=same, held=0 if asked else None)
     await _gone(bot, db, place, prev, keys, keep)
     return sent
 
@@ -200,25 +213,23 @@ async def over(cb: CallbackQuery, db: Db, kind: str, ref: int, layer: Iterable[s
     `layer` — блоки слоя вместе с его кнопками; `data` — данные обновления как есть, `extra` — что вызывающий
     называет сам. `host` — хозяин, уже собранный вызывающим по прочитанному для слоя: второй раз его не читают.
     `hide` — как у `_over`."""
+    await _lay(cb, db, kind, ref, layer, data, host, hide, extra)
+
+
+async def _lay(cb: CallbackQuery, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
+               host: screens.Parts | None, hide: str, extra: Mapping[str, Any], *, asked: bool = False) -> None:
+    """`over`; `asked` — слой — приглашение к вводу (`_edit`, `_send_menu`)."""
     bot, place, mid = origin(cb)
     parts = host if host is not None else await screens.render(kind, ref, data, place=place, db=db, **extra)
     text = _over(parts, layer, hide)
     if await db.run(nav.live, place) == mid:
-        await edit(cb, db, text, None)
+        await _edit(cb, db, text, None, asked=asked)
     else:
-        await _send_menu(bot, db, place, text, None)
+        await _send_menu(bot, db, place, text, None, asked=asked)
 
 
 def _cancel(kind: str, ref: int) -> str:
     return rich.row(rich.button(chat_words.CANCEL, CancelCB(kind=kind, ref=ref).pack()))
-
-
-async def _asking(db: Db, place: Place, mid: int | None) -> None:
-    """Живое меню (нет его — сообщение `mid`) стало приглашением к вводу — служебное, пока ввод не кончится."""
-    live = await db.run(nav.live, place)
-    asked = mid if live is None else live
-    if asked is not None:
-        await db.run(content.add, place, asked)
 
 
 async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterable[str], kind: str, ref: int,
@@ -229,9 +240,8 @@ async def ask_over(cb: CallbackQuery, db: Db, state: FSMContext, prompt: Iterabl
     ввод отменяет."""
     ref = int(ref or 0)
     await state.update_data(ctx_kind=kind, ctx_ref=ref, **keep)
-    await over(cb, db, kind, ref, (*prompt, _cancel(kind, ref)), data, host, hide=str(keep.get("ctx_hide") or ""), state=state)
-    _, place, mid = origin(cb)
-    await _asking(db, place, mid)
+    await _lay(cb, db, kind, ref, (*prompt, _cancel(kind, ref)), data, host, str(keep.get("ctx_hide") or ""),
+               {"state": state}, asked=True)
 
 
 async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
@@ -239,10 +249,16 @@ async def over_typed(message: Message, db: Db, kind: str, ref: int, layer: Itera
     """Следующий шаг после ввода — выбор слоем (`over`) на месте приглашения; ввод человека убран. Сам
     шаг не служебный: вводить в нём нечего. `data` — данные обновления как есть, `extra` — что вызывающий называет сам;
     `host`, `hide` — как у `over`."""
+    await _lay_typed(message, db, kind, ref, layer, data, host, hide, extra)
+
+
+async def _lay_typed(message: Message, db: Db, kind: str, ref: int, layer: Iterable[str], data: Mapping[str, Any],
+                     host: screens.Parts | None, hide: str, extra: Mapping[str, Any], *, asked: bool = False) -> None:
+    """`over_typed`; `asked` — шаг — снова ввод: служебный."""
     bot, place = bot_of(message), Place.of(message)
     await tidy.cleanup_content(bot, db, place, keep=await db.run(nav.live, place))
     parts = host if host is not None else await screens.render(kind, ref, data, place=place, db=db, **extra)
-    await show_parts(message, db, _over(parts, layer, hide), None)
+    await _put(bot, db, place, _over(parts, layer, hide), None, asked=asked)
 
 
 async def over_new(message: Message, db: Db, layer: Iterable[str], host: screens.Parts | None) -> None:
@@ -252,11 +268,10 @@ async def over_new(message: Message, db: Db, layer: Iterable[str], host: screens
 
 
 async def ask_typed(message: Message, db: Db, kind: str, ref: int, prompt: Iterable[str], data: Mapping[str, Any],
-                    **extra: Any) -> None:
+                    *, host: screens.Parts | None = None, hide: str = "", **extra: Any) -> None:
     """Следующий шаг после ввода — снова ввод: слой `prompt` с «Отмена» на месте прежнего приглашения. Хозяин слоя в
-    памяти диалога — с первого шага (`ask_over`)."""
-    await over_typed(message, db, kind, ref, (*prompt, _cancel(kind, ref)), data, **extra)
-    await _asking(db, Place.of(message), None)
+    памяти диалога — с первого шага (`ask_over`); `host`, `hide` — как у `over`."""
+    await _lay_typed(message, db, kind, ref, (*prompt, _cancel(kind, ref)), data, host, hide, extra, asked=True)
 
 
 async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *,
@@ -283,9 +298,7 @@ async def back_to_context(message: Message, db: Db, data: Mapping[str, Any], *,
             await state.clear()
         hide = str(data.get("ctx_hide") or "") if again else ""      # ввод кончился — кнопка хозяина снова на месте
         if await tell(message, db, parts, mark=mark, fail=fail, again=again, back=(kind, ref), hide=hide) and again:
-            asked = await db.run(nav.live, place)
-            if asked is not None:
-                await db.run(content.add, place, asked)
+            await db.run(shown.ask, place, None)
         return
     if live is not None and live in held:
         await drop(bot, db, place.chat, live)
@@ -386,8 +399,9 @@ async def show_screen(message: Message, db: Db, kind: str, ref: int = 0, *, new:
     return True
 
 
-async def _on_live(bot: Bot, db: Db, place: Place, live: int, text: str, markup: InlineKeyboardMarkup | None) -> bool:
-    """Экран на месте живого меню `live`; не правится — `False`."""
+async def _on_live(bot: Bot, db: Db, place: Place, live: int, text: str, markup: InlineKeyboardMarkup | None, *,
+                   asked: bool = False) -> bool:
+    """Экран на месте живого меню `live`; не правится — `False`. `asked` — экран — приглашение к вводу: служебный."""
     try:
         await body.edit(bot, place.chat, live, await _folds(db, place.chat, live, text, ""), markup)
     except TelegramBadRequest as e:
@@ -398,7 +412,7 @@ async def _on_live(bot: Bot, db: Db, place: Place, live: int, text: str, markup:
         return False
     # приглашение к вводу было служебным, теперь это экран — уборка его не снесёт, а выданное над ним
     # уходит; запись — одним заходом вне попытки правки: её сбой не повод слать второе меню поверх правленого
-    keys = await db.run(content.leave, place, live)
+    keys = await db.run(content.leave, place, live, asked=asked)
     if keys:
         await tidy.delete_many(bot, place.chat, keys)
     return True
@@ -407,10 +421,15 @@ async def _on_live(bot: Bot, db: Db, place: Place, live: int, text: str, markup:
 async def show_parts(message: Message, db: Db, text: str, markup: InlineKeyboardMarkup | None, *,
                      new: bool = False) -> None:
     """Готовый экран на месте живого меню или, с new, новым сообщением."""
-    bot, place = bot_of(message), Place.of(message)
+    await _put(bot_of(message), db, Place.of(message), text, markup, new=new)
+
+
+async def _put(bot: Bot, db: Db, place: Place, text: str, markup: InlineKeyboardMarkup | None, *, new: bool = False,
+               asked: bool = False) -> None:
+    """`show_parts` на место `place`; `asked` — экран — приглашение к вводу (`_on_live`, `_send_menu`)."""
     live = None if new else await db.run(nav.live, place)
-    if live is None or not await _on_live(bot, db, place, live, text, markup):
-        await _send_menu(bot, db, place, text, markup)
+    if live is None or not await _on_live(bot, db, place, live, text, markup, asked=asked):
+        await _send_menu(bot, db, place, text, markup, asked=asked)
 
 
 async def drop_pressed(cb: CallbackQuery, db: Db) -> None:

@@ -23,7 +23,7 @@ async def test_start_with_an_undeletable_live_menu_leaves_exactly_one_menu(chat,
     tg.stuck.add((CH, ids[-1]))                                   # старше 48 ч: пачка пропустит его молча
     if batch == "refused":
         tg.fail["deleteMessages"] = [RuntimeError("DUMMY")]
-    await tidy.purge_menus(bot, db, Place(CH))
+    await tidy.start_over(bot, db, Place(CH))
     assert tg.has(CH, ids[-1]) and tg.chats[CH][ids[-1]]["kb"] is None and nav.live(db, Place(CH)) is None
     await show.send_menu(tg.says(CH), db, "m", menu("m"))
     one_live(tg, db)

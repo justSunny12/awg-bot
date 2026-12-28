@@ -144,8 +144,7 @@ async def _tell_dropped(message: Message, claimed: Claimed, db: Db, gate: Gate) 
         gate.forget(f"telegram:{b.subject}")
         place = Place.account(int(b.subject))
         try:
-            await tidy.purge_menus(bot, db, place)
-            await tidy.cleanup_content(bot, db, place)
+            await tidy.start_over(bot, db, place)
         except Exception as e:                             # noqa: BLE001 — меню не повод не сказать о снятии
             log.warning("code: живое меню снятого аккаунта администратора не убрано (%s)", type(e).__name__)
         try:

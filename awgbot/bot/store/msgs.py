@@ -146,7 +146,11 @@ def _put(cur: sqlite3.Cursor, chat: int, mid: int, sent: str, html: str, kb: str
         if rec is not None:
             cur.execute("DELETE FROM ui_msg WHERE chat_id = ? AND message_id = ?", (chat, mid))
         return new_bound
-    cur.execute(f"INSERT OR REPLACE INTO ui_msg ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    # на месте, а не заменой строки: у заменённой новый `rowid` и правка индекса ключа — вдвое-втрое больше страниц
+    # журнала базы на каждую правку экрана
+    cur.execute(f"INSERT INTO ui_msg ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(chat_id, message_id) DO UPDATE SET sent = excluded.sent, kb = excluded.kb, "
+                "keys = excluded.keys, html = excluded.html, cap = excluded.cap, upd = excluded.upd",
                 (chat, mid, (rec.sent if rec and rec.sent else str(sent or "")), kb_now,
                  json.dumps(bound, ensure_ascii=False), held, int(cap_now),
                  expiry.iso(now)))
@@ -158,8 +162,9 @@ def put(db: Db, chat: int, mid: int, sent: str, html: str, kb: str | None, keys:
     """Отправка или правка: поля — по новому виду сообщения; `kb`, `cap` None — не менялись. Ушедшие
     ключи отпущены, новые ключи снимков этого чата, ещё не показанные, привязаны; причин держать запись нет —
     записи нет. Истина — привязалась новая ссылка (вызывающий правит чат: вытесненные — сейчас). Момент
-    отправки — первый записанный: правка его не сдвигает. Правка экрана без причин и без записи — чтение, без
-    транзакции записи: так проходит почти каждое нажатие."""
+    отправки — первый записанный: правка его не сдвигает. Почти каждое нажатие — запись: у богатого экрана кнопки в
+    самом тексте; прежняя строка правится на месте. Правка без причин и без записи — чтение, без транзакции
+    записи."""
     with db.lazy() as cur:
         return _put(cur, int(chat), int(mid), sent, html, kb, keys, cap, now)
 

@@ -32,6 +32,11 @@ def point(cur: sqlite3.Cursor, chat: int, message: int) -> None:
                 "ON CONFLICT(chat_id) DO UPDATE SET message_id = excluded.message_id", (chat, message))
 
 
+def clear(cur: sqlite3.Cursor, chat: int) -> None:
+    """Живого меню у чата нет, внутри чужой транзакции; история не трогается."""
+    cur.execute("DELETE FROM ui_nav WHERE chat_id = ?", (chat,))
+
+
 def remember(cur: sqlite3.Cursor, chat: int, message: int) -> None:
     """Дописать меню в историю внутри чужой транзакции: уже бывшее не переставляется, старше `HISTORY_CAP` — прочь."""
     cur.execute("INSERT OR IGNORE INTO ui_nav_history (chat_id, message_id) VALUES (?, ?)", (chat, message))
@@ -63,7 +68,7 @@ def set_live(db: Db, place: Place, message: int | None) -> None:
     """Назначить живое меню, не трогая историю; None — живого меню у чата больше нет."""
     with db.tx() as cur:
         if message is None:
-            cur.execute("DELETE FROM ui_nav WHERE chat_id = ?", (place.chat,))
+            clear(cur, place.chat)
         else:
             point(cur, place.chat, message)
 
@@ -74,7 +79,7 @@ def forget(db: Db, place: Place, deleted: Iterable[int]) -> None:
     gone = {int(i) for i in deleted}
     with db.lazy() as cur:
         if read(cur, place.chat) in gone:
-            cur.execute("DELETE FROM ui_nav WHERE chat_id = ?", (place.chat,))
+            clear(cur, place.chat)
 
 
 def drop_live(db: Db, chat: int, message: int) -> None:

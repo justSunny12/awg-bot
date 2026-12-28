@@ -323,37 +323,57 @@ class Loop:
         for result in await self._pace.window(list(queues.items()), lambda q: self._chat(q[0], q[1])):
             if isinstance(result, BaseException):
                 log.warning("events: доставка прервана: %s", type(result).__name__)
-        moved = failed = False
-        for item in items:
-            outcome = item.outcome(self._down)
-            if outcome is None:
-                continue
-            if outcome == "failed_network" and not item.got:
-                # строке, до которой очередь не дошла, отказ сети называется один раз: срочной агент пишет письмо сразу
-                if item.seqs in self._unreached:
-                    continue
-                self._unreached.add(item.seqs)
-            try:
-                moved = await self._ack(item, outcome) or moved
-            except Exception as e:                       # noqa: BLE001 — исход назовёт следующий круг
-                log.warning("events: исход не принят агентом (%s) — повтор на следующем круге", _why(e))
-                failed = True
-                break
+        moved = await self._outcomes(items)
         if self._hold > 0:
             return self._hold
-        return 0.0 if moved and not failed else None
+        return 0.0 if moved else None
 
-    async def _ack(self, item: _Item, outcome: str) -> bool:
-        """Исход строки агенту; на любой ответ записи журнала элемента сняты. Ответ — круг сдвинулся: агент
-        ответил, и повторять исход нечего."""
+    async def _outcomes(self, items: list[_Item]) -> bool:
+        """Исходы круга агенту по порядку строк; отказал — остальные назовёт следующий круг. Записи журнала строк, на
+        чей исход агент ответил, снимаются одной транзакцией после последнего ответа — и когда круг оборвали посреди;
+        до неё гибель процесса оставляет их сверке на старте. Ответ — круг сдвинулся: хоть один исход принят, и
+        никто не отказал."""
+        told: list[int] = []
+        failed = False
+        try:
+            for item in items:
+                outcome = item.outcome(self._down)
+                if outcome is None:
+                    continue
+                if outcome == "failed_network" and not item.got:
+                    # строке, до которой очередь не дошла, отказ сети называется один раз: срочной агент пишет
+                    # письмо сразу
+                    if item.seqs in self._unreached:
+                        continue
+                    self._unreached.add(item.seqs)
+                try:
+                    await self._ack(item, outcome)
+                except Exception as e:                   # noqa: BLE001 — исход назовёт следующий круг
+                    log.warning("events: исход не принят агентом (%s) — повтор на следующем круге", _why(e))
+                    failed = True
+                    break
+                told += item.seqs
+        finally:
+            dropped = not told or await self._drop(told)
+        return bool(told) and dropped and not failed
+
+    async def _drop(self, seqs: list[int]) -> bool:
+        """Снять записи журнала; не снялись — строки уже подтверждены и не придут, записи снимет сверка."""
+        try:
+            await self._db.run(journal.drop, seqs)
+        except Exception as e:                           # noqa: BLE001 — исходы уже приняты
+            log.warning("events: журнал отправленного не очищен (%s) — до сверки", _why(e))
+            return False
+        return True
+
+    async def _ack(self, item: _Item, outcome: str) -> None:
+        """Исход строки агенту. На любой ответ повторять его нечего: непринятая строка уже не ждёт (отказ действия —
+        долг агента), повторно её не отдадут."""
         with acting(SELF):
             await self._queue.ack(CHANNEL, list(item.seqs), outcome)
-        # непринятая строка уже не ждёт (отказ действия — долг агента); повторно её не отдадут
-        await self._db.run(journal.drop, item.seqs)
         self._faults.difference_update({f for f in self._faults if f[0] == item.seqs})
         if item.got:
             self._unreached.discard(item.seqs)
-        return True
 
     async def _chat(self, chat: int, items: list[_Item]) -> None:
         """Строки одного чата по порядку; агент не ответил или запись в журнал отказала — остальные строки чата

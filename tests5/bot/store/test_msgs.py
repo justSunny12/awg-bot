@@ -81,6 +81,21 @@ def test_html_is_kept_only_with_bound_keys_or_buttons_in_it(db):
     assert msgs.get(db, 1, 3) is None
 
 
+def test_an_edit_rewrites_the_record_in_its_own_place(db):
+    """Замена строки давала бы ей новый номер и правку индекса ключа на каждое нажатие."""
+    def places():
+        with db.read() as cur:
+            return dict(cur.execute("SELECT message_id, rowid FROM ui_msg").fetchall())
+    put(db, mid=10, html=DOOR, kb=HIDE)
+    put(db, mid=11, html=DOOR)
+    was = places()
+    later = NOW + timedelta(minutes=5)
+    put(db, mid=10, html=OTHER_DOOR, kb=ACT, cap=True, sent=expiry.iso(later), now=later)
+    assert places() == was
+    assert msgs.get(db, 1, 10) == msgs.Msg(1, 10, SENT, ACT, (), OTHER_DOOR, True, expiry.iso(later))
+    assert msgs.get(db, 1, 11).html == DOOR
+
+
 def test_only_an_own_live_unshown_snap_binds(db):
     theirs = snap(db, chat=2)
     gone = snap(db)
