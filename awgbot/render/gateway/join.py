@@ -19,8 +19,10 @@ from awgbot.render.words import entity, esc_q, gw_ref, items, num, text, ver
 
 # ── ход подключения ──────────────────────────────────────────────────────────
 
-ISSUED_TAIL: Final = ("В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «✏️ Ввести код». "
+ISSUED_TAIL: Final = ("В конце шлюз покажет код подтверждения — введи его здесь, чтобы завершить подключение. "
                       "Команда действует час и только для этого слота")
+# просьба о коде там, где приглашения под строкой хода нет: сообщение собрано из одного события
+ASK: Final = "Пришли код с экрана шлюза сюда сообщением"
 
 
 def head(name: str) -> str:
@@ -36,8 +38,8 @@ def connected(addr: str, host: str, again: bool) -> str:
     """Шлюз подключился (заново — код на его экране сменился)."""
     if again:
         return (f"🟢 Шлюз подключился заново с адреса <code>{esc_q(addr)}</code>{_host_tail(host)} — "
-                "код на экране шлюза сменился, введи новый")
-    return f"🟢 Шлюз подключился с адреса <code>{esc_q(addr)}</code>{_host_tail(host)} — введи код с экрана шлюза"
+                "код на экране шлюза сменился, нужен новый")
+    return f"🟢 Шлюз подключился с адреса <code>{esc_q(addr)}</code>{_host_tail(host)}"
 
 
 def two_hosts(a: tuple[str, str], b: tuple[str, str]) -> str:
@@ -91,8 +93,8 @@ def _name(s: Shown) -> str:
     return gw_ref(name, slot=slot)
 
 
-def _msg(s: Shown, tail: str) -> str:
-    return "\n\n".join([head(entity(s.get("slot"))[1]), tail])
+def _msg(s: Shown, *tail: str) -> str:
+    return "\n\n".join([head(entity(s.get("slot"))[1]), *tail])
 
 
 def _hosts(s: Shown) -> list[tuple[str, str]]:
@@ -114,20 +116,20 @@ def _issued(s: Shown) -> str:
 
 @template(ev.evt_gateway_join_progress, variants=["connected"])
 def _connected(s: Shown) -> str:
-    return _msg(s, connected(*_last(s), again=False))
+    return _msg(s, connected(*_last(s), again=False), ASK)
 
 
 @template(ev.evt_gateway_join_progress, variants=["reconnected"])
 def _reconnected(s: Shown) -> str:
-    return _msg(s, connected(*_last(s), again=True))
+    return _msg(s, connected(*_last(s), again=True), ASK)
 
 
 @template(ev.evt_gateway_join_progress, variants=["two_hosts"])
 def _two_hosts(s: Shown) -> str:
     got = _hosts(s)
     if len(got) < 2:                                     # второго адреса в событии нет — как обычное подключение
-        return _msg(s, connected(*_last(s), again=False))
-    return _msg(s, two_hosts(got[-2], got[-1]))
+        return _msg(s, connected(*_last(s), again=False), ASK)
+    return _msg(s, two_hosts(got[-2], got[-1]), ASK)
 
 
 @template(ev.evt_gateway_join_progress, variants=["wrong_code"])

@@ -67,12 +67,6 @@ class SettingsInput(StatesGroup):
     value = State()
 
 
-class GatewayJoinCode(StatesGroup):
-    """Код подтверждения с экрана шлюза к сообщению подключения: в данных —
-    gwjoin_slot и gwjoin_id (заявка нажатой кнопки)."""
-    value = State()
-
-
 class GatewayInput(StatesGroup):
     """Ввод значения шлюза с любого его экрана. В данных — поле, слот и блоки приглашения (`bot/typed.py`)."""
     value = State()

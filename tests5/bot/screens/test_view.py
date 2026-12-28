@@ -148,6 +148,12 @@ def test_a_layer_ends_with_its_way_out_and_has_no_bar():
     assert any("панель под слоем" in p for p in layer(way, markup=BAR))
 
 
+def test_the_prompt_of_the_join_message_ends_with_the_cancel_of_the_join():
+    """Именно отменой подключения: «да» вопроса об отмене замены последней по-прежнему не стоит."""
+    assert layer(rich.para("a"), rich.row(rich.button("Отменить", "gwj:cancel:1:a"))) == []
+    assert any("не кончается" in p for p in layer(rich.para("a"), rich.row(rich.button("Отменить", "gwj:cancel_yes:1:a"))))
+
+
 def test_a_layer_is_eight_blocks_at_most():
     assert layer(rich.para("a") * (view.LAYER_MAX - 1), rich.row(CANCEL)) == []
     assert any("слой из 9" in p for p in layer(rich.para("a") * view.LAYER_MAX, rich.row(CANCEL)))

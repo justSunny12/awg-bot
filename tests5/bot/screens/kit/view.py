@@ -31,6 +31,8 @@ CLOSED_MAX, OPEN_MAX = 16, 24                   # строк экрана: за�
 SAID_MAX = 64                                   # всплывашка без окна: две строки
 WIDE, CELLS, TITLE = 38, 34, 28                 # знаков в строке: абзац, строка таблицы, заголовок
 CANCELS = (chat_words.CANCEL, chat_words.NO, chat_words.CLOSE)
+# приглашение кода стоит на сообщении подключения само, без нажатия: закрывать его нечем и незачем, выход — отменить подключение
+STANDING = "gwj:cancel:"
 ISSUE = ("d:gen_", "fr:gen_", "m:gen_")         # «ссылка · QR · файл» — единственный случай двух нажимаемых в ячейке
 
 INLINE = {"b", "i", "u", "s", "code", "pre", "a", "mark", "br", "tg-button", "tg-time", "tg-spoiler"}
@@ -256,7 +258,8 @@ def layer_problems(blocks: list[Node], markup: object) -> list[str]:
     if len(blocks) > LAYER_MAX:
         out.append(f"слой из {len(blocks)} блоков > {LAYER_MAX}")
     rows = [r.nodes for r in blocks if r.tag == "tg-button-row"]
-    if not rows or blocks[-1].tag != "tg-button-row" or rows[-1][-1].text not in CANCELS:
+    if not rows or blocks[-1].tag != "tg-button-row" or not (
+            rows[-1][-1].text in CANCELS or rows[-1][-1].attrs.get("data", "").startswith(STANDING)):
         out.append("слой не кончается кнопкой «Отмена» или «Закрыть»")
     flat = [b for r in rows for b in r]
     if any(b.attrs.get("style") == "danger" for b in flat[:-2] + flat[-1:]):

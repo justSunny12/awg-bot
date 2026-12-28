@@ -37,11 +37,11 @@ async def test_two_dispatchers_build_in_one_process_with_paging_lists_and_hide_f
         first, second = _dp(s, "server"), _dp(s, "server")
         for dp in (first, second):
             names = [r.name for r in dp.sub_routers]
-            assert names[:6] == ["paging", "lists", "hide", "cancel", "door", "home"] and names[-1] == "stale", names
+            assert names[:7] == ["paging", "lists", "hide", "cancel", "door", "join_code", "home"] and names[-1] == "stale", names
             assert dp.errors.handlers[0].callback is errors.on_error
             assert dp["gate"] is s.gate and dp["db"] is s.db and dp["link"] is s.link and dp["port"] is s.port
             assert dp["br"] is MAIN
-            assert names[6:-1] == ["admin.profiles", "admin.devices", "admin.overview", "admin.broadcast",
+            assert names[7:-1] == ["admin.profiles", "admin.devices", "admin.overview", "admin.broadcast",
                                    "admin.settings", "admin.gateways", "client.subscriptions",
                                    "client.devices", "guide", "rfaccess", "lost_input"]
         ids = [id(r) for dp in (first, second) for r in dp.sub_routers]

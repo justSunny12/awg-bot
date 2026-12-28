@@ -60,6 +60,7 @@ log = logging.getLogger("awgbot.bot.live")
 Builder = Callable[[Link, int, Event, Note], Awaitable[Note]]
 
 _builders: dict[str, Builder] = {}
+_leads: dict[str, frozenset[str]] = {}
 
 # ключи, закрытые в этом процессе, помнятся, чтобы поздний `bind` обработчика не завёл запись закрытого хода;
 # столько же помнится ключей, названных ответом действия
@@ -95,9 +96,11 @@ def kind_of(key: str) -> str:
     return key.partition(":")[0]
 
 
-def register(prefix: str, builder: Builder) -> None:
-    """Построитель сообщения ключей вида `prefix`; повторная регистрация заменяет прежнего."""
+def register(prefix: str, builder: Builder, lead: frozenset[str] = frozenset()) -> None:
+    """Построитель сообщения ключей вида `prefix`; повторная регистрация заменяет прежнего. `lead` — варианты строк, после
+    которых запись ключа — самая свежая своего вида в чате: ответ человека без адреса относится к ней."""
     _builders[prefix] = builder
+    _leads[prefix] = lead
 
 
 def expect(db: Db, chat: int, message: int, prefix: str) -> None:
@@ -231,6 +234,8 @@ async def deliver(link: Link, bot: Bot, db: Db, place: Place, event: Event, note
     elif not stored and message is not None:
         mem.ended.pop((key, chat), None)
         await db.run(records.bind, key, chat, message, str(event.at))
+    elif str(event.variant) in _leads.get(prefix, ()):
+        await db.run(records.lead, key, chat)
     return sent
 
 

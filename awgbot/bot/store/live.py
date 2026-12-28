@@ -34,6 +34,18 @@ def bind(db: Db, key: str, chat: int, message: int, at: str) -> None:
                     (CAP,))
 
 
+def lead(db: Db, key: str, chat: int) -> None:
+    """Запись ключа — самая свежая своего вида в чате; уже такая или её нет — без записи."""
+    kind = key.partition(":")[0]
+    with db.lazy() as cur:
+        rows = cur.execute("SELECT key, message, at FROM ui_live WHERE chat = ? AND substr(key, 1, ?) = ? ORDER BY rowid DESC",
+                           (chat, len(kind) + 1, f"{kind}:")).fetchall()
+        mine = next((r for r in rows if r[0] == key), None)
+        if mine is not None and mine is not rows[0]:
+            cur.execute("INSERT OR REPLACE INTO ui_live (key, chat, message, at) VALUES (?, ?, ?, ?)",
+                        (key, chat, mine[1], mine[2]))
+
+
 def unbind(db: Db, key: str, chat: int) -> None:
     """Снять запись ключа в чате: ключ закрыт."""
     with db.tx() as cur:
@@ -41,7 +53,7 @@ def unbind(db: Db, key: str, chat: int) -> None:
 
 
 def held(db: Db, kind: str) -> list[tuple[str, int, int]]:
-    """Записи ключей вида `kind`: (ключ, чат, сообщение)."""
+    """Записи ключей вида `kind`, самая свежая последней: (ключ, чат, сообщение)."""
     with db.read() as cur:
         return [(str(r[0]), int(r[1]), int(r[2])) for r in cur.execute(
             "SELECT key, chat, message FROM ui_live WHERE substr(key, 1, ?) = ? ORDER BY rowid", (len(kind) + 1, f"{kind}:"))]
@@ -53,4 +65,4 @@ def drop(db: Db, rows: Sequence[tuple[str, int, int]]) -> None:
         cur.executemany("DELETE FROM ui_live WHERE key = ? AND chat = ? AND message = ?", rows)
 
 
-__all__ = ["CAP", "bind", "drop", "held", "of", "unbind"]
+__all__ = ["CAP", "bind", "drop", "held", "lead", "of", "unbind"]
