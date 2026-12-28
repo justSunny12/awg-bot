@@ -16,13 +16,15 @@ import dataclasses
 import pytest
 
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import NO_SLOT, Channel, Drift, DriftItem, Lan, LanIssue, Space, Twin
+from awgbot.agent.slots.model import (NO_SLOT, Cfg, CfgFailed, Channel, Drift, DriftItem, GwReason, Lan, LanIssue, Space,
+                                       Twin)
 from awgbot.bot import links, screens
 from awgbot.bot.callbacks import GwSlotCB, PageCB
 from awgbot.bot.handlers import home
 from awgbot.bot.keyboards.gateways import terms as gw
 from awgbot.bot.middleware import ADMIN
 from awgbot.render.gateway import drift as said
+from awgbot.render.gateway.why import cfg_why
 from awgbot.render.gateways import drift as dwords
 from awgbot.render.gateways import nets as nwords
 from awgbot.render.gateways import terms
@@ -61,9 +63,17 @@ def _drift(*items: DriftItem, cut: bool = False) -> Drift:
     return Drift(slot=1, items=list(items), cut=cut, told=False)
 
 
+def _cfg(**failed: tuple[str, str]) -> Cfg:
+    """Документ слота; `failed` — раздел (`whole` — документ целиком) → (код отказа, о чём он)."""
+    return Cfg(slot=1, gen=4, gen_gateway=4, due=[], applied_at=AT, retry=False, env_err=None, link_err=None, uplink_err=None,
+               failed=[CfgFailed(section="*" if name == "whole" else name,
+                                 why=GwReason(family="cfg", code=code, key=key, n=0, detail=""))
+                       for name, (code, key) in failed.items()])
+
+
 def _stand(sockdir, lan: Lan | None = None, drift: Drift | None = None, channel: Channel | None = None, **slots):
-    said_ = {"lan": lan or _lan(), "drift": drift or _drift(), "channel": channel or _channel(), **slots}
-    return stand(sockdir, served={"slots": (slots_api.Api, ("lan", "drift", "channel"))}, answers={"slots": said_})
+    said_ = {"lan": lan or _lan(), "drift": drift or _drift(), "channel": channel or _channel(), "cfg": _cfg(), **slots}
+    return stand(sockdir, served={"slots": (slots_api.Api, ("lan", "drift", "channel", "cfg"))}, answers={"slots": said_})
 
 
 def _gone(h) -> None:
@@ -148,7 +158,7 @@ async def test_settings_of_the_wrapper_say_the_same_as_the_notification_and_what
         human = next(h_ for k, h_ in said.ENV_KEYS.values() if k == key)
         line = said.drift_lines([(key, human, *value)], html=True)[0]
         assert human in shown and line.split(": ", 1)[1] in shown
-    assert dwords.count(4) in shown and dwords.broken(["env_unreverted", "contract"]) in shown and sent == []
+    assert dwords.count(4) in shown and dwords.broken(["env_unreverted", "contract"], {}) in shown and sent == []
     assert dwords.FRESH not in shown and dwords.CUT not in shown
 
 
@@ -181,6 +191,32 @@ async def test_many_devices_turn_pages_and_the_group_head_agrees_with_the_whole_
         last = h.shown
     assert "10.8.1.109/32" in first and "10.8.1.110/32" not in first and said.ADMIN_GONE[1] in first
     assert "10.8.1.120/32" in last and said.ADMIN_GONE[1] in last and said.ADMIN_GONE[0] not in last
+
+
+async def test_what_the_gateway_did_not_apply_is_told_with_its_reason(sockdir):
+    """Уведомление с причиной человек мог уже убрать: экран обязан сказать её сам."""
+    cfg = _cfg(link=("link_keepalive", ""), watch=("watch_value", "app.x"))
+    async with _stand(sockdir, drift=_drift(_item("contract")), cfg=cfg) as h:
+        await h.press(DRIFT1)
+        why = {"link": cfg_why("link_keepalive"), "watch": cfg_why("watch_value", "app.x")}
+        assert all(why.values()) and dwords.count(1) in h.shown
+        assert why["link"].startswith(said.LINK_ROW[1]) and why["link"] not in h.shown, "имя раздела сказано дважды"
+        assert dwords.broken(["contract"], why) in h.shown and dwords.refused(why, ["contract"]) in h.shown
+
+
+@pytest.mark.parametrize("code", ["not_dict", "no-such-code"])
+async def test_a_document_refused_as_a_whole_is_not_told_as_settled(sockdir, code):
+    async with _stand(sockdir, cfg=_cfg(whole=(code, ""))) as h:
+        await h.press(DRIFT1)
+        assert dwords.refused({"*": cfg_why(code)}, []) in h.shown and dwords.FRESH not in h.shown
+        assert (dwords.NO_WHY in h.shown) is (cfg_why(code) == "")
+
+
+async def test_the_differences_are_shown_when_the_document_is_not_read(sockdir):
+    async with _stand(sockdir, drift=_drift(_item("contract"))) as h:
+        h.modules["slots"].reset("cfg").refuse("cfg", "failed", {"why": "io"})
+        await h.press(DRIFT1)
+        assert dwords.broken(["contract"], {}) in h.shown
 
 
 @pytest.mark.parametrize("snap", [True, False], ids=["fresh", "never-sent"])

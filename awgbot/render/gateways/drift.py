@@ -3,7 +3,7 @@
 Слова настроек обвязки, значений и групп устройств администратора — те же, что у уведомления о расхождении
 (`render/gateway/drift.py`): экран и уведомление говорят одно. Настройки — таблицей «что — у сервера …, на шлюзе …»,
 устройства — группами строк страницами; группа, начатая на прошлой странице, продолжается под своей шапкой. Чего шлюз не
-применил — строкой без значений. Расхождений нет — так и сказано; шлюз ещё не прислал своих настроек — сравнивать не с
+применил — строкой без значений, с причиной отказа. Расхождений нет — так и сказано; шлюз ещё не прислал своих настроек — сравнивать не с
 чем, и это не «актуальна»; шлюз не на связи — сказано, что сравнение по его последним данным.
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from awgbot.render.gateway import drift as said
+from awgbot.render.gateway.doc import HUMAN
 from awgbot.render.lists import page_label
 from awgbot.render.gateways import terms
 from awgbot.render.textfmt import rich
@@ -32,6 +33,10 @@ BROKEN: Final[Mapping[str, tuple[str, str]]] = {
     "link_unreverted": (said.LINK_ROW[1], f"{_UNAPPLIED} и не вернул прежний"),
     "env_unreverted": (said.ENV_ROW[1], f"{_UNAPPLIED} и не вернул прежние"),
 }
+
+SECTIONS: Final[Mapping[str, str]] = {"contract": "link", "link_unreverted": "link", "env_unreverted": "env"}
+REJECTED: Final = "Шлюз отклонил настройки целиком и ничего не менял"
+NO_WHY: Final = "причина не названа"
 
 
 def count(n: int) -> str:
@@ -75,12 +80,24 @@ def group(kind: str, rows: Sequence[tuple[str, str]], total: int) -> str:
     return rich.para(*said.admin_group([a for a, _ in rows], dict(rows), words, len(rows), lambda _n: ""))
 
 
-def broken(kinds: Sequence[str]) -> str:
-    """Что шлюз не применил, строками; пусто — ничего."""
-    lines = []
-    for kind in kinds:
-        what, how = BROKEN[kind]
-        lines.append(f"{what[:1].upper()}{what[1:]} — {how}")
+def _unapplied(what: str, how: str, why: str) -> str:
+    """«Конфиг линка — шлюз не применил: …»; причина, которая сама начинается с имени раздела, его не повторяет."""
+    why = why.removeprefix(f"{what}: ")
+    return f"{what[:1].upper()}{what[1:]} — {how}" + (f": {why}" if why else "")
+
+
+def broken(kinds: Sequence[str], why: Mapping[str, str]) -> str:
+    """Что шлюз не применил, строками; `why` — раздел документа → причина (разметка); пусто — ничего."""
+    lines = [_unapplied(*BROKEN[kind], why.get(SECTIONS[kind], "")) for kind in kinds]
+    return rich.para(*lines) if lines else ""
+
+
+def refused(why: Mapping[str, str], kinds: Sequence[str]) -> str:
+    """Отказы шлюза, которых среди расхождений `kinds` нет: документ целиком (`*`) и прочие разделы; пусто — нет."""
+    told = {SECTIONS[kind] for kind in kinds}
+    lines = [f"⚠️ {REJECTED}: {words or NO_WHY}" if section == "*" else
+             _unapplied(HUMAN.get(section, _e(section)), _UNAPPLIED, words)
+             for section, words in why.items() if section not in told]
     return rich.para(*lines) if lines else ""
 
 
@@ -89,5 +106,5 @@ def page(steps: Sequence[Step], blocks: Sequence[str], turns: str, *, at: tuple[
     return "".join([rich.path(*steps, Step(STEP), page=page_label(*at)), *blocks, turns])
 
 
-__all__ = ["BROKEN", "CUT", "FRESH", "GROUPS", "NO_SNAP", "STEP", "broken", "clean", "count", "cut", "env",
-           "group", "head", "page", "settings"]
+__all__ = ["BROKEN", "CUT", "FRESH", "GROUPS", "NO_SNAP", "NO_WHY", "REJECTED", "SECTIONS", "STEP", "broken", "clean", "count", "cut", "env",
+           "group", "head", "page", "refused", "settings"]

@@ -97,6 +97,23 @@ def clock_off(skew: int) -> str:
     return rich.para(f"⚠️ Часы шлюза {side} на {age_short(abs(skew))} — проверь на нём синхронизацию времени")
 
 
+# почему сервер оборвал связь со шлюзом (коды `slots.model.ChannelFault`)
+_BROKEN: Final = "пришло повреждённое сообщение"
+_STALE: Final = "пришло старое сообщение"
+_FAULTS: Final = {
+    "hello_timeout": "шлюз подключился, но вовремя не представился",
+    "signature": "подпись сообщения не сошлась",
+    "wrong_slot": "шлюз подключился к линку другого шлюза",
+    "too_long": _BROKEN, "not_message": _BROKEN, "damaged": _BROKEN, "no_kind": _BROKEN,
+    "replay": _STALE, "nonce": _STALE}
+
+
+def fault(code: str, when: str) -> str:
+    """Последний отказ сервера шлюзу, пока тот не на связи; `when` — момент разметкой. Код без слов — пусто."""
+    why = _FAULTS.get(code, "")
+    return rich.para(f"⚠️ Связь со шлюзом прервана {when}: {why}") if why else ""
+
+
 def link(iface: str, port: int, handshake_s: float | None) -> str:
     """«`awg-link-gw:51821` · хендшейк 40 с»; рукопожатия не было — так и сказано."""
     seen = NO_HANDSHAKE if handshake_s is None else f"хендшейк {age_short(handshake_s)}"
@@ -209,6 +226,6 @@ def page(top: str, notes: Sequence[str], rows: Sequence[tuple[str, str]], *block
 
 __all__ = ["ADDRESS", "ALL", "CARRIES", "DISKS", "HEALTH_ASK", "HEALTH_BAD", "HEALTH_OK", "HEALTH_SMART", "KEYS", "LINK", "LOAD",
            "MAKE_ACTIVE", "NOT_MEASURED", "NO_ADDRESS", "NO_DATA", "NO_HANDSHAKE", "OFF", "ON", "PING", "PING_ASK",
-           "PING_SILENT", "POWER", "RECALL", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address", "behind", "clock_off",
+           "PING_SILENT", "POWER", "RECALL", "REFRESH", "REPAIR", "SMB", "STANDBY", "TUNNEL", "TWINS_SHOWN", "UNSEEN", "address", "behind", "clock_off", "fault",
            "foot", "head", "health", "keys_wait", "link", "load", "network", "other_line", "page", "ping", "power", "smb", "switch",
            "traffic", "traffic_label", "unbuilt", "unseen"]

@@ -4,10 +4,12 @@
 Всё знает сервер: расхождение он считает по последнему снимку шлюза, шлюзу вызовов нет. Шлюз не на связи — сказано, что
 сравнение по его данным на момент снимка; снимка не было — сравнивать не с чем, и это не «актуальна». Устройства
 администратора — именами, какие сервер знает, страницами; их адреса одной настройкой обвязки — только когда группами
-сказать нечего (адреса те же, порядок другой). Шлюз сняли — список шлюзов (нажатие) или главная (ссылка).
+сказать нечего (адреса те же, порядок другой). Что шлюз не применил — с причиной его отказа: уведомление с нею уже могло
+уйти из чата. Шлюз сняли — список шлюзов (нажатие) или главная (ссылка).
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from typing import Any, Final
 
@@ -16,7 +18,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import NO_SLOT, Channel, Drift, DriftItem
+from awgbot.agent.slots.model import NO_SLOT, Cfg, Channel, Drift, DriftItem
 from awgbot.bot import paging, reads, screens, show
 from awgbot.bot.agent import Link
 from awgbot.bot.callbacks import GwSlotCB
@@ -28,6 +30,7 @@ from awgbot.bot.place import Place
 from awgbot.bot.store import Db
 from awgbot.proto.errors import RemoteError
 from awgbot.render.clock import Clock
+from awgbot.render.gateway.why import cfg_why
 from awgbot.render.gateways import drift as words
 from awgbot.render.gateways import terms
 
@@ -56,20 +59,30 @@ def _head(usable: bool, ch: Channel, clock: Clock) -> list[str]:
     return words.head(usable, clock.tg_dt(ch.snapshot_at) if stale and ch.snapshot_at is not None else "")
 
 
+def _why(cfg: Cfg | None) -> dict[str, str]:
+    """Раздел документа → почему шлюз его не применил; документа не узнать — пусто: расхождения видны и без причин."""
+    return {} if cfg is None else {str(f.section): cfg_why(str(f.why.code), str(f.why.key), int(f.why.n)) for f in cfg.failed}
+
+
 async def parts(link: Link, clock: Clock, slot: int, place: Place | None) -> screens.Parts:
     """(текст, панель); слота нет — отказ «слота нет» наружу."""
     slots = link.of(slots_api.Api, "slots")
-    s, drift, ch = reads.batch_ok(await link.batch(slots.get.call(slot), slots.drift.call(slot), slots.channel.call(slot)),
-                                  NO_SLOT)
+    got, cfg = await asyncio.gather(
+        link.batch(slots.get.call(slot), slots.drift.call(slot), slots.channel.call(slot)),
+        reads.tried(slots.cfg(slot), limit=common.SLOW_READ))
+    s, drift, ch = reads.batch_ok(got, NO_SLOT)
+    why = _why(common.far(cfg))
     steps = gw.path_of(slot, terms.name(slot, str(s.name)))
     d: Drift = drift
     broken = [str(i.kind) for i in d.items if i.kind in words.BROKEN]
     entries = _entries(d.items)
     head = _head(bool(s.usable), ch, clock)
-    if not entries and not broken:
+    refused = words.refused(why, broken)
+    if not entries and not broken and not refused:
         return words.page(steps, [*head, words.clean(bool(ch.has_snap))], "", at=(0, 1)), common.under()
     chunk, cur, total = paging.cut(entries, paging.page_of(place, kb.SCREEN, slot))
-    blocks = [*head, words.count(len(entries) + len(broken)), *_blocks(chunk, entries), words.broken(broken),
+    n = len(entries) + len(broken)
+    blocks = [*head, words.count(n) if n else "", *_blocks(chunk, entries), words.broken(broken, why), refused,
               words.cut(bool(d.cut))]
     return words.page(steps, blocks, kb.turns(slot, cur, total), at=(cur, total)), common.under()
 

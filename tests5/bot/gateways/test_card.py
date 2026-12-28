@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import threading
+from typing import get_args
 
 import pytest
 
@@ -20,7 +21,7 @@ from awgbot.agent.health import api as health_api
 from awgbot.agent.health.model import Disk, Load, Resources
 from awgbot.agent.routing.model import Active
 from awgbot.agent.slots import api as slots_api
-from awgbot.agent.slots.model import (I1, NO_SLOT, Cfg, Channel, Delivery, Lan, LanIssue, Link, Ping, Rekey, Smb, Space, Twin)
+from awgbot.agent.slots.model import (I1, NO_SLOT, Cfg, Channel, ChannelFault, Delivery, Fault, Lan, LanIssue, Link, Ping, Rekey, Smb, Space, Twin)
 from awgbot.agent.traffic import api as traffic_api
 from awgbot.agent.traffic.model import DeviceUsage, Flow
 from awgbot.agent.updates import api as updates_api
@@ -201,6 +202,22 @@ async def test_a_gateway_whose_clock_went_off_is_told_which_way(sockdir, skew):
     async with _stand(sockdir, slots={"channel": dataclasses.replace(HEARD, clock_skew=skew)}) as h:
         await h.press(CARD1)
         assert words.clock_off(skew) in h.shown and words.clock_off(-skew) not in h.shown
+
+
+@pytest.mark.parametrize("online, code, told", [(False, "hello_timeout", True), (True, "hello_timeout", False),
+                                                (False, "io", False)], ids=["offline", "online", "no-words"])
+async def test_why_the_link_was_cut_is_told_only_while_the_gateway_is_away(sockdir, online, code, told):
+    away = dataclasses.replace(HEARD, online=online, fault=Fault(code=code, at=AT))
+    async with _stand(sockdir, slots={"channel": away}) as h:
+        await h.press(CARD1)
+        said = words.fault("hello_timeout", _clock().tg_r(AT))
+        assert (said in h.shown) is told
+
+
+def test_every_fault_the_server_writes_has_words():
+    """`io` и `displaced` сервер не пишет: обрыв соединения и вторая сессия — не отказ."""
+    codes = set(get_args(ChannelFault)) - {"io", "displaced"}
+    assert codes and [c for c in sorted(codes) if not words.fault(c, "x")] == []
 
 
 async def test_a_channel_not_read_keeps_the_card_and_the_word_about_settings(sockdir):

@@ -4,7 +4,8 @@
 Сервер отвечает пачкой; агент шлюза — своей пачкой мгновенных чтений и долгим чтением проверок рядом. Все три идут разом:
 молчащий шлюз держит экран не дольше одного предела, а не их суммы. Нет связи — «Нагрузка» и «Здоровье» говорят об этом,
 строк питания и дисков нет, остальное — со слов сервера; момент замера тогда не выдумывается. Шлюз чужой линии
-выпусков, на версии старше сервера или с ушедшими часами — сказано под путём; чужой линии действий шлюзу («Сделать активным», «Восстановить») нет.
+выпусков, на версии старше сервера, с ушедшими часами или не на связи с названной
+сервером причиной — сказано под путём; чужой линии действий шлюзу («Сделать активным», «Восстановить») нет.
 
 Пинг — сам значение: нажатие меряет заново, карточка на месте с подсвеченным новым значением; «нет ответа» — исход
 замера, а не отказ. Второе нажатие, пока первое меряет, уходит без замера: замер — несколько секунд службы хоста.
@@ -121,9 +122,11 @@ async def parts(link: Link, clock: Clock, slot: int, *, arrows: bool, pinged: Pi
     notes = [words.unbuilt(why)] if why else [] if s.usable else [words.other_line()]
     if s.usable and agent is not None and hosts.behind(str(agent.version), str(installed.version)):
         notes.append(words.behind(str(agent.version), str(installed.version)))
-    skew = None if isinstance(channel, RemoteError) else channel.clock_skew
-    if skew is not None:
-        notes.append(words.clock_off(int(skew)))
+    if not isinstance(channel, RemoteError):
+        if channel.clock_skew is not None:
+            notes.append(words.clock_off(int(channel.clock_skew)))
+        if not channel.online and channel.fault is not None:
+            notes.append(words.fault(str(channel.fault.code), clock.tg_r(channel.fault.at)))
     return words.page(top, notes, rows, *blocks), common.under()
 
 
