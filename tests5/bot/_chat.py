@@ -28,6 +28,7 @@ from awgbot.bot import show
 from awgbot.bot.place import Place
 from awgbot.bot.store import content
 from awgbot.render.textfmt import rich as rich_text
+from tests5.kit.tg import telegram_takes
 
 BOT_ID = 42
 TOKEN = f"{BOT_ID}:DUMMY"
@@ -173,6 +174,7 @@ class Tg(BaseSession):
 
     # ── Bot API ─────────────────────────────────────────────────────────
     async def make_request(self, bot: Bot, method: Any, timeout: int | None = None) -> Any:
+        telegram_takes(method)
         name = method.__api_method__
         self.calls.append((name, method))
         self.when.append(self.clock())

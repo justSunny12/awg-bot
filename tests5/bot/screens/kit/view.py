@@ -135,6 +135,8 @@ def telegram_problems(root: Node, html: str) -> list[str]:
     for d in root.all("details"):
         if not d.nodes or d.nodes[0].tag != "summary" or len(list(d.all("summary"))) != 1:
             out.append("раскрываемый блок без заголовка первым")
+        elif not "".join(k if isinstance(k, str) else k.text for k in d.kids[1:]).strip():
+            out.append("раскрываемый блок пуст — Telegram отвергнет сообщение")
     for b in buttons(root):
         kind = b.attrs.get("type")
         if kind == "callback_data" and not 1 <= len(b.attrs.get("data", "").encode()) <= rich.DATA_MAX:

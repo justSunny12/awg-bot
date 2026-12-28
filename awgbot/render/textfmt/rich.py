@@ -41,6 +41,8 @@ _ROW_TAGS: Final = ("<tg-button-row>", "</tg-button-row>")
 _ROW: Final = re.compile(".*?".join(_ROW_TAGS), re.S)
 _FOLD: Final = re.compile(r"<details(?P<open> open)?><summary>(?P<name>.*?)(?P<tail> · .*?)?</summary>(?P<body>.*?)</details>",
                           re.S)
+_BOX: Final = re.compile(r"<details(?: open)?><summary>(?P<title>.*?)</summary>(?P<body>.*?)</details>", re.S)
+_TAG: Final = re.compile(r"<[^>]*>")
 _PIECE: Final = re.compile(r"<(?P<end>/?)(?P<tag>[a-z][a-z0-9-]*)[^>]*>|[^<]+")
 _OWN: Final = frozenset({"blockquote", "pre"})  # блоки обычного сообщения: в абзаце им не место
 _WORD: Final = re.compile(r"<tg-button\b[^>]*>(.*?)</tg-button>", re.S)
@@ -129,12 +131,18 @@ def path(*steps: fit.Step, tail: str = "", page: str = "") -> str:
     return para(STEP.join([*links, f"<b>{_e(_line(here.label))}</b>"]) + (f" · {_e(_line(tail))}" if tail else ""))
 
 
+def _filled(html: str) -> str:
+    """Блоки, в которых раскрывать нечего, — своим заголовком, абзацем: блок без текста и кнопок (пустые абзац и таблица
+    не в счёт) Telegram отвергает вместе со всем сообщением."""
+    return _BOX.sub(lambda m: m[0] if _TAG.sub("", m["body"]).strip() else f"<p>{m['title']}</p>", html)
+
+
 def fold(summary: str, *blocks: str, opened: bool = False) -> str:
-    """Раскрываемый блок. О раскрытии бот не узнаёт, а любая правка сообщения шлёт блок заново: `opened` — у того, в
-    котором нажали, прочие закроются."""
+    """Раскрываемый блок; внутри ничего — один заголовок (`_filled`). О раскрытии бот не узнаёт, а любая правка сообщения
+    шлёт блок заново: `opened` — у того, в котором нажали, прочие закроются."""
     if "<tg-button" in summary:
         raise ValueError("rich: button in a fold summary")
-    return f"<details{' open' if opened else ''}><summary>{_line(summary)}</summary>{''.join(blocks)}</details>"
+    return _filled(f"<details{' open' if opened else ''}><summary>{_line(summary)}</summary>{''.join(blocks)}</details>")
 
 
 def quote(*lines: str, more: bool = False) -> str:
@@ -220,7 +228,8 @@ def layered(host: str, *layer: str) -> str:
 
 
 def without(html: str, label: str) -> str:
-    """Тело без кнопки ряда с подписью `label`; ряд опустел — и без него. Слова-кнопки в строках не трогаются."""
+    """Тело без кнопки ряда с подписью `label`; ряд опустел — и без него, опустел с ним и раскрываемый блок — остаётся
+    его заголовок. Слова-кнопки в строках не трогаются."""
     if not label:
         return html
     said = f">{_e(_line(label))}</tg-button>"
@@ -229,7 +238,7 @@ def without(html: str, label: str) -> str:
         inside = row[0][len(_ROW_TAGS[0]):-len(_ROW_TAGS[1])]
         rest = "".join(b[0] for b in _WORD.finditer(inside) if not b[0].endswith(said))
         return rest.join(_ROW_TAGS) if rest else ""
-    return _ROW.sub(cut, html)
+    return _filled(_ROW.sub(cut, html))
 
 
 def reopened(html: str, was: str, data: str = "") -> str:
@@ -261,7 +270,7 @@ def has_fold(html: str) -> bool:
 
 def mute(html: str) -> str:
     """Тот же экран без кнопок: слой и ряды — прочь, слова-кнопки — своей подписью."""
-    return _WORD.sub(r"\1", _ROW.sub("", html.partition(HR)[0]))
+    return _WORD.sub(r"\1", _filled(_ROW.sub("", html.partition(HR)[0])))
 
 
 __all__ = ["DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "facts",

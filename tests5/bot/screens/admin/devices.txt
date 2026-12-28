@@ -884,3 +884,26 @@
 <tg-button-row><tg-button type="callback_data" data="bl:dev:menu_block:4::-1">🔒 Заблокировать</tg-button><tg-button type="callback_data" style="danger" data="dd:4:ask">🗑 Удалить</tg-button></tg-button-row>
   [🏠 | m:main] [•👥 | m:clients] [🛰 | set:rt:open::] [⚙️ | set:root:open::]
 ~ (пустой ответ)
+
+### adm.self.add.first — первое своё устройство: блок «Мои устройства» остался без единственной кнопки
+> press as:add
+= edit #1
+<h3>🛠 <b>AWG</b> 🟢 работает</h3>
+<p>📈 Метрики: ещё нет замера</p>
+<details><summary>👥 Профили · онлайн 0</summary>
+<table compact striped>
+<tr><td>📶 Онлайн</td><td align="right">0</td></tr>
+</table>
+<tg-button-row><tg-button type="callback_data" data="m:clients">Все профили</tg-button><tg-button type="callback_data" data="m:add_client">➕ Профиль</tg-button></tg-button-row>
+<tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
+</details>
+<p>📱 Мои устройства · 0</p>
+<table compact striped>
+<tr><td>📊 Трафик за сентябрь</td><td align="right">0 ГБ</td></tr>
+</table>
+<p>обновлено <tg-time unix="1789455540" format="r">15.09 12:00</tg-time> <tg-button type="callback_data" style="link" data="go:refresh">🔄</tg-button></p>
+<hr>
+<p>➕ <b>Новое устройство</b></p>
+<p>Как назвать? Например: «iPhone»</p>
+<tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>
+~ (пустой ответ)

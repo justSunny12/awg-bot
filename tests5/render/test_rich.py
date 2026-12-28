@@ -92,6 +92,21 @@ def test_fold_is_closed_unless_asked():
     assert "open" in _Tree(rich.fold("a", rich.para("b"), opened=True)).one("details")
 
 
+@pytest.mark.parametrize("inside", [(), ("",), (rich.facts([]), rich.row()), ("<p></p>",), ("<table compact striped></table>",)])
+@pytest.mark.parametrize("opened", [False, True])
+def test_a_fold_with_nothing_inside_is_its_title_alone(inside, opened):
+    """Пустой раскрываемый блок Telegram отвергает вместе со всем сообщением."""
+    assert rich.fold("a · <b>0</b>", *inside, opened=opened) == rich.para("a · <b>0</b>")
+
+
+def test_a_fold_emptied_with_its_only_button_is_its_title_alone():
+    full = rich.fold("b", rich.para("c"), rich.row(rich.button("d", "x:d")))
+    page = rich.fold("a · 0", rich.row(rich.button("➕ d", "x:d"))) + full
+    assert rich.without(page, "➕ d") == rich.para("a · 0") + full
+    assert rich.without(page, "d") == rich.fold("a · 0", rich.row(rich.button("➕ d", "x:d"))) + rich.fold("b", rich.para("c"))
+    assert rich.mute(page) == rich.para("a · 0") + rich.fold("b", rich.para("c"))
+
+
 def test_fold_summary_takes_no_button():
     with pytest.raises(ValueError):
         rich.fold(rich.go("x", "a"), rich.para("b"))

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable
 
 import aiohttp
@@ -144,6 +145,17 @@ def hang() -> Reply:
     return reply
 
 
+_BOX = re.compile(r"<details[^>]*><summary>.*?</summary>(.*?)</details>", re.S)
+
+
+def telegram_takes(method: TelegramMethod[Any]) -> None:
+    """Богатое сообщение, которое настоящий Telegram отвергнет целиком («RICH_MESSAGE_CONTENT_REQUIRED»), — провал теста:
+    раскрываемый блок, где нет ни текста, ни кнопок (пустые абзац и таблица не в счёт; сверено с Bot API 10.5)."""
+    html = getattr(getattr(method, "rich_message", None), "html", None) or ""
+    for body in _BOX.findall(html):
+        assert re.sub(r"<[^>]*>", "", body).strip(), f"Telegram отвергнет: пустой раскрываемый блок в {html[:400]!r}"
+
+
 class Tg(BaseSession):
     """Сессия Bot API без сети: запись методов и ответы по таблице."""
 
@@ -170,6 +182,7 @@ class Tg(BaseSession):
         return [m.__api_method__ for m in self.sent]
 
     async def make_request(self, bot: Bot, method: TelegramMethod[Any], timeout: int | None = None) -> Any:
+        telegram_takes(method)
         self.sent.append(method)
         self.timeouts.append(timeout)
         replies = self._table.get(method.__api_method__)

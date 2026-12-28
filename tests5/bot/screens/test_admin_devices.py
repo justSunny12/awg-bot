@@ -79,11 +79,13 @@ def _adm(sid: str, steps: tuple, world, title: str, *ready: tuple[str, str]) -> 
     return Shot(sid, "admin", steps, world, title, me=ADMIN, ready=(MAIN, *ready))
 
 
-ADDED = {"adm.self.add.list", "adm.self.add.bad", "adm.dev.name.bad", "adm.dev.limit.other.bad", "adm.dev.block.own",
+ADDED = {"adm.self.add.first", "adm.self.add.list", "adm.self.add.bad", "adm.dev.name.bad", "adm.dev.limit.other.bad", "adm.dev.block.own",
          "adm.dev.unblock.one", "adm.dev.unblock.all"}
 REMOVED: set[str] = set()
 ALONE = (
     _adm("adm.self.add", (press(AdminSelfCB(action="add").pack()),), WP.people, "своё устройство: имя"),
+    _adm("adm.self.add.first", (press(AdminSelfCB(action="add").pack()),), WP.quiet,
+         "первое своё устройство: блок «Мои устройства» остался без единственной кнопки"),
     _adm("adm.self.add.list", (press(AdminSelfCB(action="add_mine").pack()),), WD.self_roomy,
          "своё устройство из списка, лимит задан", press("m:devices")),
     _adm("adm.self.add.bad", (text("я" * 65),), WP.people, "своё устройство: имя длинное — тот же ввод",
