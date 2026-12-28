@@ -2140,9 +2140,9 @@
 /ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
 /ip dhcp-server lease make-static [find address=АДРЕС_ШЛЮЗА dynamic=yes]
-/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА
-/ipv6 nd set [find] disabled=yes
-/ipv6 dhcp-server disable [find]</pre>
+/ip dhcp-server network set [find address=192.168.88.0/24] dns-server=АДРЕС_ШЛЮЗА
+/ipv6 address set [find dynamic=no interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]] advertise=no
+/ipv6 dhcp-server disable [find interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]]</pre>
 </details>
 <details><summary>OpenWRT</summary>
 <pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables
@@ -2176,9 +2176,9 @@ reload_config</pre>
 /ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
 /ip dhcp-server lease make-static [find address=192.168.88.20 dynamic=yes]
-/ip dhcp-server network set [find] dns-server=192.168.88.20
-/ipv6 nd set [find] disabled=yes
-/ipv6 dhcp-server disable [find]</pre>
+/ip dhcp-server network set [find address=192.168.88.0/24] dns-server=192.168.88.20
+/ipv6 address set [find dynamic=no interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]] advertise=no
+/ipv6 dhcp-server disable [find interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]]</pre>
 </details>
 <details><summary>OpenWRT</summary>
 <pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables
@@ -2259,9 +2259,9 @@ reload_config</pre>
 /ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
 /ip dhcp-server lease make-static [find address=АДРЕС_ШЛЮЗА dynamic=yes]
-/ip dhcp-server network set [find] dns-server=АДРЕС_ШЛЮЗА
-/ipv6 nd set [find] disabled=yes
-/ipv6 dhcp-server disable [find]</pre>
+/ip dhcp-server network set [find address=192.168.88.0/24] dns-server=АДРЕС_ШЛЮЗА
+/ipv6 address set [find dynamic=no interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]] advertise=no
+/ipv6 dhcp-server disable [find interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]]</pre>
 </details>
 <details><summary>OpenWRT</summary>
 <pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables
@@ -2295,9 +2295,9 @@ reload_config</pre>
 /ip firewall filter add action=accept chain=forward comment=asym-via-gw src-address=192.168.88.0/24 dst-address=!192.168.88.0/24
 /ip firewall filter move [find comment=asym-via-gw] destination=[:pick [find chain=forward dynamic=no] 0]
 /ip dhcp-server lease make-static [find address=192.168.88.20 dynamic=yes]
-/ip dhcp-server network set [find] dns-server=192.168.88.20
-/ipv6 nd set [find] disabled=yes
-/ipv6 dhcp-server disable [find]</pre>
+/ip dhcp-server network set [find address=192.168.88.0/24] dns-server=192.168.88.20
+/ipv6 address set [find dynamic=no interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]] advertise=no
+/ipv6 dhcp-server disable [find interface=[/ip address get [:pick [/ip address find network=192.168.88.0] 0] interface]]</pre>
 </details>
 <details><summary>OpenWRT</summary>
 <pre>echo &#x27;200 vpn&#x27; &gt;&gt; /etc/iproute2/rt_tables

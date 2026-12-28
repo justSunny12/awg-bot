@@ -83,10 +83,14 @@ class _Shown:
         row = self.names.get(int(slot))
         return page.plain(int(slot), str(row.name) if row is not None else "")
 
+    def _success(self, state: str) -> str:
+        """Хост встал на выпуск хода, и ход идёт вперёд; в откате и в итогах хост называет свою версию."""
+        return words.SUCCESS if state == "done" and self.run.state == "running" else ""
+
     def gateway(self, row: Slot) -> page.Host | None:
         st = self.state(row)
-        value = words.gateway(st.state, tag=st.tag, prev=st.prev, reason=_why(st.reason),
-                              seen=self.seen.get(int(row.id), ""))
+        value = self._success(st.state) or words.gateway(st.state, tag=st.tag, prev=st.prev, reason=_why(st.reason),
+                                                         seen=self.seen.get(int(row.id), ""))
         if not value:
             return None
         detail = str(st.reason.detail) if st.reason is not None else ""
@@ -105,8 +109,8 @@ class _Shown:
         st = hosts.server(self.run, self.plan)
         # ступеней у сервера бывает несколько: до возврата он стоит на последней вставшей, а не на выпуске хода
         at = self.plan.server if st.state in ("next", "last", "turn") else self.run.tag
-        value = words.server(st.state, tag=str(at), prev=str(self.run.prev), reason=_why(st.reason),
-                             wait=self.wait())
+        value = self._success(st.state) or words.server(st.state, tag=str(at), prev=str(self.run.prev),
+                                                        reason=_why(st.reason), wait=self.wait())
         return page.Host(words.SERVER, value, str(st.reason.detail) if st.reason is not None else "")
 
     def prior(self, many: bool) -> str:

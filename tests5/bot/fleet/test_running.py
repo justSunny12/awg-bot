@@ -105,6 +105,7 @@ async def test_the_run_lists_gateways_in_its_order_and_the_server_last(sockdir, 
             [0 for r in _rows(shown) if r == words.SERVER]
         assert order == [1, 3, 2, 0]
         assert rich.GO not in shown, "пока ход идёт, имена — без ссылок"
+        assert words.SUCCESS in shown and shown.count(NEW) == 1, "выпуск назван один раз — заголовком"
         assert f"{words.UPDATING}" not in shown and words.QUEUE in shown and "tpl-" not in shown
         assert html.escape("дача") in shown
         assert h.modules["slots"].calls_of("channel") == []

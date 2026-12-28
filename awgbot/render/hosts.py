@@ -10,6 +10,7 @@ from awgbot.render.words import esc_q, ver
 SERVER: Final = "🖥 Сервер AWG"
 QUEUE: Final = "🟡 ждёт очереди"
 UPDATING: Final = "🟡 обновляется"
+SUCCESS: Final = "✅ успех"                 # пока ход идёт: выпуск уже назван заголовком сообщения
 # чего ждёт ход — после «ждёт: »
 WAIT_RELEASES: Final = "список выпусков ещё не перечитан"
 WAIT_BACK: Final = "шлюзы ещё не вышли на связь"
@@ -131,5 +132,5 @@ def not_ready(tag: str, who: Sequence[str]) -> list[str]:
     return [f"{lead}, мешают шлюзы:", *(f"• {w}" for w in who[:OBSTACLES_SHOWN]), *rest]
 
 
-__all__ = ["OBSTACLES", "OBSTACLES_SHOWN", "QUEUE", "SERVER", "UPDATING", "WAIT_BACK", "WAIT_RELEASES",
+__all__ = ["OBSTACLES", "OBSTACLES_SHOWN", "QUEUE", "SERVER", "SUCCESS", "UPDATING", "WAIT_BACK", "WAIT_RELEASES",
            "gateway", "not_ready", "obstacle", "prior", "returned", "server", "wait_back", "who"]
