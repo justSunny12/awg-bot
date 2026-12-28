@@ -898,8 +898,7 @@
 <tg-button-row><tg-button type="callback_data" data="bc:pick:0">📢 Объявление</tg-button></tg-button-row>
 </details>
 <details open><summary>📱 Мои устройства · 0</summary>
-<p>Устройств пока нет</p>
-<hr>
+<!--layer-->
 <p>➕ <b>Новое устройство</b></p>
 <p>Как назвать? Например: «iPhone»</p>
 <tg-button-row><tg-button type="callback_data" data="x:main:0">✖️ Отмена</tg-button></tg-button-row>

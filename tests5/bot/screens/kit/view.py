@@ -305,7 +305,7 @@ def page_problems(c: Call, *, viewer: bool = False, times: Collection[str] = (),
     out += word_problems(root, c.body, viewer=viewer, times=times, used=set() if used is None else used)
     if len(list(root.all("hr"))) > 1:
         out.append("черт в сообщении больше одной")
-    if rich.HR in c.body:
+    if rich.HR in c.body or rich.BARE in c.body:
         host, layer, inside = rich.split(c.body)          # слой — под экраном или последним в блоке, где нажали
         if inside and f"<details open><summary>{inside}" not in host:
             out.append(f"слой в закрытом блоке «{inside}»: человек его не увидит")

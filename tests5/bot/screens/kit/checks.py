@@ -53,6 +53,9 @@ def html_problems(text: str, allowed: Mapping[str, Collection[str]] = ALLOWED,
     i = 0
     while i < len(text):
         ch = text[i]
+        if text.startswith(rich.BARE, i):                 # метка слоя: комментарий Telegram выбрасывает (Bot API 10.5)
+            i += len(rich.BARE)
+            continue
         if ch == "<":
             m = _TAG.match(text, i)
             if m is None:
@@ -177,7 +180,7 @@ def listmsg_problems(shot_id: str, rec: Record) -> list[str]:
         if c.body and "list-snap-" in c.body and not c.head.startswith("~"):
             buttons = ([b for row in c.markup.inline_keyboard for b in row]
                        if isinstance(c.markup, InlineKeyboardMarkup) else [])
-            if not buttons and not (c.page and rich.HR in c.body):
+            if not buttons and not (c.page and rich.split(c.body)[1]):
                 out.append(f"{shot_id} {c.head}: ссылка на снимок без «Скрыть» и не на живом меню")
     return out
 

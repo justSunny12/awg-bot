@@ -32,6 +32,7 @@ GO: Final = "go:"                               # данные перехода:
 DATA_MAX: Final = 64                            # предел данных кнопки у Telegram, байт
 NEST: Final = "\u2800\u2800"                    # отступ вложенной строки: обычные пробелы в начале ячейки телефон срезает
 HR: Final = "<hr>"
+BARE: Final = "<!--layer-->"                    # черта слоя, над которым в блоке ничего нет: Telegram её выбрасывает
 STEP: Final = " › "                             # между шагами пути
 MORE: Final = "…"                               # шаги, не вставшие в строку
 TIME_FORMATS: Final = frozenset({"dt", "d", "r"})   # дата со временем, дата, живое «N назад» / «через N»
@@ -131,18 +132,18 @@ def path(*steps: fit.Step, tail: str = "", page: str = "") -> str:
     return para(STEP.join([*links, f"<b>{_e(_line(here.label))}</b>"]) + (f" · {_e(_line(tail))}" if tail else ""))
 
 
-def _filled(html: str) -> str:
+def filled(html: str) -> str:
     """Блоки, в которых раскрывать нечего, — своим заголовком, абзацем: блок без текста и кнопок (пустые абзац и таблица
     не в счёт) Telegram отвергает вместе со всем сообщением."""
     return _BOX.sub(lambda m: m[0] if _TAG.sub("", m["body"]).strip() else f"<p>{m['title']}</p>", html)
 
 
 def fold(summary: str, *blocks: str, opened: bool = False) -> str:
-    """Раскрываемый блок; внутри ничего — один заголовок (`_filled`). О раскрытии бот не узнаёт, а любая правка сообщения
+    """Раскрываемый блок; внутри ничего — один заголовок (`filled`). О раскрытии бот не узнаёт, а любая правка сообщения
     шлёт блок заново: `opened` — у того, в котором нажали, прочие закроются."""
     if "<tg-button" in summary:
         raise ValueError("rich: button in a fold summary")
-    return _filled(f"<details{' open' if opened else ''}><summary>{_line(summary)}</summary>{''.join(blocks)}</details>")
+    return filled(f"<details{' open' if opened else ''}><summary>{_line(summary)}</summary>{''.join(blocks)}</details>")
 
 
 def quote(*lines: str, more: bool = False) -> str:
@@ -231,25 +232,30 @@ def split(html: str) -> tuple[str, str, str]:
     """(хозяин, слой, имя раскрываемого блока хозяина, в котором слой стоит): слоя нет — он пуст, слой под всем экраном —
     имени нет."""
     for m in _FOLD.finditer(html):
-        if HR in m["body"]:
-            at, end = m.start("body") + m["body"].index(HR), m.end("body")
-            return html[:at] + html[end:], html[at + len(HR):end], m["name"]
+        line = next((one for one in (BARE, HR) if one in m["body"]), "")
+        if line:
+            at, end = m.start("body") + m["body"].index(line), m.end("body")
+            return html[:at] + html[end:], html[at + len(line):end], m["name"]
     host, _, layer = html.partition(HR)
     return host, layer, ""
 
 
 def _laid(html: str, name: str) -> str:
-    """Слой тела — последним в раскрываемом блоке `name`; слоя, имени или такого блока нет — тело как есть."""
+    """Слой тела — последним в раскрываемом блоке `name`, под чертой (в пустом она не нужна — `BARE`); слоя, имени или
+    такого блока нет — тело как есть."""
     host, layer, at = split(html)
     if not layer or not name or at:
         return html
-    end = next((m.end("body") for m in _FOLD.finditer(host) if m["name"] == name), None)
-    return html if end is None else host[:end] + HR + layer + host[end:]
+    for m in _FOLD.finditer(host):
+        if m["name"] == name:
+            end = m.end("body")
+            return host[:end] + (HR if _TAG.sub("", m["body"]).strip() else BARE) + layer + host[end:]
+    return html
 
 
 def without(html: str, label: str) -> str:
-    """Тело без кнопки ряда с подписью `label`; ряд опустел — и без него, опустел с ним и раскрываемый блок — остаётся
-    его заголовок. Слова-кнопки в строках не трогаются."""
+    """Тело без кнопки ряда с подписью `label`; ряд опустел — и без него. Опустеть может и раскрываемый блок: в него
+    встанет слой, а не встал — перед отправкой останется заголовок (`filled`). Слова-кнопки в строках не трогаются."""
     if not label:
         return html
     said = f">{_e(_line(label))}</tg-button>"
@@ -258,7 +264,7 @@ def without(html: str, label: str) -> str:
         inside = row[0][len(_ROW_TAGS[0]):-len(_ROW_TAGS[1])]
         rest = "".join(b[0] for b in _WORD.finditer(inside) if not b[0].endswith(said))
         return rest.join(_ROW_TAGS) if rest else ""
-    return _filled(_ROW.sub(cut, html))
+    return _ROW.sub(cut, html)
 
 
 def reopened(html: str, was: str, data: str = "") -> str:
@@ -292,9 +298,9 @@ def has_fold(html: str) -> bool:
 
 def mute(html: str) -> str:
     """Тот же экран без кнопок: слой и ряды — прочь, слова-кнопки — своей подписью."""
-    return _WORD.sub(r"\1", _filled(_ROW.sub("", split(html)[0])))
+    return _WORD.sub(r"\1", filled(_ROW.sub("", split(html)[0])))
 
 
-__all__ = ["DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "facts",
+__all__ = ["DATA_MAX", "GO", "HR", "MORE", "NEST", "STEP", "Style", "TIME_FORMATS", "button", "facts", "filled",
            "fold", "foot", "go", "has_fold", "head", "is_page", "layered", "letter", "letter_quote", "mark", "marked", "mute", "para",
            "path", "pressable", "quote", "reopened", "row", "table", "when", "without", "word"]

@@ -102,7 +102,7 @@ def test_a_fold_with_nothing_inside_is_its_title_alone(inside, opened):
 def test_a_fold_emptied_with_its_only_button_is_its_title_alone():
     full = rich.fold("b", rich.para("c"), rich.row(rich.button("d", "x:d")))
     page = rich.fold("a · 0", rich.row(rich.button("➕ d", "x:d"))) + full
-    assert rich.without(page, "➕ d") == rich.para("a · 0") + full
+    assert rich.filled(rich.without(page, "➕ d")) == rich.para("a · 0") + full
     assert rich.without(page, "d") == rich.fold("a · 0", rich.row(rich.button("➕ d", "x:d"))) + rich.fold("b", rich.para("c"))
     assert rich.mute(page) == rich.para("a · 0") + rich.fold("b", rich.para("c"))
 
@@ -185,6 +185,17 @@ def test_a_layer_stands_in_the_fold_it_was_called_from_and_stays_there():
     assert rich.reopened(rich.layered(page, *ask), page, "x:else") == rich.layered(page, *ask)
     assert rich.reopened(rich.layered(rich.para("z"), *ask), laid, "") == rich.layered(rich.para("z"), *ask)
     assert rich.mute(laid) == rich.mute(rich.reopened(page, page, "x:a"))
+
+
+def test_a_layer_in_an_emptied_fold_has_no_line_above():
+    """Кроме вопроса, в блоке ничего: черте отделять нечего. Дальше — как у прочих."""
+    page = rich.fold("A · 0", rich.row(rich.button("➕", "x:a"))) + rich.para("z")
+    host, ask = rich.without(page, "➕"), (rich.para("q"), rich.row(rich.button("n", "x:n")))
+    laid = rich.reopened(rich.layered(host, *ask), page, "x:a")
+    assert rich.HR not in laid and rich.filled(laid) == laid and rich.split(laid)[1:] == ("".join(ask), "A")
+    assert rich.reopened(rich.layered(host, *ask), laid, "") == laid, "повтор ввода"
+    assert rich.reopened(page, laid, "x:n") == rich.reopened(page, page, "x:a"), "отмена — блок раскрыт, кнопка на месте"
+    assert rich.mute(laid) == rich.para("A · 0") + rich.para("z")
 
 
 def test_a_fold_the_screen_opened_itself_stays_open():

@@ -80,7 +80,7 @@ class UnknownMethod(AssertionError):
 def is_menu(markup: object, html: str = "") -> bool:
     """Живое меню: инлайн-кнопки кроме «Скрыть» (hd, hdk) или слой в тексте `html` (панели под ним нет). Уведомление
     или след с одной «Скрыть» меню не становится — нажатия идут в прежнее меню."""
-    if rich.HR in html:
+    if rich.split(html)[1]:
         return True
     if not isinstance(markup, InlineKeyboardMarkup):
         return False
@@ -312,7 +312,7 @@ def _html_of(m: Any) -> str:
 # ── сериализация ─────────────────────────────────────────────────────────────
 # конец блока (и начало содержимого раскрываемого) — конец строки эталона
 _BREAK = re.compile(r"(</p>|</h3>|</tr>|</table>|</summary>|</details>|</tg-button-row>|</blockquote>|</footer>|<hr>"
-                    r"|<table compact striped>)(?=.)")
+                    r"|<table compact striped>|<!--layer-->)(?=.)")
 OVER = "══ над слоем: "
 _FOLD_OPEN = re.compile(r"<details open><summary>(.*?)</summary>")
 
@@ -346,7 +346,7 @@ def body_lines(c: Call) -> list[str]:
     assert c.body is not None
     if not c.page:
         return c.body.split("\n")
-    return layer_lines(c.body, c.before) if rich.HR in c.body else page_lines(c.body)
+    return layer_lines(c.body, c.before) if rich.split(c.body)[1] else page_lines(c.body)
 
 
 def _button(b: InlineKeyboardButton) -> str:

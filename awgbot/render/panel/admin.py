@@ -223,10 +223,9 @@ def profiles_fold(clock: Clock, *, online: tuple[int, int], expiring: int, unass
 def mine_fold(total: int, devices: Iterable[tuple[int, str, Sequence[str]]], actions: str, *,
               adding: bool = False) -> str:
     """Блок своих устройств: `total` — всего, `devices` — (номер, имя, слова-кнопки выдачи) тех, кому настройки
-    выдаются. Устройств нет — строка с тем, что делать; `adding` — имя первого уже вводят, кнопки в блоке нет, и на неё
-    строка не указывает."""
+    выдаются. Устройств нет — строка с тем, что делать; `adding` — имя первого уже вводят в этом же блоке: строки нет."""
     rows = [(rich.go(links.param(links.DEV, n), name), " · ".join(ways)) for n, name, ways in devices]
-    none = "" if total else rich.para(NO_DEVICES if adding else f"{NO_DEVICES} — добавь первое кнопкой ниже")
+    none = "" if total or adding else rich.para(f"{NO_DEVICES} — добавь первое кнопкой ниже")
     return rich.fold(f"{MY_DEVICES} · {total}", none, rich.facts(rows), actions)
 
 

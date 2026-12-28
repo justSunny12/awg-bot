@@ -13,10 +13,11 @@ from aiogram import Bot
 from aiogram.types import InlineKeyboardMarkup, InputRichMessage, Message
 
 from awgbot.bot.place import Place
+from awgbot.render.textfmt import rich
 
 
 def _body(html: str) -> InputRichMessage:
-    return InputRichMessage(html=html, skip_entity_detection=True)
+    return InputRichMessage(html=rich.filled(html), skip_entity_detection=True)
 
 
 async def send(bot: Bot, place: Place, html: str, markup: InlineKeyboardMarkup | None, *,
