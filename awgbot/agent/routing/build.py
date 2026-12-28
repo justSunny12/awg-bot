@@ -72,6 +72,7 @@ from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
 from awgbot.agent.routing import _merge, deploy, engine, feeds, lists, remarks as rt_remarks, sync
 from awgbot.agent.routing._core import SYNC_JOB, Core
+from awgbot.agent.routing._crew import Crew
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
 from awgbot.agent.routing.access import told
@@ -112,7 +113,8 @@ def build(base: Base, *, host: Host, users: users_api.Api, devices: devices_api.
           sleep: Callable[[float], None] = time.sleep) -> Built[Api]:
     core = Core(conf=base.conf, store=Store(base.kernel, strict=base.strict), host=host, clock=base.clock,
                 events=base.events, timer=base.timer, role=base.role, users=users, devices=devices, slots=slots,
-                resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, nat=nat, net=net, provisioning=provisioning, monotonic=monotonic, spread=spread, sleep=sleep)
+                resolver=resolver, peers=peers, configs=configs, health=health, mail=mail, nat=nat, net=net,
+                provisioning=provisioning, crew=Crew(base.halt), monotonic=monotonic, spread=spread, sleep=sleep)
     ops = Routing(core)
 
     def guarded(what: str, fn: Callable[[], object]) -> Callable[[], Moment | None]:

@@ -8,13 +8,13 @@
 между зондами — свежестью рукопожатия, а неудача при молчащем линке перемеряется, как только связь вернулась; резервный — редким зондом со сдвигом (строго периодический коннект с
 адреса шлюза — сигнатура) и только при живом рукопожатии: связь прервалась — зонд не нужен (вердикт и так «молчит»),
 а кэш прежнего зонда прочь — шлюз мог перезагрузиться, и «в порядке» до обрыва — не про него. Все слоты — разом:
-зонды независимы. Слот в замене устройства не меряется вовсе: его линк в карантине.
+зонды независимы, нити — модуля (`_crew.py`), а не хода. Слот в замене устройства не меряется вовсе: его линк в карантине.
 """
 from __future__ import annotations
 
 import logging
-from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
+from functools import partial
 from typing import Callable, Final
 
 from awgbot.agent.kernel.host import HostRefused
@@ -163,9 +163,7 @@ def all_slots(c: Core, found: list[Cand], act: Cand | None) -> dict[int, Verdict
         return carrying(c, g) if is_active else standby(c, g)
     if len(found) == 1:
         return {found[0].slot: one(found[0])}
-    with ThreadPoolExecutor(max_workers=len(found)) as pool:
-        futs: dict[int, Future[Verdict]] = {g.slot: pool.submit(one, g) for g in found}
-        return {sid: f.result() for sid, f in futs.items()}
+    return c.crew.each({g.slot: partial(one, g) for g in found})
 
 
 __all__ = ["HANDSHAKE_MAX_S", "STANDBY_TRY_S", "all_slots", "carrying", "link_age", "probe", "slot_probe", "standby",

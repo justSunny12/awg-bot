@@ -35,6 +35,7 @@ from awgbot.agent.kernel.wiring import Bind, Role
 from awgbot.agent.notify.mail import api as mail_api
 from awgbot.agent.peers import api as peers_api
 from awgbot.agent.resolver import api as resolver_api
+from awgbot.agent.routing._crew import Crew
 from awgbot.agent.routing._host import Host
 from awgbot.agent.routing._net import Net
 from awgbot.agent.routing.needs import Nat, Provisioning
@@ -103,6 +104,7 @@ class Core:
     nat: Bind[Nat]
     net: Net
     provisioning: Bind[Provisioning]
+    crew: Crew                                                            # нити зондов слотов
     monotonic: Callable[[], float] = time.monotonic
     spread: Callable[[float], float] = jitter
     sleep: Callable[[float], None] = time.sleep
