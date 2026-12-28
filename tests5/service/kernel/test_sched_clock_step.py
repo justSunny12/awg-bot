@@ -14,7 +14,7 @@ from apscheduler.triggers import interval as aps_interval
 
 from awgbot.agent import engine as engine_mod
 from awgbot.agent.kernel.clock import Clock
-from awgbot.agent.kernel.scheddue import CLOCK_STEP_S, ClockWatch, Dues
+from awgbot.agent.kernel.scheddue import CLOCK_STEP_S, TURN_S, ClockWatch, Dues
 from awgbot.agent.kernel.sched import Daily, Every, Job, OnDemand, Period
 from awgbot.agent.kernel.schedrun import MONITOR_ID
 from awgbot.agent.roles import SERVER_ORDER
@@ -97,12 +97,26 @@ def test_a_daily_job_stays_at_its_hour_when_the_clock_goes_back(real):
     assert at(DAILY) == was
 
 
-def test_a_job_already_put_by_the_new_clock_is_left_alone(real):
+def test_a_job_already_put_by_the_new_clock_runs_once_early_and_not_late(real):
     h, s, at = real
     h.step(-HOUR)
     s._engine._real.modify_job(NAME, next_run_time=h.at + timedelta(seconds=7))
     s._clock_step()
-    assert at(NAME) - h.at == timedelta(seconds=7)
+    assert at(NAME) == h.at
+
+
+def test_a_step_shorter_than_the_period_is_not_waited_out(real):
+    """Остаток вместе с переводом укладывается в период — по одному сроку перевода не видно."""
+    h, s, at = real
+    h.run(5400)
+    left = at(SLOW) - h.at
+    h.step(-1200)
+    s._clock_step()
+    assert at(SLOW) - h.at == left
+
+
+def test_the_thread_looks_at_the_clock_often_enough():
+    assert TURN_S <= 10, "перевод короче оборота исполнитель переждал бы сам — стоя"
 
 
 def test_no_step_moves_nothing(real):
@@ -114,7 +128,7 @@ def test_no_step_moves_nothing(real):
     assert {n: at(n) for n in was} == was
 
 
-@pytest.mark.parametrize("step, left", [(14 * 24 * HOUR, 0.0), (-HOUR, 2 * HOUR), (HOUR / 2, HOUR / 2)])
+@pytest.mark.parametrize("step, left", [(14 * 24 * HOUR, 0.0), (-HOUR, HOUR), (HOUR / 2, HOUR / 2)])
 def test_a_run_at_a_moment_follows_the_new_clock(step: float, left: float):
     h = Hours()
     run: Callable[[], Any] = lambda: h.clock.after(int(HOUR))

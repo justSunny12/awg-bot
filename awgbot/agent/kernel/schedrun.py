@@ -27,7 +27,7 @@ from .host.client import Flight
 from .sched import (GRACE_DAILY_S, GRACE_EVERY_S, MIN_WAKE_GAP_S, TASK_STOP_S, Daily, Engine, Every, Job, JobError,
                     Monthly, OnDemand, OnStart, Period, Task, Timer, Weekly, When, module_of, problem, wake_problem,
                     when_problem)
-from .scheddue import ClockWatch, Dues
+from .scheddue import TURN_S, ClockWatch, Dues
 from .schedlog import host_gone, job_failed
 from .schedtask import Slot as _Slot, Tasks
 from .schedtimer import SchedTimer
@@ -395,7 +395,7 @@ class Scheduler:
                 if self._stop.is_set():
                     return
                 if not ready:
-                    self._cond.wait(timeout=max(0.05, min((*self._dues.left().values(), 60.0))))
+                    self._cond.wait(timeout=max(0.05, min((*self._dues.left().values(), TURN_S))))
                     continue
             for name in ready:
                 thread = threading.Thread(target=self._tick, args=(name,), name=f"tick:{name}", daemon=True)

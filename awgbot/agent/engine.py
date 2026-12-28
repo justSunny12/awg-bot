@@ -46,9 +46,10 @@ class Engine:
                 self._real.remove_job(job_id)
 
     def clock_moved(self, step: float) -> None:
-        """Часы хоста перевели на `step` секунд. Назад — запуск периодического такта, оставшийся по прежним часам
-        дальше своего периода, сдвигается на столько же; вперёд — исполнитель справляется сам. Такты по часам не
-        трогаются: их час — час хоста."""
+        """Часы хоста перевели на `step` секунд. Назад — следующий запуск каждого периодического такта сдвигается на
+        столько же: иначе он стоял бы, пока часы не догонят прежний час. Поставленный уже по новым часам, до того как
+        перевод заметили, пройдёт раз раньше срока — это дешевле, чем угадывать, по каким часам он поставлен. Вперёд —
+        исполнитель справляется сам. Такты по часам не трогаются: их час — час хоста."""
         from apscheduler.triggers.interval import IntervalTrigger
         with self._lock:
             real = self._real
@@ -58,10 +59,7 @@ class Engine:
         for job in real.get_jobs():
             if not isinstance(job.trigger, IntervalTrigger) or job.next_run_time is None:
                 continue
-            last = now + job.trigger.interval + timedelta(seconds=job.trigger.jitter or 0)
-            if job.next_run_time <= last:                # поставлен уже по новым часам
-                continue
-            at = min(last, max(now, job.next_run_time + timedelta(seconds=step)))
+            at = max(now, job.next_run_time + timedelta(seconds=step))
             with contextlib.suppress(LookupError):       # такт сняли между перечнем и правкой
                 real.modify_job(job.id, next_run_time=at)
 
