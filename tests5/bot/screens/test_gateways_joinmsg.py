@@ -1,7 +1,7 @@
 """Сообщение подключения шлюза командой — эталоны на стенде двух ролей, с кнопки, как у человека: выбор устройства →
 команда → ход (шлюз в своём процессе вводит команду в терминал, его приветствие доходит до сервера каналом) → код с
 экрана шлюза → итог. Новый шлюз, резерв, замена и «это же заново»; сервер не из выпуска; шлюз подключился, заново и с
-двух адресов; код до подключения, приглашение, не тот формат, неверный, три неверных, верный и конец подключения;
+двух адресов — сразу с приглашением кода; не тот формат, неверный, три неверных, верный и конец подключения;
 отмена нового (и второе касание), вопрос об отмене замены, «да» и «Отмена» вопроса; срок нового и замены; новая
 команда того же слота; отказ возврата линка при отмене; строка заявки в корне «Шлюзы» и карточка шлюза в замене.
 
@@ -131,6 +131,7 @@ def _connect(gateway: int, addr: str, title: str) -> Step:
         p = _pair()
         j = _join()
         assert j is not None, "открытой заявки нет — подключаться нечем"
+        LIVE.slot, LIVE.jid = int(j.slot), str(j.id)
         said = await w.wire(w.admin, slots_api.Api, "slots", "join_command", int(j.slot), j.id)
         assert said, "команды заявки нет"
         iface = _iface(p)
@@ -242,7 +243,6 @@ PICK_1, YES_1 = press(f"gws:join_dev:1:{MACBOOK}"), press(f"gws:join_yes:1:{MACB
 NEW = (OPEN_NEW, PICK_NEW, YES_NEW)                    # команда нового шлюза своим устройством
 REPLACE = (OPEN_1, PICK_1, YES_1)                      # команда замены устройства шлюза 1
 CONNECT = _connect(0, ADDR_A, "подключился")
-CODE = press_on(_data(kb.CODE), _under)
 CANCEL = press_on(_data(kb.CANCEL), _under)
 TYPED: Step = ("text", _typed)
 WRONG = (("text", _wrong("AAAAAA")), ("text", _wrong("BBBBBB")), ("text", _wrong("CCCCCC")))
@@ -270,6 +270,8 @@ REMOVED = {
     # после верного кода сервер пускает в сессию сопряжения только шлюз, чей код ввели; повторного приветствия того же
     # шлюза (обрыв сессии сопряжения посреди смены ключей) стенд двух ролей не собирает
     "adm.join.accepted.again",
+    # кнопки «✏️ Ввести код» нет: приглашение кода стоит на сообщении, как только шлюз подключился (`adm.join.connected`)
+    "adm.join.code.early", "adm.join.code.ask",
 }
 # (снимок, мир, шлюзов в паре, выпуск на GitHub есть)
 CASES: tuple[tuple[Shot, PairWorld, int, bool], ...] = (
@@ -285,23 +287,21 @@ CASES: tuple[tuple[Shot, PairWorld, int, bool], ...] = (
     (_shot("adm.join.connected", (CONNECT,), NEW, "шлюз подключился: адрес и имя хоста"), FIRST, 1, True),
     (_shot("adm.join.reconnected", (_connect(1, ADDR_A, "заново"),), (*NEW, CONNECT)), FIRST, 2, True),
     (_shot("adm.join.two", (_connect(1, ADDR_B, "с двух адресов"),), (*NEW, CONNECT)), FIRST, 2, True),
-    (_shot("adm.join.code.early", (CODE,), NEW), FIRST, 1, True),
-    (_shot("adm.join.code.ask", (CODE,), (*NEW, CONNECT)), FIRST, 1, True),
-    (_shot("adm.join.code.format", (text("K7F"),), (*NEW, CONNECT, CODE)), FIRST, 1, True),
-    (_shot("adm.join.code.wrong", WRONG[:1], (*NEW, CONNECT, CODE)), FIRST, 1, True),
-    (_shot("adm.join.code.refused", WRONG[2:], (*NEW, CONNECT, CODE, *WRONG[:2])), FIRST, 1, True),
-    (_shot("adm.join.code.ok", (TYPED,), (*NEW, CONNECT, CODE)), FIRST, 1, True),
-    (_shot("adm.join.done", (call("агент шлюза довёл подключение", _finish),), (*NEW, CONNECT, CODE, TYPED),
+    (_shot("adm.join.code.format", (text("K7F"),), (*NEW, CONNECT)), FIRST, 1, True),
+    (_shot("adm.join.code.wrong", WRONG[:1], (*NEW, CONNECT)), FIRST, 1, True),
+    (_shot("adm.join.code.refused", WRONG[2:], (*NEW, CONNECT, *WRONG[:2])), FIRST, 1, True),
+    (_shot("adm.join.code.ok", (TYPED,), (*NEW, CONNECT)), FIRST, 1, True),
+    (_shot("adm.join.done", (call("агент шлюза довёл подключение", _finish),), (*NEW, CONNECT, TYPED),
            "шлюз подключён — версия агента"), FIRST, 1, True),
-    (_shot("adm.join.stuck", (call("час после кода", _late(3601)),), (*NEW, CONNECT, CODE, TYPED)), FIRST, 1, True),
+    (_shot("adm.join.stuck", (call("час после кода", _late(3601)),), (*NEW, CONNECT, TYPED)), FIRST, 1, True),
     (_shot("adm.join.stale_linked", (call("сутки без итога", _late(86401)),),
-           (*NEW, CONNECT, CODE, TYPED, call("ключи линка сменились", _keys))), FIRST, 1, True),
+           (*NEW, CONNECT, TYPED, call("ключи линка сменились", _keys))), FIRST, 1, True),
     (_shot("adm.join.cancel", (CANCEL,), NEW), FIRST, 1, True),
     (_shot("adm.join.cancel.twice", (CANCEL,), (*NEW, CANCEL)), FIRST, 1, True),
     (_shot("adm.join.revert_failed", (CANCEL,), (*NEW, call("служба хоста не вернёт линк", _revert_busy)),
            "отмена: возврат линка не удался — честно, один раз"), FIRST, 1, True),
     (_shot("adm.join.expired", (HOUR,), NEW), FIRST, 1, True),
-    (_shot("adm.join.code.gone", (press_on(lambda: GwJoinCB(action=kb.CODE, slot=LIVE.slot or 1, jid=FOREIGN).pack(),
+    (_shot("adm.join.code.gone", (press_on(lambda: GwJoinCB(action=kb.CANCEL, slot=LIVE.slot or 1, jid=FOREIGN).pack(),
                                            _under),), (*NEW, press_on(_data(kb.BACK), _under))), FIRST, 1, True),
     (_shot("adm.join.list", (ROOT,), NEW, "«Шлюзы» — новый шлюз в подключении строкой"), ONE, 1, True),
     (_shot("adm.join.list.cancel", (ROOT,), (*NEW, CANCEL), "«Шлюзы» после отмены подключения — без строки"),
@@ -311,7 +311,7 @@ CASES: tuple[tuple[Shot, PairWorld, int, bool], ...] = (
     (_shot("adm.join.replace.cancel_yes", (press_on(_data(kb.CANCEL_YES), _under),), (*REPLACE, CANCEL)), ONE, 1, True),
     (_shot("adm.join.replace.cancel_no", (press_on(_data(kb.BACK), _under),), (*REPLACE, CANCEL)), ONE, 1, True),
     (_shot("adm.join.replace.expired", (HOUR,), REPLACE), ONE, 1, True),
-    (_shot("adm.join.replace.refused", WRONG[2:], (*REPLACE, _connect(1, ADDR_B, "новое устройство подключилось"), CODE,
+    (_shot("adm.join.replace.refused", WRONG[2:], (*REPLACE, _connect(1, ADDR_B, "новое устройство подключилось"),
                                                    *WRONG[:2])), ONE, 2, True),
     (_shot("adm.join.replace.card", (press("gws:card:1:"),), REPLACE), ONE, 1, True),
 )

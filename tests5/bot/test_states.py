@@ -12,7 +12,7 @@ from aiogram.fsm.state import State, StatesGroup
 from awgbot.bot import states
 
 # группа → поля по порядку — как у выпущенного бота, без четырёх групп резерва и без групп ввода у шлюза: они одной
-# группой (`GatewayInput`)
+# группой (`GatewayInput`); код с экрана шлюза принимается без шага диалога (`GatewayJoinCode`)
 RELEASED: dict[str, tuple[str, ...]] = {
     "AddDevice": ("name", "traffic"),
     "AddDeviceGuide": ("name", "traffic"),
@@ -26,7 +26,6 @@ RELEASED: dict[str, tuple[str, ...]] = {
     "AdminAddDevice": ("name", "traffic"),
     "AdminSelfAddDevice": ("name", "traffic"),
     "SettingsInput": ("value",),
-    "GatewayJoinCode": ("value",),
     "MigrationPort": ("value",),
     "RoutingDomains": ("value",),
     "Broadcast": ("targets", "days", "text"),

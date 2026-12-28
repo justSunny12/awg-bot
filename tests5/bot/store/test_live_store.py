@@ -25,6 +25,16 @@ def test_a_bound_key_names_its_message_per_chat_until_unbound(db):
     assert live.of(db, "fleet:5", 77) is None and live.of(db, "fleet:5", 78) == 600
 
 
+def test_the_leading_key_is_the_last_of_its_kind_in_its_chat(db):
+    for key, chat in (("join:2:a", 77), ("join:3:b", 77), ("fleet:5", 77), ("join:4:c", 78)):
+        live.bind(db, key, chat, 500, AT)
+    live.lead(db, "join:2:a", 77)
+    live.lead(db, "join:9:z", 77)
+    assert live.held(db, "join") == [("join:3:b", 77, 500), ("join:4:c", 78, 500), ("join:2:a", 77, 500)]
+    live.lead(db, "join:3:b", 77)
+    assert [k for k, chat, _ in live.held(db, "join") if chat == 77] == ["join:2:a", "join:3:b"]
+
+
 def test_records_survive_reopening(tmp_path):
     d = open_store(tmp_path)
     live.bind(d, "join:2:9", 77, 501, AT)

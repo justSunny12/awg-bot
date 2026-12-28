@@ -46,11 +46,12 @@ def _join(variant: str, **extra: object) -> str:
 
 def test_the_join_message_follows_the_steps_of_pairing():
     addr, host = HOSTS[0]["addr"], HOSTS[0]["host"]
+    ask = "\n\n" + join.ASK
     cases = [
         ("issued", {"left": 3}, join.ISSUED_TAIL),
-        ("connected", {"hosts": HOSTS[:1]}, join.connected(addr, host, False)),
-        ("reconnected", {"hosts": HOSTS[:1]}, join.connected(addr, host, True)),
-        ("two_hosts", {"hosts": HOSTS}, join.two_hosts((addr, host), (HOSTS[1]["addr"], ""))),
+        ("connected", {"hosts": HOSTS[:1]}, join.connected(addr, host, False) + ask),
+        ("reconnected", {"hosts": HOSTS[:1]}, join.connected(addr, host, True) + ask),
+        ("two_hosts", {"hosts": HOSTS}, join.two_hosts((addr, host), (HOSTS[1]["addr"], "")) + ask),
         ("wrong_code", {"left": 2}, join.code_wrong(2)),
     ]
     outputs = [_join(variant, **fields) for variant, fields, _ in cases]

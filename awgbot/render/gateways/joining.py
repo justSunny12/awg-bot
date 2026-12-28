@@ -15,7 +15,6 @@ from awgbot.render.textfmt import rich
 from awgbot.render.words import esc_q, ver
 
 PREPARING: Final = "🛰 Готовлю команду подключения…"
-CODE: Final = "✏️ Ввести код"
 CANCEL: Final = "⬅️ Отменить"
 CANCEL_REPLACE: Final = "↩️ Отменить замену"
 GONE: Final = "Подключение больше не действует"
@@ -23,7 +22,7 @@ EARLY: Final = "Шлюз ещё не подключился — код появ�
 JOINED: Final = "Код уже принят — подключение не отменить"
 FORMAT: Final = "Код — 6 букв и цифр, например K7F-2QX"
 # адреса шлюза сервер не узнал
-CONNECTED: Final = "🟢 Шлюз подключился — введи код с экрана шлюза"
+CONNECTED: Final = "🟢 Шлюз подключился"
 KEEP: Final = "Оставить"
 FORMER_GONE: Final = "Устройства уже нет"
 FORMER_TAKEN: Final = "Устройство с тех пор изменилось: переименовано, передано или снова шлюз. Удалить его можно из карточки"
@@ -67,7 +66,7 @@ def how(kit: bool, version: str) -> str:
 
 def waiting(until: str) -> str:
     """Ждём шлюз; `until` — срок команды: дата и время в поясе показа, без его метки."""
-    return (f"В конце шлюз покажет код подтверждения — введи его здесь, нажав кнопку «{CODE}». Команда действует до "
+    return ("В конце шлюз покажет код подтверждения — введи его здесь, чтобы завершить подключение. Команда действует до "
             f"{until} и только для этого слота")
 
 
@@ -78,20 +77,20 @@ def page(name: str, replace: bool, kit: bool, version: str, command: str, step: 
 
 
 def brief(name: str, replace: bool, step: str) -> str:
-    """То же сообщение под слоем ввода или вопроса: заголовок и строка хода. Команды здесь нет: она уже выполнена, а с нею
-    слой ушёл бы за край экрана телефона."""
+    """То же сообщение над приглашением кода или вопросом: заголовок и строка хода. Команды здесь нет: она уже выполнена, а
+    с нею приглашение ушло бы за край экрана телефона."""
     return rich.head(head(name, replace)) + rich.para(step)
 
 
 def prompt() -> tuple[str, ...]:
-    """Слой ввода кода на сообщении подключения."""
+    """Приглашение прислать код — под строкой хода, как только шлюз подключился."""
     return (rich.para("🔑 <b>Код с экрана шлюза</b>"),
             rich.para("Пришли 6 символов из терминала шлюза, например <code>K7F-2QX</code>; регистр, пробелы и дефис не "
                       "важны"))
 
 
 def wrong(left: int) -> str:
-    """Код не совпал — над живым вводом."""
+    """Код не совпал — над приглашением."""
     return f"Код не совпал — сверь с экраном шлюза. Осталось попыток: {int(left)}"
 
 
@@ -102,7 +101,7 @@ def ask_cancel(name: str) -> tuple[str, ...]:
 
 
 def warned(said: str) -> str:
-    """Причина над живым вводом (`said` — простой текст)."""
+    """Причина над приглашением (`said` — простой текст)."""
     return rich.para(f"⚠️ {esc_q(said)}")
 
 
@@ -170,7 +169,7 @@ def revert_failed(name: str, slot: int, why: str) -> str:
                      "через минуту")
 
 
-__all__ = ["ADDRESS_BUSY", "CANCEL", "CANCEL_REPLACE", "CODE", "CONNECTED", "DEVICE", "EARLY", "FORMAT", "FORMER_DROPPED",
+__all__ = ["ADDRESS_BUSY", "CANCEL", "CANCEL_REPLACE", "CONNECTED", "DEVICE", "EARLY", "FORMAT", "FORMER_DROPPED",
            "FORMER_GONE", "FORMER_TAKEN", "GONE",
            "ISSUE_REFUSED", "JOINED", "KEEP", "PREPARING", "RESTART", "SUPERSEDED", "accepted", "ask_cancel", "ask_former",
            "brief", "cancelled", "closed", "done", "expired", "former_kept", "head", "how", "page", "prompt", "refused",

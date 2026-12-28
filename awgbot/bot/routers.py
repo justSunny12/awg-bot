@@ -2,14 +2,15 @@
 
 Процесс бота и тесты собирают диспетчер отсюда — порядок включения живёт в одном месте:
 
-  paging → lists → hide → cancel → door → home → [маршруты разделов роли по порядку] → stale
+  paging → lists → hide → cancel → door → join_code → home → [маршруты разделов роли по порядку] → stale
 
 Листание — первым: оно запоминает страницу и отдаёт колбэк экрана диспетчеру заново, а данные его кнопки
 (`PageCB`) не берёт никто другой; экран «весь список» (`ListCB`) — следом, его листание приходит тем же
 путём. «Скрыть» — за ними: его кнопка под любым сообщением. «✖️ Отмена» под приглашением к
 вводу (`CancelCB`) — до разделов: её нажатие приходит, пока диалог раздела открыт, а возврат на
 экран-контекст — по реестру экранов, не по разделу. Дверь — слово в тексте (`GoCB`) — тоже до них: она ведёт на
-экран любого раздела, какой бы диалог ни был открыт.
+экран любого раздела, какой бы диалог ни был открыт. Код с экрана шлюза, присланный администратором (`join_code`), — раньше
+разделов: ввод, открытый в меню, забрал бы его себе; текст, который не код, идёт дальше.
 `/start`, `/code` и главная (`home`) — до разделов: команда начала разговора одна. Разделы
 администратора — «👥 Профили», «📱 Устройства и выдача», обзоры («📶 Онлайн», «📊 Трафик», «🚚 Переезд»),
 «Объявление», «⚙️ Настройки», «🛰 Шлюзы»; пользователя — «💳 Подписка»; пользователя и
@@ -30,6 +31,7 @@ from awgbot.bot import errors, paging, roles
 from awgbot.bot.agent import Link
 from awgbot.bot.handlers import cancel, door, guide, hide, home, lost_input, rfaccess, stale
 from awgbot.bot.handlers.admin import broadcast, devices, gateways, overview, profiles, settings
+from awgbot.bot.handlers.admin.gateways import joincode
 from awgbot.bot.handlers.client import devices as own_devices
 from awgbot.bot.handlers.client import subscriptions
 from awgbot.bot.lists import router as lists_router
@@ -51,7 +53,7 @@ def routers_for(word: str, show_main: stale.ShowMain | None = None) -> list[Rout
         raise ValueError(f"role {word!r}")
     main = show_main if show_main is not None else home.show_main
     return [paging.make_router(), lists_router.make_router(), hide.make_router(), cancel.make_router(),
-            door.make_router(),
+            door.make_router(), joincode.make_router(),
             *_sections(), lost_input.make_router(),
             stale.make_router(main)]
 

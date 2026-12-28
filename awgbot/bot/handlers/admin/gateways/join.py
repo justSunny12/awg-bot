@@ -248,7 +248,7 @@ async def on_yes(cb: CallbackQuery, callback_data: GwSlotCB, state: FSMContext, 
             async with dialog.acting(state, ASK, slot) as memo:
                 if str(memo.get(WHAT) or "") != chosen:
                     raise SkipHandler()                    # кнопка вопроса, который сменился другим
-                # диалог закрыт до выдачи: ввод кода, открытый под новой командой, выдача уже не сотрёт
+                # диалог закрыт до выдачи: ввод, открытый в меню, пока она идёт, выдача уже не сотрёт
                 await state.clear()
             kind: JoinKind = "new" if not slot else "same" if chosen == keys.AGAIN else "replace"
             device = int(chosen) if chosen.isdigit() else None

@@ -275,9 +275,8 @@ class BroadcastCB(CallbackData, prefix="bc"):
 
 
 class GwJoinCB(CallbackData, prefix="gwj"):
-    """Сообщение подключения шлюза командой: code («✏️ Ввести код»), cancel
-    («⬅️ Отменить» / «↩️ Отменить замену»), cancel_yes, cancel_no (диалог
-    отмены замены). jid — id сопряжения: кнопка относится только к своей
+    """Сообщение подключения шлюза командой: cancel («⬅️ Отменить» /
+    «↩️ Отменить замену»), cancel_yes, cancel_no (диалог отмены замены). jid — id сопряжения: кнопка относится только к своей
     заявке."""
     action: str
     slot: int = 0
