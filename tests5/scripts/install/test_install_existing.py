@@ -857,7 +857,7 @@ class _PostUpdate:
     def run(self, bundle: str | None, wipe: str = "0", join: str = "") -> subprocess.CompletedProcess:
         src = flat()
         stubs = " ".join(f"{n}() {{ :; }};" for n in (
-            "require_root", "rescue_arm", "post_update_rescue", "ensure_python", "ensure_ping", "build_venv",
+            "require_root", "rescue_arm", "post_update_rescue", "ensure_python", "ensure_ping", "ensure_time_sync", "build_venv",
             "parts_users", "parts_dirs", "install_unit", "ensure_host_autostart", "ensure_awg_module_loaded",
             "adopt_resolver", "seed_conf",
             "prune_old_kernel_builds", "update_done", "sleep",

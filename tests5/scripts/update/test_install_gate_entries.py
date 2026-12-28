@@ -56,7 +56,7 @@ def _reconf(tmp: Path, *args: str, jobs_rc: int = 0, lock_rc: int = 0, guard: bo
     if guard:
         _guard(lk)
     log = tmp / "steps.log"
-    logged = ("ensure_fw_tools", "parts_users", "parts_dirs", "seed_conf", "core_env_seed", "configure_topology", "agent_up",
+    logged = ("ensure_fw_tools", "ensure_time_sync", "parts_users", "parts_dirs", "seed_conf", "core_env_seed", "configure_topology", "agent_up",
               "systemctl", "bot_step", "tty_here")
     prog = "\n".join([
         "set -euo pipefail", f'STEPS="{log}"', AT, GLOBALS,

@@ -250,7 +250,7 @@ def test_a_broken_first_half_gives_its_mark_to_the_agent(tmp_path):
 
 # ── шаги окружения новой версии: части — до юнитов ───────────────────────────
 
-_ENV_STUBS = ("ensure_python", "ensure_ping", "build_venv", "install_unit", "ensure_awg_module_loaded",
+_ENV_STUBS = ("ensure_python", "ensure_ping", "ensure_time_sync", "build_venv", "install_unit", "ensure_awg_module_loaded",
               "adopt_resolver", "ensure_host_autostart")
 
 

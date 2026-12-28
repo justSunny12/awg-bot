@@ -41,7 +41,8 @@
 # (конфиги AWG, порт sshd в настройках), previfaces.sh — юниты интерфейсов и
 # интерфейсы в ядре, и prevetc.sh —
 # файлы настроек хоста, которыми владеет продукт (резолверы, пересылка пакетов,
-# таблица файервола), в снимке и при возврате.
+# таблица файервола), в снимке и при возврате. timesync.sh — синхронизация времени
+# хоста: проверка и включение при установке, перенастройке и обновлении.
 #
 # Глаголы:
 #   reconfigure [--first-run] [--role server|gateway] [--port N] [--subnet X.Y.Z]
@@ -1607,6 +1608,7 @@ cmd_reconfigure() {
   («🛰 Шлюзы» → «🛰 Подключить шлюз») и выполни здесь — одной строкой"
             ensure_resolver_sets           # пол ОС — до того, как на хост что-то поставлено
             ensure_fw_tools gateway
+            ensure_time_sync               # раньше TLS: с часами в прошлом GitHub и PyPI не ответят
             ensure_awg_kernel
             ensure_python
             ensure_venv_ready
@@ -1649,6 +1651,7 @@ cmd_reconfigure() {
         require_installed
         ensure_resolver_sets
         ensure_fw_tools gateway
+        ensure_time_sync
         ensure_awg_kernel
         ensure_python
         ensure_venv_ready
@@ -1691,6 +1694,7 @@ cmd_reconfigure() {
         tty_here || die "токен бота вводится только в терминале — запусти в SSH-сессии: sudo awg-bot reconfigure --bot"
         ensure_resolver_sets               # пол ОС — до того, как на хост что-то поставлено
         ensure_fw_tools server
+        ensure_time_sync                   # раньше TLS: с часами в прошлом GitHub и PyPI не ответят
         ensure_awg_kernel
         ensure_python
         ensure_venv_ready                  # Debian 13 без python3-venv: без модуля окружение не собрать
@@ -1718,6 +1722,7 @@ cmd_reconfigure() {
     else
         require_installed
         ensure_fw_tools server             # пол ОС — до первого изменения хоста
+        ensure_time_sync
         parts_users server                 # пользователи и каталоги частей — как при установке
         parts_dirs server
         seed_conf server                   # доложить недостающие шаблоны, существующие не трогать
@@ -1771,6 +1776,7 @@ trap 'trap - EXIT; exit 129' HUP
 trap 'trap - EXIT; exit 141' PIPE
 . "$SELF_DIR/install/lib/parts.sh"
 . "$SELF_DIR/install/lib/guardboot.sh"
+. "$SELF_DIR/install/lib/timesync.sh"
 . "$SELF_DIR/install/lib/update.sh"
 . "$SELF_DIR/install/lib/updver.sh"
 . "$SELF_DIR/install/lib/updpost.sh"

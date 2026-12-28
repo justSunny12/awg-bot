@@ -36,7 +36,7 @@ UI_KIND = "awg-bot-ui/2"
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "awg-bot.sh"
 
-_HEAVY = ("ensure_python", "ensure_ping", "build_venv", "parts_users", "parts_dirs", "install_unit", "ensure_host_autostart",
+_HEAVY = ("ensure_python", "ensure_ping", "ensure_time_sync", "build_venv", "parts_users", "parts_dirs", "install_unit", "ensure_host_autostart",
           "ensure_awg_module_loaded", "adopt_resolver", "seed_conf", "update_signature_gate")   # подпись — test_update_signature.py
 
 
